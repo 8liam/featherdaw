@@ -91,7 +91,8 @@ fn shift_curves_follow_the_default_shapes() {
 fn every_instrument_has_a_hand_written_layout_with_a_picture() {
     for factory in super::factories() {
         let info = factory.info();
-        if info.kind != ProcessorKind::Instrument {
+        // A chain draws its graph, and its macros are named by the user.
+        if info.kind != ProcessorKind::Instrument || super::is_chain_host(&info.id) {
             continue;
         }
         let id = info.id.as_str();
@@ -308,7 +309,10 @@ fn every_effect_has_a_picture_or_live_display() {
     for factory in super::factories() {
         let info = factory.info();
         let id = info.id.as_str();
-        if info.kind != ProcessorKind::Effect || OTHER_EDITORS.contains(&id) {
+        if info.kind != ProcessorKind::Effect
+            || OTHER_EDITORS.contains(&id)
+            || super::is_chain_host(&info.id)
+        {
             continue;
         }
         let spec = super::layout_spec(id);

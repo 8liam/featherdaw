@@ -113,12 +113,12 @@ fn processor_owner(project: &Project, key: ProcessorKey) -> ControlError {
         .filter(|channel| owner_config(project, ProcessorKey::Channel(channel.id)).is_some())
         .map(|channel| u64::from(channel.id.0));
     let (kind, id, hint) = match key {
-        ProcessorKey::Channel(id) => (
+        ProcessorKey::Channel(id) | ProcessorKey::ChannelNode { channel: id, .. } => (
             "instrument channel",
             u64::from(id.0),
             nearby("instrument channel", u64::from(id.0), instruments),
         ),
-        ProcessorKey::Effect(id) => (
+        ProcessorKey::Effect(id) | ProcessorKey::EffectNode { slot: id, .. } => (
             "effect slot",
             id.0,
             nearby("effect slot", id.0, effect_slots(project)),

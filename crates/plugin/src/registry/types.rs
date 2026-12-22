@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
+use crate::builtin::ChainController;
 use crate::error::PluginError;
 use crate::layout::CurvePoints;
 use crate::param::{ParamDescriptor, ParamId};
@@ -139,6 +140,16 @@ pub trait Controller {
     /// A live value the processor reports for its editor, such as the
     /// pitch a tuner hears. `None` for processors that report nothing.
     fn readout(&self) -> Option<Readout> {
+        None
+    }
+
+    /// The nodes inside a chain processor, or `None` for other processors.
+    fn chain(&self) -> Option<&ChainController> {
+        None
+    }
+
+    /// The nodes inside a chain processor, to change them.
+    fn chain_mut(&mut self) -> Option<&mut ChainController> {
         None
     }
 
@@ -289,6 +300,18 @@ pub trait ProcessorFactory: Send + Sync {
         let mut instance = self.create(state)?;
         instance.processor.prepare(setup);
         Ok(instance)
+    }
+
+    /// `create_prepared` for a processor that plays other processors, which
+    /// it creates from `registry`.
+    fn create_in(
+        &self,
+        registry: &Registry,
+        state: &ProcessorState,
+        setup: &ProcessSetup,
+    ) -> Result<ProcessorInstance, PluginError> {
+        let _ = registry;
+        self.create_prepared(state, setup)
     }
 
     /// Whether `create_sandboxed` runs the processor in a helper process.

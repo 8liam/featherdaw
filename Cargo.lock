@@ -7911,6 +7911,7 @@ dependencies = [
  "assert_no_alloc",
  "png",
  "realfft",
+ "rtrb",
  "serde",
  "serde_json",
  "studio-library",

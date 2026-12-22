@@ -80,6 +80,7 @@ fn scans_and_renders() {
             let saved = ProcessorState {
                 params: Vec::new(),
                 blob: instance.controller.save_blob().expect("state saves"),
+                chain: None,
             };
             factory.create_prepared(&saved, &SETUP).unwrap();
             let blob = instance

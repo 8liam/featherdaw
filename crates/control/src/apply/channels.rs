@@ -74,11 +74,7 @@ pub(super) fn add_instrument(
     let name = name.unwrap_or_else(|| builtin_name(&processor_id).map_or(processor, str::to_owned));
     let config = match preset {
         Some(spec) => presets::config_for(spec, &processor_id)?,
-        None => ProcessorConfig {
-            processor: processor_id,
-            state: ProcessorState::default(),
-            sandbox: None,
-        },
+        None => ProcessorConfig::new(processor_id),
     };
     let id = project.allocate_channel_id();
     let mut channel = Channel::instrument(id, name, config);

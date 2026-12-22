@@ -10,6 +10,11 @@ impl Preset {
     pub fn new(name: impl Into<String>, mut config: ProcessorConfig) -> Self {
         config.state.normalize();
         config.sandbox = None;
+        if let Some(chain) = &mut config.state.chain {
+            for (_, node) in chain.processors_mut() {
+                node.sandbox = None;
+            }
+        }
         Self {
             version: PRESET_VERSION,
             name: name.into(),

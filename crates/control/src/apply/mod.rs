@@ -3,6 +3,7 @@
 #[allow(clippy::module_inception)]
 mod apply;
 mod automation;
+mod chain;
 mod channels;
 mod config;
 mod controllers;
@@ -29,6 +30,7 @@ pub(crate) use apply::{apply_edits, merge_undo};
 pub(crate) use automation::current_points;
 pub(crate) use config::slicing;
 pub use kits::pending_resynthesis;
+pub(crate) use chain::{chain, step as chain_step};
 pub(crate) use mixer::impulse_config;
 pub(crate) use playlist::sample_rate_of;
 pub(crate) use note_tools::scale_kind;

@@ -319,6 +319,13 @@ fn state(
                 other => return unexpected(&other),
             }
         }
+        (Command::EditChain { owner, .. }, _) => {
+            let read = CatalogQuery::Chain { owner: *owner };
+            match studio.request(RequestPayload::Catalog(read))? {
+                Response::Chain(chain) => json!({"owner": owner, "chain": chain}),
+                other => return unexpected(&other),
+            }
+        }
         (Command::SetProcessorParam { owner, param, .. }, _) => {
             let read = CatalogQuery::OwnerParams { owner: *owner };
             match studio.request(RequestPayload::Catalog(read))? {

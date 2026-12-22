@@ -20,6 +20,11 @@ pub enum CatalogQuery {
         /// Processor id from list_processors, such as "openstudio.delay".
         processor: String,
     },
+    /// The chain of a Weave effect or Weave Synth channel.
+    Chain {
+        /// Instrument channel or effect slot.
+        owner: ProcessorOwner,
+    },
     /// Parameters of an instrument channel or effect slot with current values.
     OwnerParams {
         /// Instrument channel or effect slot.

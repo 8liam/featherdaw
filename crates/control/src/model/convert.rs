@@ -22,9 +22,14 @@ impl From<ProcessorOwner> for ProcessorKey {
 
 impl From<ProcessorKey> for ProcessorOwner {
     fn from(key: ProcessorKey) -> Self {
+        // A plugin inside a chain is reached through the chain's owner.
         match key {
-            ProcessorKey::Channel(channel) => Self::Channel { channel },
-            ProcessorKey::Effect(slot) => Self::Effect { slot },
+            ProcessorKey::Channel(channel) | ProcessorKey::ChannelNode { channel, .. } => {
+                Self::Channel { channel }
+            }
+            ProcessorKey::Effect(slot) | ProcessorKey::EffectNode { slot, .. } => {
+                Self::Effect { slot }
+            }
         }
     }
 }

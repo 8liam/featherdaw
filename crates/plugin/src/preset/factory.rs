@@ -51,10 +51,12 @@ impl FactoryPreset {
             .get(&id)
             .ok_or_else(|| PresetError::UnknownProcessor(self.processor.to_owned()))?;
         let blob = self.blob();
+        let chain = super::weave::chain_for(self, registry)?.map(Box::new);
         let instance = factory
             .create(&ProcessorState {
                 params: Vec::new(),
                 blob: blob.clone(),
+                chain: chain.clone(),
             })
             .map_err(|error| PresetError::InvalidState {
                 processor: self.processor.to_owned(),
@@ -92,7 +94,11 @@ impl FactoryPreset {
             self.name,
             ProcessorConfig {
                 processor: id,
-                state: ProcessorState { params, blob },
+                state: ProcessorState {
+                    params,
+                    blob,
+                    chain,
+                },
                 sandbox: None,
             },
         ))
@@ -144,6 +150,11 @@ pub fn factory_entries() -> impl Iterator<Item = &'static FactoryPreset> {
         .chain(super::genre_pack::GENRE_PACK)
         .chain(super::stutter::STUTTER_PRESETS)
         .chain(super::slackline::SLACKLINE_PRESETS)
+        .chain(
+            super::weave::WEAVE_PRESETS
+                .iter()
+                .map(|woven| &woven.preset),
+        )
         .chain(super::motion_pack::MOTION_PACK)
         .chain(
             super::atlas::ATLAS_PRESETS

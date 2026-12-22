@@ -95,7 +95,7 @@ impl ParamEditor {
 pub(super) fn channel(key: ProcessorKey, cx: &mut App) -> Option<ChannelId> {
     match key {
         ProcessorKey::Channel(channel) => Some(channel),
-        ProcessorKey::Effect(_) => {
+        _ => {
             hint(NOT_A_CHANNEL.to_owned(), cx);
             None
         }

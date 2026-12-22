@@ -423,6 +423,8 @@ pub(super) const TAGS: &[SoundTags] = &[
         &[Plugg, Jerk, Rage],
         0.3,
     ),
+    // Weave Synth.
+    tag("Instruments/Weave Synth/Shimmer Pad", Pad, WIDE, 0.55),
     // Strand.
     tag(
         "Instruments/Strand/Nylon Pluck",
@@ -2460,6 +2462,9 @@ pub(super) const GENRE_FX_RECIPES: &[(Genre, FxRecipe)] = &[
 /// Genres of the factory effect presets made for a style, best first.
 /// Instrument presets carry theirs in `TAGS`.
 pub(super) const EFFECT_GENRES: &[(&str, &[Genre])] = &[
+    ("Effects/Weave/Vocal Chop Shop", &[Trap, House, Rnb]),
+    ("Effects/Weave/Parallel Drum Crush", &[Trap, Techno, Dnb]),
+    ("Effects/Weave/Attic Tape", &[Lofi]),
     ("Effects/Shift/Jerk Lead Chop", &[Jerk, UkJerk]),
     ("Effects/Shift/Rage Stutter Gate", &[Rage]),
     ("Effects/Shift/Plugg Triplet Gate", &[Plugg]),

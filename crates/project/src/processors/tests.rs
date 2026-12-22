@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use studio_core::{Channel, EffectSlot, EngineCommand, ProcessorKey, Project};
+use studio_plugin::chain::{CableEnds, NodeId};
 use studio_plugin::{
     ParamId, ProcessSetup, ProcessorConfig, ProcessorId, Registry, StateBlob, builtin,
 };
@@ -432,4 +433,135 @@ fn a_changed_curve_reaches_the_running_instance() {
     project.processor_mut(key).unwrap().state.blob = StateBlob(b"no".to_vec());
     assert_eq!(summary(&host.sync(&project)), ["remove 0"]);
     assert!(host.error(key).is_some());
+}
+
+/// `project()` with a chain on the insert: the stateful stand-in between the
+/// input and the output.
+fn chain_project() -> (Project, ProcessorKey, NodeId) {
+    let (mut project, _, slot) = project();
+    let config = project.processor_mut(slot).unwrap();
+    *config = ProcessorConfig::new(ProcessorId::new(builtin::WEAVE_ID));
+    let chain = config.state.chain.as_mut().unwrap();
+    let node = chain
+        .add_plugin(
+            ProcessorConfig::new(ProcessorId::new(stateful::ID)),
+            [0.0; 2],
+        )
+        .unwrap();
+    for (from, to) in [(NodeId::INPUT, node), (node, NodeId::OUTPUT)] {
+        chain.connect(CableEnds::audio(from, to), 0.0).unwrap();
+    }
+    (project, slot, node)
+}
+
+type Starts = Arc<std::sync::Mutex<Vec<StateBlob>>>;
+
+fn stateful_host() -> (ProcessorHost, Starts) {
+    let factory = Arc::new(stateful::Factory::new());
+    let started = Arc::clone(&factory.started_from);
+    let mut registry = Registry::with_builtins();
+    assert!(registry.register(factory).is_ok());
+    (ProcessorHost::new(Arc::new(registry), SETUP), started)
+}
+
+#[test]
+fn chain_edits_reach_the_running_instance() {
+    let (mut project, slot, node) = chain_project();
+    let (mut host, started) = stateful_host();
+    // Held, so the instances count as running.
+    let running = host.sync(&project);
+    assert_eq!(summary(&running), ["install 0", "install 1"]);
+    let key = slot.with_node(node);
+    assert_eq!(key.host(), slot);
+    assert!(host.controller(key).is_some());
+    let chain = project
+        .processor_mut(slot)
+        .unwrap()
+        .state
+        .chain
+        .as_mut()
+        .unwrap();
+    let eq = chain
+        .add_plugin(
+            ProcessorConfig::new(ProcessorId::new(builtin::EQ_ID)),
+            [0.0; 2],
+        )
+        .unwrap();
+    chain
+        .connect(CableEnds::audio(NodeId::INPUT, eq), 0.0)
+        .unwrap();
+    chain.name_macro(0, "Push").unwrap();
+    assert!(summary(&host.sync(&project)).is_empty());
+    assert!(host.controller(slot.with_node(eq)).is_some());
+    let named = host.slots().param(slot, ParamId(0)).unwrap();
+    assert_eq!(named.name, "M1 Push");
+    // Undo takes the node away again, and the first one was created once.
+    let chain = project.processor_mut(slot).unwrap().state.chain.as_mut();
+    chain.unwrap().remove(eq).unwrap();
+    assert!(summary(&host.sync(&project)).is_empty());
+    assert!(host.controller(slot.with_node(eq)).is_none());
+    assert_eq!(started.lock().unwrap().len(), 1);
+}
+
+#[test]
+fn a_chain_nobody_runs_is_installed_again() {
+    let (mut project, slot, node) = chain_project();
+    let (mut host, started) = stateful_host();
+    drop(host.sync(&project));
+    let chain = project.processor_mut(slot).unwrap().state.chain.as_mut();
+    chain.unwrap().set_plugin(node, Some(0.5), None).unwrap();
+    assert_eq!(summary(&host.sync(&project)), ["install 1"]);
+    // The node starts from the state it had, which the project never saw.
+    let started = started.lock().unwrap().clone();
+    assert_eq!(
+        started,
+        [StateBlob::default(), StateBlob(stateful::EDITED.to_vec())]
+    );
+}
+
+#[test]
+fn saving_captures_the_state_of_nodes() {
+    let (mut project, slot, node) = chain_project();
+    let (mut host, _) = stateful_host();
+    let _running = host.sync(&project);
+    let live = host.live_config(&project, slot).unwrap();
+    let blob = StateBlob(stateful::EDITED.to_vec());
+    let saved = live.state.chain.unwrap();
+    assert_eq!(saved.processor(node).unwrap().state.blob, blob);
+    let key = slot.with_node(node);
+    assert!(project.processor(key).unwrap().state.blob.is_empty());
+    host.capture_blobs(&mut project);
+    assert_eq!(project.processor(key).unwrap().state.blob, blob);
+    // The instance has that state already.
+    assert!(host.sync(&project).is_empty());
+}
+
+#[test]
+fn a_reloaded_node_leaves_the_chain_running() {
+    let (project, slot, node) = chain_project();
+    let (mut host, started) = stateful_host();
+    let _running = host.sync(&project);
+    assert!(host.reload(slot.with_node(node)));
+    assert!(!host.reload(slot.with_node(NodeId(30))));
+    assert!(host.sync(&project).is_empty());
+    assert_eq!(started.lock().unwrap().len(), 2);
+    assert!(host.crashes().next().is_none());
+}
+
+#[test]
+fn a_missing_plugin_in_a_chain_has_an_error_of_its_own() {
+    let (project, slot, node) = chain_project();
+    let mut host = host();
+    let _running = host.sync(&project);
+    assert!(host.error(slot).is_none());
+    assert!(host.error(slot.with_node(node)).is_some());
+    let mut registry = Registry::with_builtins();
+    assert!(
+        registry
+            .register(Arc::new(stateful::Factory::new()))
+            .is_ok()
+    );
+    host.set_registry(Arc::new(registry));
+    assert!(host.sync(&project).is_empty());
+    assert!(host.error(slot.with_node(node)).is_none());
 }

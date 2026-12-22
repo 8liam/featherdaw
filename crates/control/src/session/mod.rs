@@ -25,4 +25,6 @@ pub use types::{
 };
 
 #[cfg(test)]
+mod chain_tests;
+#[cfg(test)]
 mod tests;

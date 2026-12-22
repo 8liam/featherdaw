@@ -1,6 +1,10 @@
 //! A channel's notes forwarded to the note-reading effects of a mixer track.
 
-use studio_core::{EngineCommand, MixerTrackIndex, RenderEffect, RenderSong};
+use crate::config::MAX_BLOCK_FRAMES;
+use studio_core::{EngineCommand, MixerTrackIndex, ProcessorBox, RenderEffect, RenderSong};
+use studio_plugin::builtin::WEAVE_SYNTH_ID;
+use studio_plugin::chain::{CableEnds, Chain, NodeId, NodeKind};
+use studio_plugin::{EventKind, ProcessSetup, ProcessorConfig, ProcessorId, Registry};
 
 use super::fixture::{RATE, Rig, TICK, note};
 use super::processors::{Log, Probe, install, instrument_song, kinds};
@@ -123,4 +127,45 @@ fn moving_the_note_target_ends_the_notes_held_on_the_old_track() {
     rig.send(EngineCommand::SwapSong(Box::new(moved)));
     rig.left(512);
     assert_eq!(kinds(&logs.listener), [(0, "on"), (512, "all off")]);
+}
+
+#[test]
+fn a_chain_forwards_the_notes_it_sends_out() {
+    let mut chain = Chain::empty();
+    let keys = chain.free_id();
+    let kind = NodeKind::Keys {
+        low: 0,
+        high: 127,
+        transpose: 12,
+    };
+    chain.insert(keys, kind, [0.0; 2]).unwrap();
+    for (from, to) in [(NodeId::INPUT, keys), (keys, NodeId::OUTPUT)] {
+        chain.connect(CableEnds::notes(from, to), 0.0).unwrap();
+    }
+    let mut config = ProcessorConfig::new(ProcessorId::new(WEAVE_SYNTH_ID));
+    config.state.chain = Some(Box::new(chain));
+    let setup = ProcessSetup {
+        sample_rate: RATE,
+        max_block_frames: MAX_BLOCK_FRAMES,
+    };
+    let made = Registry::with_builtins()
+        .instantiate(&config, &setup)
+        .unwrap();
+    let (mut rig, logs) = rig(routed_song(Vec::new()));
+    install(&mut rig, INSTRUMENT, ProcessorBox(made.processor));
+    rig.send(EngineCommand::NoteOn {
+        channel: 0,
+        key: 64,
+        velocity: 1.0,
+    });
+    rig.left(64);
+    let heard = logs.listener.lock().unwrap();
+    let keys: Vec<u8> = heard
+        .iter()
+        .filter_map(|(_, kind)| match kind {
+            EventKind::NoteOn(note) => Some(note.key),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(keys, [76]);
 }

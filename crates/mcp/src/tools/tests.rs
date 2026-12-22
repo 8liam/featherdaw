@@ -140,6 +140,7 @@ fn tool_names_are_unique_and_cover_the_design() {
         "dump_score_log",
         "set_effect_impulse",
         "set_stutter_pattern",
+        "edit_chain",
         "load_slicer_loop",
         "load_drum_pad",
         "load_grain_sample",

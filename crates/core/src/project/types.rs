@@ -4,6 +4,7 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 use studio_plugin::ProcessorConfig;
+use studio_plugin::chain::NodeId;
 
 use crate::audio_clip::AudioClipParams;
 use crate::automation::Automation;
@@ -711,6 +712,20 @@ pub enum ProcessorKey {
     Channel(ChannelId),
     /// An effect slot.
     Effect(EffectSlotId),
+    /// A plugin inside the chain an instrument channel plays.
+    ChannelNode {
+        /// The channel.
+        channel: ChannelId,
+        /// The plugin's node.
+        node: NodeId,
+    },
+    /// A plugin inside the chain in an effect slot.
+    EffectNode {
+        /// The slot.
+        slot: EffectSlotId,
+        /// The plugin's node.
+        node: NodeId,
+    },
 }
 
 /// A sample used by the project.

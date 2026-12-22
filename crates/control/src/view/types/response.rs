@@ -9,6 +9,7 @@ use studio_core::{
     PatternId, PlaylistTrackId, SampleId, Tick,
 };
 
+use super::chain::ChainView;
 use super::detail::*;
 use super::snapshot::{ClipSummary, ProjectInfo, Snapshot};
 use super::stats::PatternStatsView;
@@ -367,6 +368,13 @@ pub enum Response {
     Processors {
         /// Catalog entries.
         processors: Vec<ProcessorView>,
+    },
+    /// The chain of a Weave.
+    Chain(ChainView),
+    /// A chain was edited.
+    ChainEdited {
+        /// Ids of the nodes added, in order.
+        added: Vec<u32>,
     },
     /// Parameters of a processor.
     Params {

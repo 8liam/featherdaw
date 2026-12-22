@@ -7,6 +7,7 @@ use studio_plugin::{
     Registry, StateBlob,
 };
 
+use super::chain;
 use super::types::CatalogQuery;
 use crate::apply::{current_points, impulse_config, owner_config};
 use crate::command::Command;
@@ -51,12 +52,11 @@ fn read(
                 .collect(),
         }),
         CatalogQuery::ProcessorParams { processor } => {
-            let config = ProcessorConfig {
-                processor: ProcessorId::new(processor),
-                state: Default::default(),
-                sandbox: None,
-            };
+            let config = ProcessorConfig::new(ProcessorId::new(processor));
             params(registry, &config)
+        }
+        CatalogQuery::Chain { owner } => {
+            Ok(Response::Chain(chain::view(registry, project, owner)?))
         }
         CatalogQuery::OwnerParams { owner } => {
             let key = ProcessorKey::from(owner);
@@ -66,7 +66,7 @@ fn read(
     }
 }
 
-fn instantiate(
+pub(super) fn instantiate(
     registry: &Registry,
     config: &ProcessorConfig,
 ) -> Result<ProcessorInstance, ControlError> {
@@ -196,6 +196,7 @@ fn check(registry: &Registry, project: &Project, command: &Command) -> Result<()
             let config = owner_config(project, key).ok_or(EditError::NoProcessor(key))?;
             check_param(registry, &config, *param, *value)
         }
+        Command::EditChain { owner, ops } => chain::check(registry, project, *owner, ops),
         // The impulse file decodes here, so a bad file fails before the edit.
         Command::SetEffectImpulse {
             slot,
@@ -232,7 +233,7 @@ fn check_kind(
     })
 }
 
-fn check_param(
+pub(super) fn check_param(
     registry: &Registry,
     config: &ProcessorConfig,
     param: u32,

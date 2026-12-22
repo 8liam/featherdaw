@@ -65,7 +65,7 @@ impl Registry {
         if self.sandboxes(config) {
             factory.create_sandboxed(&config.state, setup)
         } else {
-            factory.create_prepared(&config.state, setup)
+            factory.create_in(self, &config.state, setup)
         }
     }
 

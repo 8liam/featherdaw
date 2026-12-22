@@ -26,12 +26,12 @@ fn processor_mut(
     project: &mut Project,
     target: ProcessorKey,
 ) -> Result<&mut ProcessorConfig, EditError> {
-    let missing = match target {
+    let missing = match target.host() {
         ProcessorKey::Channel(id) if project.channel(id).is_none() => {
             EditError::ChannelNotFound(id)
         }
         ProcessorKey::Effect(id) if project.effect(id).is_none() => EditError::EffectNotFound(id),
-        ProcessorKey::Channel(_) | ProcessorKey::Effect(_) => EditError::NoProcessor(target),
+        _ => EditError::NoProcessor(target),
     };
     project.processor_mut(target).ok_or(missing)
 }

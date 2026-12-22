@@ -122,6 +122,7 @@ fn load(
     let state = ProcessorState {
         params: create.params,
         blob: StateBlob(create.blob),
+        chain: None,
     };
     resolve(&create.descriptor)
         .ok_or_else(|| CreateError::Failed("the plugin format is not supported".into()))?

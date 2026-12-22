@@ -28,5 +28,6 @@ mod slicer_view_tests;
 mod split_view;
 mod types;
 mod visual_view;
+mod weave;
 
 pub use types::*;

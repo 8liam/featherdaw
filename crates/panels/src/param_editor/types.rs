@@ -31,6 +31,8 @@ pub struct ParamEditor {
     pub(crate) slicer: super::slicer_view::SlicerView,
     /// The shown envelope, grid and drag of Slackline's curve editor.
     pub(crate) slackline: super::slackline_view::SlacklineView,
+    /// Selection and drag of Weave's graph editor.
+    pub(super) weave: super::weave::WeaveView,
     pub(crate) _subscriptions: [Subscription; 3],
     /// The pending repaint while a live readout is shown.
     pub(crate) refresh: Option<Task<()>>,
