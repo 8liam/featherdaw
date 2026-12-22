@@ -291,6 +291,37 @@ fn live_mode_talks_to_the_app_and_falls_back_when_it_quits() {
     let routed = client.call("assign_free_mixer_track", json!({"channel": copy}));
     assert_eq!(routed["track"], 1);
     assert_eq!(routed["state"]["id"], copy, "readback: {routed}");
+    let first_pattern = client.call("project_snapshot", json!({}))["patterns"][0]["id"]
+        .as_u64()
+        .unwrap();
+    client.call(
+        "fill_steps",
+        json!({"pattern": first_pattern, "channel": copy, "every": 4}),
+    );
+    let reversed = client.call(
+        "transform_steps",
+        json!({"pattern": first_pattern, "channel": copy, "transform": {"kind": "reverse"}}),
+    );
+    assert_eq!(
+        reversed["state"]["lane"]["channel"], copy,
+        "readback: {reversed}"
+    );
+    client.call(
+        "transform_steps",
+        json!({"pattern": first_pattern, "channel": copy,
+               "transform": {"kind": "randomize", "seed": 3}}),
+    );
+    client.call(
+        "set_channel",
+        json!({"channel": copy, "setting": {"setting": "loop_steps", "value": 5}}),
+    );
+    client.call(
+        "set_channel",
+        json!({"channel": copy, "setting": {"setting": "group", "value": "Perc"}}),
+    );
+    let looped = client.call("project_snapshot", json!({}))["channels"][0].clone();
+    assert_eq!(looped["loop_steps"], 5, "{looped}");
+    assert_eq!(looped["group"], "Perc", "{looped}");
     let created = client.call("create_pattern", json!({"name": "Live"}));
     let pattern = created["pattern"].as_u64().unwrap();
     assert_eq!(created["state"]["id"], pattern, "readback: {created}");

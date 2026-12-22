@@ -607,6 +607,7 @@ fn note_expression_survives_save_and_load() {
             color: NoteColor::new(3),
             fine_pitch: 42.0,
             group: Some(1),
+            accent: true,
         },
     );
     save_project(&project, &path).unwrap();

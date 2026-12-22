@@ -128,6 +128,7 @@ fn tool_names_are_unique_and_cover_the_design() {
         "clone_channel",
         "move_channel",
         "fill_steps",
+        "transform_steps",
         "assign_free_mixer_track",
         "export_midi",
         "import_midi",

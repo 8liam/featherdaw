@@ -358,7 +358,7 @@ impl Gen<'_> {
     }
 
     fn set_channel(&mut self) -> Edit {
-        let field = match self.rng.below(10) {
+        let field = match self.rng.below(12) {
             0 => ChannelField::Name(self.rng.name()),
             1 => ChannelField::Color(self.rng.color()),
             2 => ChannelField::Volume(self.rng.unit(0.0, studio_core::CHANNEL_VOLUME_MAX)),
@@ -380,6 +380,8 @@ impl Gen<'_> {
                 ChannelField::Voice(voice)
             }
             8 => ChannelField::Icon(self.rng.pick(&ChannelIcon::ALL).copied()),
+            9 => ChannelField::LoopSteps(self.rng.flip().then(|| 1 + self.rng.below(32) as u32)),
+            10 => ChannelField::Group(self.rng.flip().then(|| self.rng.name())),
             _ => ChannelField::MuteLocked(self.rng.flip()),
         };
         Edit::SetChannel {
@@ -404,6 +406,7 @@ impl Gen<'_> {
                 color: NoteColor::new(self.rng.below(16) as u8),
                 fine_pitch: self.rng.unit(-studio_core::NOTE_FINE_PITCH_MAX, 120.0),
                 group: None,
+                accent: self.rng.flip(),
             }
         } else {
             NoteExpression::default()

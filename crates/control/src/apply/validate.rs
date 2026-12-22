@@ -206,6 +206,40 @@ pub(super) fn slide_ms(ms: f32) -> Result<f32, Invalid> {
     voice_range("slide_ms", ms, 0.0, SLIDE_MS_MAX)
 }
 
+/// A channel loop length, 1 to `MAX_LOOP_STEPS`.
+pub(super) fn loop_steps(steps: Option<u32>) -> Result<Option<u32>, Invalid> {
+    match steps {
+        Some(steps) if !(1..=studio_core::MAX_LOOP_STEPS).contains(&steps) => {
+            Err(Invalid::LoopSteps(steps))
+        }
+        steps => Ok(steps),
+    }
+}
+
+/// A channel filter group name, trimmed; blank is unsorted.
+pub(super) fn channel_group(group: Option<String>) -> Result<Option<String>, Invalid> {
+    let Some(group) = group else {
+        return Ok(None);
+    };
+    let group = group.trim();
+    if group.is_empty() {
+        return Ok(None);
+    }
+    if group.chars().count() > studio_core::MAX_CHANNEL_GROUP_CHARS {
+        return Err(Invalid::ChannelGroup);
+    }
+    Ok(Some(group.to_owned()))
+}
+
+/// A random step density, 0 to 1.
+pub(super) fn step_density(density: f32) -> Result<f32, Invalid> {
+    if (0.0..=1.0).contains(&density) {
+        Ok(density)
+    } else {
+        Err(Invalid::StepDensity(density))
+    }
+}
+
 pub(super) fn swing_mix(mix: f32) -> Result<f32, Invalid> {
     voice_range("swing_mix", mix, 0.0, 1.0)
 }

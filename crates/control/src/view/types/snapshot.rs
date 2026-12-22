@@ -248,6 +248,13 @@ pub struct ChannelSummary {
     /// Mute lock.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub mute_locked: bool,
+    /// Steps it loops over in every pattern; left out when it follows the
+    /// pattern.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub loop_steps: Option<u32>,
+    /// Rack filter group; left out when unsorted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<String>,
 }
 
 /// What a channel plays.
