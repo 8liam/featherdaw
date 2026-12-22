@@ -131,11 +131,32 @@ const FORMAT_KEY: &str = "format";
 /// Key of a schema's default value.
 const DEFAULT_KEY: &str = "default";
 
+/// Key of a schema's exclusive alternatives.
+const ONE_OF_KEY: &str = "oneOf";
+
+/// The constants of `variants` when each is only `{type: string, const}`,
+/// with no description to lose.
+fn string_constants(variants: &Value) -> Option<Vec<Value>> {
+    variants
+        .as_array()?
+        .iter()
+        .map(|variant| {
+            let variant = variant.as_object()?;
+            let constant = variant.get("const")?;
+            let bare = variant.len() == 2
+                && variant.get("type").and_then(Value::as_str) == Some("string")
+                && constant.is_string();
+            bare.then(|| constant.clone())
+        })
+        .collect()
+}
+
 /// Shortens a schema without changing what it accepts:
 ///
 /// - drops `format`, which holds Rust number widths (`uint32`, `float`) that
 ///   JSON Schema does not define; `type`, `minimum` and `maximum` stay
 /// - drops `default: null`, which an optional field already means
+/// - turns a `oneOf` of bare string constants into one `enum`
 fn compact_schema(value: &mut Value) {
     match value {
         Value::Object(object) => {
@@ -144,6 +165,11 @@ fn compact_schema(value: &mut Value) {
             }
             if object.get(DEFAULT_KEY).is_some_and(Value::is_null) {
                 object.remove(DEFAULT_KEY);
+            }
+            if let Some(names) = object.get(ONE_OF_KEY).and_then(string_constants) {
+                object.remove(ONE_OF_KEY);
+                object.insert("type".into(), Value::String("string".into()));
+                object.insert("enum".into(), Value::Array(names));
             }
             object
                 .iter_mut()
