@@ -180,6 +180,7 @@ impl From<PanelKind> for PanelSpec {
             PanelKind::Mixer => Self::Mixer,
             PanelKind::Browser => Self::Browser,
             PanelKind::AudioEditor => Self::AudioEditor,
+            PanelKind::PitchEditor => Self::PitchEditor,
         }
     }
 }
@@ -193,6 +194,7 @@ impl From<PanelSpec> for PanelKind {
             PanelSpec::Mixer => Self::Mixer,
             PanelSpec::Browser => Self::Browser,
             PanelSpec::AudioEditor => Self::AudioEditor,
+            PanelSpec::PitchEditor => Self::PitchEditor,
         }
     }
 }

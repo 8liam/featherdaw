@@ -5,7 +5,7 @@ use smallvec::smallvec;
 use studio_core::{ChannelId, PanelKind, PatternId, PlayMode, Project, Snap, Tick};
 
 use super::config::INITIAL_METRONOME;
-use super::types::{ChannelSelection, GhostNotes, WorkspaceEvent, WorkspaceState};
+use super::types::{ChannelSelection, GhostNotes, PitchSource, WorkspaceEvent, WorkspaceState};
 use crate::project_store::ProjectStore;
 use crate::steps::{PatternEditTarget, PatternEditor, pattern_editor_in};
 use crate::types::{ChangeScope, EditTool, PanelVisibility, ProjectEvent};
@@ -76,6 +76,8 @@ impl WorkspaceState {
             score_log: Default::default(),
             audio_editor_file: None,
             audio_editor_request: 0,
+            pitch_editor_source: None,
+            pitch_editor_request: 0,
         }
     }
 
@@ -205,6 +207,13 @@ impl WorkspaceState {
         self.audio_editor_file = Some(path);
         self.audio_editor_request += 1;
         self.show_panel(PanelKind::AudioEditor, cx);
+    }
+
+    /// Opens `source` in the pitch editor and shows the editor in front.
+    pub fn open_pitch_editor(&mut self, source: PitchSource, cx: &mut Context<Self>) {
+        self.pitch_editor_source = Some(source);
+        self.pitch_editor_request += 1;
+        self.show_panel(PanelKind::PitchEditor, cx);
     }
 
     /// Closes a panel and asks the workspace to move the focus on.

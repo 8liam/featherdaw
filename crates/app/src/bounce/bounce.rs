@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use gpui::{App, Task};
-use studio_control::config::{CONSOLIDATE_DIR, CONSOLIDATE_LABEL};
+use studio_control::config::CONSOLIDATE_LABEL;
 use studio_control::{
     Applied, Consolidation, ControlError, Response, TailSpec, apply_batch, check_plugins,
     consolidate_options, plan_consolidation, render_song_file,
@@ -18,12 +18,7 @@ use studio_state::AppState;
 
 /// `Rendered` beside the project file, or `None` while it is unsaved.
 pub(crate) fn consolidate_dir(cx: &App) -> Option<PathBuf> {
-    AppState::global(cx)
-        .project
-        .read(cx)
-        .path()
-        .and_then(Path::parent)
-        .map(|parent| parent.join(CONSOLIDATE_DIR))
+    AppState::global(cx).project.read(cx).rendered_dir()
 }
 
 /// Renders `clips` through the app's processors and samples into `dir`,

@@ -20,13 +20,14 @@ pub(crate) const TEMP_SOCKET_NAME: &str = "s";
 /// Mode of that folder: only the user may enter it.
 pub(crate) const PRIVATE_DIR_MODE: u32 = 0o700;
 /// Panels in the order `describe_ui` lists the open ones.
-pub(crate) const PANEL_ORDER: [PanelKind; 6] = [
+pub(crate) const PANEL_ORDER: [PanelKind; 7] = [
     PanelKind::Playlist,
     PanelKind::ChannelRack,
     PanelKind::PianoRoll,
     PanelKind::Mixer,
     PanelKind::Browser,
     PanelKind::AudioEditor,
+    PanelKind::PitchEditor,
 ];
 /// The engine counts as running when the device asked for audio within
 /// this long. Device callbacks come every few milliseconds and the bridge

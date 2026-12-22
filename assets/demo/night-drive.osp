@@ -3946,6 +3946,14 @@
         "width": 900.0,
         "height": 420.0,
         "visible": false
+      },
+      {
+        "kind": "PitchEditor",
+        "x": 160.0,
+        "y": 110.0,
+        "width": 980.0,
+        "height": 540.0,
+        "visible": false
       }
     ]
   },

@@ -103,6 +103,13 @@ impl ProjectStore {
         &self.project
     }
 
+    /// Folder for audio rendered from the project, next to its file. `None`
+    /// until the project is saved.
+    pub fn rendered_dir(&self) -> Option<std::path::PathBuf> {
+        let folder = self.path()?.parent()?;
+        Some(folder.join(studio_core::RENDERED_DIR))
+    }
+
     /// Applies an edit, records its inverse and announces the change.
     pub fn apply(&mut self, edit: Edit, cx: &mut Context<Self>) -> Result<(), StateError> {
         let label = edit.label();

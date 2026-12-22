@@ -87,6 +87,12 @@ fn every_payload_kind_round_trips() {
         RequestPayload::Catalog(crate::catalog::CatalogQuery::Processors { kind: None }),
         RequestPayload::Library(crate::library::LibraryQuery::Folders),
         RequestPayload::Session(crate::session::SessionCommand::Undo),
+        RequestPayload::Session(crate::session::SessionCommand::EditPitch {
+            spec: serde_json::from_str(
+                r#"{"op": "render", "clip": 4, "scale": "minor", "edits": [{"note": 1, "key": 60}]}"#,
+            )
+            .unwrap(),
+        }),
         RequestPayload::Live(LiveCommand::Play),
         RequestPayload::Live(LiveCommand::DescribeUi),
         RequestPayload::Live(LiveCommand::SetTheme {
@@ -175,6 +181,7 @@ fn ui_view_round_trips() {
         open_panels: vec![
             crate::model::PanelSpec::PianoRoll,
             crate::model::PanelSpec::AudioEditor,
+            crate::model::PanelSpec::PitchEditor,
         ],
         play_mode: crate::model::PlayModeSpec::Song,
         playing: true,
@@ -186,6 +193,7 @@ fn ui_view_round_trips() {
             ..Default::default()
         },
         audio_editor_file: Some("/tmp/take.wav".into()),
+        pitch_editor_file: Some("/tmp/vox.wav".into()),
         engine: Some(crate::view::EngineHealth {
             device: Some("Speakers".into()),
             running: true,

@@ -108,7 +108,7 @@ pub const MASTER_STEM_NAME: &str = "Master";
 /// Separator between the base name and the track in stem file names.
 pub const STEM_SEPARATOR: &str = " - ";
 /// Folder next to the project file that consolidated audio goes into.
-pub const CONSOLIDATE_DIR: &str = "Rendered";
+pub const CONSOLIDATE_DIR: &str = studio_core::RENDERED_DIR;
 /// File name stem of consolidated audio; a number follows.
 pub const CONSOLIDATE_FILE_STEM: &str = "Consolidated";
 /// Label of the consolidate undo step.

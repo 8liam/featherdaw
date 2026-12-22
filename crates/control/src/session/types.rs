@@ -129,7 +129,11 @@ pub enum SessionCommand {
     EditAudioFile(AudioEditSpec),
     /// Find the notes sung in an audio clip or file, change them one by one,
     /// and report them, render them to a new WAV or write them to a pattern.
-    EditPitch(PitchSpec),
+    EditPitch {
+        /// Source, edits and what to do. Nested, since it has an `op` of its
+        /// own.
+        spec: PitchSpec,
+    },
     /// Undo the last step.
     Undo,
     /// Redo the last undone step.

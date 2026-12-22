@@ -8,23 +8,26 @@ use gpui::App;
 use studio_control::{
     Applied, AudioEditSpec, AudioProbes, BouncePatternSpec, ConsolidateSpec, ControlError,
     CrashedPluginView, EngineHealth, GhostNotesView, Library, LiveCommand, PanelSpec,
-    PatternEditorSpec, PlayModeSpec, PluginsView, ProcessorOwner, PunchModeSpec, PunchSpec,
-    RecordFilterView, RenderSettings, RequestPayload, Response, SessionCommand, SessionStatus,
-    StemSettings, ThemeSpec, ThemeView, UiView, WireError, amplitude_db, apply_batch_probed,
-    apply_probed, check_processors, check_sample_path, edit_audio_file, edit_preset,
-    effect_meters_readout, explain, export_midi, export_package, fill_current_points,
-    hosted_plugin, import_flp, list_templates, new_project, query, query_catalog, query_library,
-    render_wav, save_template, save_user_preset, template_project, unpack_package,
-    visualizer_readout,
+    PatternEditorSpec, PitchJob, PitchSpec, PlayModeSpec, PluginsView, ProcessorOwner,
+    PunchModeSpec, PunchSpec, RecordFilterView, RenderSettings, RequestPayload, Response,
+    SessionCommand, SessionStatus, StemSettings, ThemeSpec, ThemeView, UiView, WireError,
+    amplitude_db, apply_batch_probed, apply_probed, check_processors, check_sample_path,
+    edit_audio_file, edit_preset, effect_meters_readout, explain, export_midi, export_package,
+    fill_current_points, hosted_plugin, import_flp, list_templates, new_project, query,
+    query_catalog, query_library, render_wav, save_template, save_user_preset, template_project,
+    unpack_package, visualizer_readout,
 };
 use studio_core::{
     EditError, EngineCommand, PanelKind, PlayMode, ProcessorKey, Project, ThemeChoice, Tick,
+    clip_file,
 };
 use studio_library::LibraryConfig;
 use studio_plugin::Registry;
 use studio_project::{ProcessorHost, user_templates_dir};
 use studio_state::steps::PatternEditTarget;
-use studio_state::{AppState, COUNT_IN_BARS_RANGE, Punch, RecordFilter, ScoreDumpError};
+use studio_state::{
+    AppState, COUNT_IN_BARS_RANGE, PitchSource, Punch, RecordFilter, ScoreDumpError,
+};
 
 use super::config::{
     COUNT_IN_OUT_OF_RANGE, EMPTY_PUNCH, ENGINE_RUNNING_WITHIN, HINT_PREFIX, KEY_OUT_OF_RANGE,
@@ -190,6 +193,7 @@ fn session(command: SessionCommand, cx: &mut App) -> Handled {
         SessionCommand::Consolidate(spec) => consolidate(spec, cx),
         SessionCommand::BouncePattern(spec) => bounce_pattern(spec, cx),
         SessionCommand::EditAudioFile(spec) => edit_audio(spec, cx),
+        SessionCommand::EditPitch { spec } => edit_pitch(spec, cx),
         SessionCommand::ExportPackage { path } => {
             let project = synced_project(cx);
             let task = cx
@@ -459,6 +463,41 @@ fn edit_audio(spec: AudioEditSpec, cx: &mut App) -> Handled {
     }))
 }
 
+/// Detects, edits and renders on a background thread, then swaps the clip
+/// or adds the pattern through the project store as one undo step. The
+/// render is removed again if that fails.
+fn edit_pitch(spec: PitchSpec, cx: &mut App) -> Handled {
+    let store = AppState::global(cx).project.clone();
+    let planned = {
+        let store = store.read(cx);
+        PitchJob::plan(store.project(), store.path(), spec)
+    };
+    let job = match planned {
+        Ok(job) => job,
+        Err(error) => return Handled::Ready(Err(wire(error))),
+    };
+    let task = cx.background_executor().spawn(async move { job.run() });
+    Handled::Later(cx.spawn(async move |cx| {
+        let result = task.await.map_err(wire)?;
+        let finished = cx.update(|cx| {
+            store.update(cx, |store, cx| {
+                store.apply_with(
+                    |project| {
+                        let Applied { response, undo } = result.finish(project)?;
+                        let undo = undo.map(|undo| (undo.label, undo.inverse));
+                        Ok::<_, ControlError>((response, undo))
+                    },
+                    cx,
+                )
+            })
+        });
+        finished.map_err(|error| {
+            result.discard();
+            wire(error)
+        })
+    }))
+}
+
 /// Applies one command through the store, with no probes read ahead.
 fn edit_one(command: studio_control::Command, cx: &mut App) -> Reply {
     edit(Change::One(command), &AudioProbes::new(), cx)
@@ -508,6 +547,10 @@ fn describe_ui(cx: &mut App) -> Response {
             crate::audio::settings(cx).record_offset_us,
         ),
         audio_editor_file: workspace.audio_editor_file.clone(),
+        pitch_editor_file: workspace
+            .pitch_editor_source
+            .as_ref()
+            .map(|source| source.path.clone()),
         engine: Some(health),
         theme: ThemeView {
             choice: ThemeSpec::from(theme.choice),
@@ -646,6 +689,18 @@ fn live(command: LiveCommand, cx: &mut App) -> Reply {
         LiveCommand::OpenAudioEditor { path } => {
             check_sample_path(&path).map_err(|error| wire(error.into()))?;
             workspace.update(cx, |state, cx| state.open_audio_editor(path, cx));
+        }
+        LiveCommand::OpenPitchEditor { clip, path } => {
+            let path = match (clip, path) {
+                (Some(clip), None) => clip_file(project, clip)
+                    .map(|(_, file)| file.to_path_buf())
+                    .map_err(|error| wire(explain(project, error.into())))?,
+                (None, Some(path)) => path,
+                _ => return Err(wire(studio_control::Invalid::PitchSource.into())),
+            };
+            check_sample_path(&path).map_err(|error| wire(error.into()))?;
+            let source = PitchSource { path, clip };
+            workspace.update(cx, |state, cx| state.open_pitch_editor(source, cx));
         }
         LiveCommand::DumpScoreLog { minutes } => {
             return match studio_state::dump_score_log(minutes, Instant::now(), cx) {

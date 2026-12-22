@@ -162,6 +162,8 @@ pub enum PanelSpec {
     Browser,
     /// Audio editor: waveform, selection edits, save as a new WAV.
     AudioEditor,
+    /// Pitch editor: the notes of one voice, moved and tuned by hand.
+    PitchEditor,
 }
 
 /// The app's color theme.

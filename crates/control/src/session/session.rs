@@ -213,7 +213,7 @@ impl Session {
             SessionCommand::Consolidate(spec) => self.consolidate(&spec),
             SessionCommand::BouncePattern(spec) => self.bounce_pattern(&spec),
             SessionCommand::EditAudioFile(spec) => self.edit_audio_file(&spec),
-            SessionCommand::EditPitch(spec) => self.edit_pitch(spec),
+            SessionCommand::EditPitch { spec } => self.edit_pitch(spec),
             SessionCommand::Undo => self.step(History::undo),
             SessionCommand::Redo => self.step(History::redo),
         }

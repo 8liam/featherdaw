@@ -722,6 +722,8 @@ pub enum PanelKind {
     Browser,
     /// Destructive editor for one audio file.
     AudioEditor,
+    /// Note-by-note pitch editor for one voice.
+    PitchEditor,
 }
 
 /// Position, size and visibility of one panel, in pixels.

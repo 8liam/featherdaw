@@ -627,7 +627,7 @@ fn pitch(op: PitchOpSpec, clip: Option<studio_core::ClipId>, source: Option<Path
 }
 
 fn edit_pitch(session: &mut Session, spec: PitchSpec) -> Result<Response, ControlError> {
-    session.handle(RequestPayload::Session(SessionCommand::EditPitch(spec)))
+    session.handle(RequestPayload::Session(SessionCommand::EditPitch { spec }))
 }
 
 #[test]

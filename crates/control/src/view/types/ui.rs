@@ -20,7 +20,7 @@ pub struct UiView {
     #[schemars(with = "Vec<u32>")]
     pub selected_channels: Vec<ChannelId>,
     /// Open panels, in the order playlist, channel_rack, piano_roll, mixer,
-    /// browser, audio_editor. Which one has the keyboard focus is not tracked.
+    /// browser, audio_editor, pitch_editor. Which one has the keyboard focus is not tracked.
     pub open_panels: Vec<PanelSpec>,
     /// Pattern or song playback.
     pub play_mode: PlayModeSpec,
@@ -40,6 +40,9 @@ pub struct UiView {
     /// File open in the audio editor, if any.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub audio_editor_file: Option<std::path::PathBuf>,
+    /// File open in the pitch editor, if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pitch_editor_file: Option<std::path::PathBuf>,
     /// Whether the audio engine is running and what the master plays.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub engine: Option<EngineHealth>,
