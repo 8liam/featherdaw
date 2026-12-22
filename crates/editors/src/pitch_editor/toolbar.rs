@@ -338,7 +338,7 @@ impl PitchEditor {
             )
             .child(gap())
             .child(self.tool(LISTEN, !self.busy, |this, cx| this.listen(cx), cx))
-            .child(self.tool(TO_NOTES, sung, |this, cx| this.to_pattern(cx), cx))
+            .child(self.tool(TO_NOTES, sung, |this, cx| this.export_pattern(cx), cx))
             .child(self.tool(
                 RENDER,
                 edited && !self.busy,

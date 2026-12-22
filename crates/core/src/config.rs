@@ -446,7 +446,12 @@ pub mod labels {
     pub const SET_CONTROLLER: &str = "Change peak controller";
     /// Move or resize a panel.
     pub const SET_PANEL_LAYOUT: &str = "Change panel layout";
+    /// Change the pitch editor notes of a clip.
+    pub const SET_PITCH_EDIT: &str = "Edit pitch";
 }
+/// Glide between touching pitch editor notes when none is set, in
+/// milliseconds.
+pub const PITCH_TRANSITION_MS_DEFAULT: f32 = 40.0;
 /// Keys in an octave.
 pub const KEYS_PER_OCTAVE: u8 = 12;
 /// Most pieces a note transform makes of one note (chop) or one chord (arpeggiate).

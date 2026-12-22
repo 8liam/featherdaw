@@ -4,8 +4,11 @@ use std::path::Path;
 use std::sync::Arc;
 
 use gpui::{Context, KeyBinding};
-use studio_media::pitch::{NoteChange, PitchDoc, PitchError, PitchSettings, open_voice};
-use studio_state::PitchSource;
+use studio_core::{clip_file, keep_pitch_edit};
+use studio_media::pitch::{
+    NoteChange, PitchDoc, PitchError, PitchSettings, clip_voice, open_voice,
+};
+use studio_state::{AppState, ChangeScope, PitchSource, ProjectEvent};
 
 use super::config::*;
 use super::types::{PitchEditor, View, Voice};
@@ -39,6 +42,12 @@ impl PitchEditor {
         self.status = format!("{LOADING} {}...", file_name(&source.path)).into();
         cx.notify();
         let path = source.path.clone();
+        let project = AppState::global(cx).project.read(cx).project();
+        let saved = source
+            .clip
+            .and_then(|clip| clip_voice(project, clip).ok())
+            .filter(|(recording, _)| *recording == path)
+            .and_then(|(_, saved)| saved);
         let task = cx
             .background_executor()
             .spawn(async move { open_voice(&path) });
@@ -51,7 +60,13 @@ impl PitchEditor {
                 match opened {
                     Ok((audio, doc)) => {
                         let PitchSource { path, clip } = source;
-                        this.show(Voice::new(path, clip, Arc::new(audio), doc));
+                        let mut voice = Voice::new(path, clip, Arc::new(audio), doc);
+                        let restored = voice.adopt(saved.as_ref());
+                        voice.undo.clear();
+                        this.show(voice);
+                        if restored.is_err() {
+                            this.status = SAVED_NOT_FITTING.into();
+                        }
                     }
                     Err(error) => {
                         let name = file_name(&source.path);
@@ -95,6 +110,60 @@ impl PitchEditor {
         self.voice = Some(voice);
     }
 
+    /// Saves the notes with the clip after an edit.
+    pub(super) fn keep(&mut self, cx: &mut Context<Self>) {
+        let Some(voice) = self.voice.as_mut().filter(|voice| voice.doc != voice.kept) else {
+            return;
+        };
+        let Some(clip) = voice.clip else {
+            return;
+        };
+        voice.kept = voice.doc.clone();
+        let store = AppState::global(cx).project.clone();
+        let edit = keep_pitch_edit(
+            store.read(cx).project(),
+            clip,
+            &voice.path,
+            voice.doc.sheet(),
+        );
+        if let Some(edit) = edit
+            && let Err(error) = store.update(cx, |store, cx| store.apply(edit, cx))
+        {
+            self.status = format!("{SAVE_FAILED}: {error}").into();
+        }
+    }
+
+    /// Follows the project: an undo there may bring back other notes, and
+    /// another project has other clips.
+    pub(super) fn project_changed(&mut self, event: &ProjectEvent, cx: &mut Context<Self>) {
+        let Some(voice) = self.voice.as_mut() else {
+            return;
+        };
+        match event {
+            ProjectEvent::Loaded => voice.clip = None,
+            ProjectEvent::Changed(ChangeScope::Info | ChangeScope::All) if voice.held.is_none() => {
+                let Some(clip) = voice.clip else {
+                    return;
+                };
+                let project = AppState::global(cx).project.read(cx).project();
+                let saved = match project.pitch_edit(clip) {
+                    Some((edit, source)) if source.path == voice.path => Some(&edit.sheet),
+                    None if clip_file(project, clip).is_ok_and(|(_, file)| file == voice.path) => {
+                        None
+                    }
+                    _ => return,
+                };
+                if let Err(error) = voice.adopt(saved) {
+                    self.status = error.to_string().into();
+                }
+                let notes = voice.doc.notes.len();
+                self.selection.retain(|index| *index < notes);
+                cx.notify();
+            }
+            _ => {}
+        }
+    }
+
     /// Makes `change` to the notes as one undo step, or says why not. The
     /// closure also gets the selection.
     pub(super) fn edit(
@@ -111,6 +180,7 @@ impl PitchEditor {
             Ok(()) => HELP.into(),
             Err(error) => error.to_string().into(),
         };
+        self.keep(cx);
         cx.notify();
         done.is_ok()
     }
@@ -152,6 +222,7 @@ impl PitchEditor {
         }
         if commit {
             voice.commit();
+            self.keep(cx);
         }
         cx.notify();
     }
@@ -171,6 +242,7 @@ impl PitchEditor {
         {
             let notes = voice.doc.notes.len();
             self.selection.retain(|index| *index < notes);
+            self.keep(cx);
             cx.notify();
         }
     }

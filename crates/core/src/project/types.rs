@@ -59,6 +59,10 @@ pub struct Project {
     /// Loop recording takes. Older files have none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub takes: Vec<super::takes::TakeGroup>,
+    /// Pitch editor notes of audio clips, sorted by clip. Older files have
+    /// none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pitch_edits: Vec<super::pitch::PitchEdit>,
     pub(super) next_id: u64,
 }
 

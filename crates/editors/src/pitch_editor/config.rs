@@ -19,6 +19,9 @@ pub(super) const HELP: &str =
     "Drag a note to move it, Alt for free pitch. Drag its ends to stretch, double-click to split.";
 pub(super) const RENDERING: &str = "Rendering";
 pub(super) const RENDER_FAILED: &str = "Could not render";
+pub(super) const SAVE_FAILED: &str = "Could not save the notes";
+pub(super) const SAVED_NOT_FITTING: &str =
+    "The saved note edits do not fit this recording, so its notes were detected again.";
 pub(super) const RENDERED: &str = "The clip now plays";
 pub(super) const PLACED: &str = "Placed on the playlist:";
 pub(super) const NOT_PLACED: &str = "The playlist has no track for it. Saved as";

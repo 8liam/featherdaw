@@ -50,7 +50,7 @@ pub const GAIN_DB_MIN: f32 = -60.0;
 /// See `GAIN_DB_MIN`.
 pub const GAIN_DB_MAX: f32 = 24.0;
 /// Glide between touching notes when none is set, in milliseconds.
-pub const TRANSITION_MS_DEFAULT: f32 = 40.0;
+pub use studio_core::PITCH_TRANSITION_MS_DEFAULT as TRANSITION_MS_DEFAULT;
 /// Longest glide between notes.
 pub const TRANSITION_MS_MAX: f32 = 500.0;
 /// Longest file the editor opens, so analysis and undo stay in memory.

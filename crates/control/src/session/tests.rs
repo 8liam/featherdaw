@@ -686,12 +686,35 @@ fn pitch_edits_render_beside_the_source_and_swap_one_clip() {
     let (_, file) = studio_core::clip_file(session.project(), clip).unwrap();
     assert_eq!(file, path);
     // The render sings what was asked.
-    let heard = edit_pitch(&mut session, pitch(PitchOpSpec::Detect, Some(clip), None)).unwrap();
+    let rendered = pitch(PitchOpSpec::Detect, None, Some(path));
+    let heard = edit_pitch(&mut session, rendered).unwrap();
     let Response::Pitch { notes, .. } = heard else {
         panic!("{heard:?}");
     };
     let sung: Vec<i32> = notes.iter().map(|n| n.sung.round() as i32).collect();
     assert_eq!(sung, [72, 67]);
+    // The clip keeps its edits and the recording they belong to.
+    let saved = edit_pitch(&mut session, pitch(PitchOpSpec::Detect, Some(clip), None)).unwrap();
+    let Response::Pitch { notes, source, .. } = saved else {
+        panic!("{saved:?}");
+    };
+    let of = |value: fn(&crate::PitchNoteView) -> f64| {
+        let values = notes.iter().map(value);
+        values.map(|value| value.round() as i32).collect::<Vec<_>>()
+    };
+    assert_eq!((source, of(|n| n.sung)), (wav.clone(), vec![69, 69]));
+    assert_eq!(of(|n| n.pitch), [72, 67]);
+    // Taking them all back is a render too.
+    let mut clean = pitch(PitchOpSpec::Render, Some(clip), None);
+    clean.dir = Some(out.clone());
+    clean.edits = vec![PitchEditSpec {
+        reset: true,
+        ..Default::default()
+    }];
+    edit_pitch(&mut session, clean).unwrap();
+    session
+        .handle(RequestPayload::Session(SessionCommand::Undo))
+        .unwrap();
 
     session
         .handle(RequestPayload::Session(SessionCommand::Undo))
@@ -702,7 +725,7 @@ fn pitch_edits_render_beside_the_source_and_swap_one_clip() {
     // A second render never replaces the first.
     let again = edit_pitch(&mut session, spec).unwrap();
     assert!(
-        matches!(&again, Response::Pitch { path: Some(p), .. } if p.ends_with("vox tuned 2.wav")),
+        matches!(&again, Response::Pitch { path: Some(p), .. } if p.ends_with("vox tuned 3.wav")),
         "{again:?}"
     );
 }

@@ -30,6 +30,10 @@ impl PitchEditor {
                 this.load(source, cx);
             }
         });
+        let project = AppState::global(cx).project.clone();
+        let edits = cx.subscribe(&project, |this, _, event, cx| {
+            this.project_changed(event, cx);
+        });
         Self {
             focus: cx.focus_handle(),
             voice: None,
@@ -46,7 +50,7 @@ impl PitchEditor {
             status: SharedString::default(),
             busy: false,
             request: 0,
-            _subscriptions: vec![subscription],
+            _subscriptions: vec![subscription, edits],
         }
     }
 

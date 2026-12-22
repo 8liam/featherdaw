@@ -34,6 +34,9 @@ pub enum PitchError {
         /// Highest accepted.
         max: f32,
     },
+    /// Saved notes belong to other audio, or are damaged.
+    #[error("the saved note edits do not fit this audio")]
+    Sheet,
     /// The file is too long to edit.
     #[error("the audio is {0:.0} seconds long; the pitch editor takes up to {MAX_FILE_SECONDS}")]
     TooLong(f64),

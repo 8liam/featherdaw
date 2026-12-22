@@ -3461,9 +3461,21 @@ fn edit_pitch_detects_renders_and_writes_notes() {
         .as_array()
         .unwrap()
         .iter()
-        .map(|note| note["sung"].as_f64().unwrap().round() as i64)
+        .map(|note| note["pitch"].as_f64().unwrap().round() as i64)
         .collect();
     assert_eq!(sung, [62, 60], "{heard}");
+    // The edits were saved with the clip, so they start from the recording.
+    assert_eq!(heard["source"], json!(voice), "{heard}");
+    let sung = heard["notes"][0]["sung"].as_f64().unwrap();
+    assert!((sung - 57.0).abs() < 0.05, "{heard}");
+    let again = client.call(
+        "edit_pitch",
+        json!({"op": "render", "clip": clip, "edits": [{"note": 1, "key": 59}]}),
+    );
+    assert_eq!(again["path"], json!(renders.join("Voice tuned 2.wav")));
+    let pitch = |index: usize| again["notes"][index]["pitch"].as_f64().unwrap().round();
+    assert_eq!((pitch(0), pitch(1)), (62.0, 59.0), "{again}");
+    client.call("undo", json!({}));
 
     let made = client.call(
         "edit_pitch",

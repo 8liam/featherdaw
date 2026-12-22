@@ -462,3 +462,41 @@ fn a_render_never_replaces_a_file() {
     }
     assert_eq!(std::fs::read(&source).unwrap(), before);
 }
+
+#[test]
+fn saved_notes_come_back_and_bad_ones_are_refused() {
+    let audio = voice(2.4, phrase);
+    let clean = detect(&audio);
+    let mut doc = clean.clone();
+    doc.set_settings(PitchSettings {
+        correction: 0.5,
+        ..doc.settings
+    })
+    .unwrap();
+    doc.split(0, doc.notes[0].out_end / 2).unwrap();
+    let change = NoteChange {
+        shift: Some(2.0),
+        vibrato: Some(0.0),
+        ..Default::default()
+    };
+    doc.change(1, change).unwrap();
+    let sheet = doc.sheet();
+    let mut opened = clean.clone();
+    opened.restore(&sheet).unwrap();
+    assert_eq!(opened, doc);
+
+    let spoil: [fn(&mut studio_core::PitchSheet); 6] = [
+        |sheet| sheet.frames += 1,
+        |sheet| sheet.settings.scale.root = 12,
+        |sheet| sheet.notes[1].start = 0,
+        |sheet| sheet.notes[0].shift = f32::NAN,
+        |sheet| sheet.notes.last_mut().unwrap().end = usize::MAX,
+        |sheet| sheet.notes.last_mut().unwrap().out_end = usize::MAX,
+    ];
+    for spoil in spoil {
+        let mut bad = sheet.clone();
+        spoil(&mut bad);
+        assert!(opened.restore(&bad).is_err());
+        assert_eq!(opened, doc);
+    }
+}

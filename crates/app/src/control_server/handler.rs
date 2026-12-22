@@ -19,9 +19,9 @@ use studio_control::{
 };
 use studio_core::{
     EditError, EngineCommand, PanelKind, PlayMode, ProcessorKey, Project, ThemeChoice, Tick,
-    clip_file,
 };
 use studio_library::LibraryConfig;
+use studio_media::pitch::clip_voice;
 use studio_plugin::Registry;
 use studio_project::{ProcessorHost, user_templates_dir};
 use studio_state::steps::PatternEditTarget;
@@ -692,8 +692,8 @@ fn live(command: LiveCommand, cx: &mut App) -> Reply {
         }
         LiveCommand::OpenPitchEditor { clip, path } => {
             let path = match (clip, path) {
-                (Some(clip), None) => clip_file(project, clip)
-                    .map(|(_, file)| file.to_path_buf())
+                (Some(clip), None) => clip_voice(project, clip)
+                    .map(|(file, _)| file)
                     .map_err(|error| wire(explain(project, error.into())))?,
                 (None, Some(path)) => path,
                 _ => return Err(wire(studio_control::Invalid::PitchSource.into())),

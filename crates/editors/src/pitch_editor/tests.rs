@@ -6,7 +6,7 @@ use std::sync::Arc;
 use gpui::{Entity, TestAppContext, VisualTestContext};
 use studio_core::{ChannelKind, ClipId, ClipSource, Scale, ScaleKind, Tick, clip_file};
 use studio_media::edit::{AudioDoc, save_wav};
-use studio_media::pitch::{NoteChange, detect};
+use studio_media::pitch::{NoteChange, clip_voice, detect};
 use studio_state::{AppState, PitchSource, ProjectStore};
 
 use super::types::{Edge, PitchEditor, Voice};
@@ -179,6 +179,75 @@ fn a_render_goes_into_the_clip_and_leaves_the_source(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn saved_notes_open_again_and_follow_the_project(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let rig = open(dir.path(), cx);
+    let (store, clip, wav, cx) = (rig.store, rig.clip, rig.wav, rig.cx);
+    let shifts = |editor: &PitchEditor| {
+        let notes = &editor.voice.as_ref().unwrap().doc.notes;
+        notes.iter().map(|note| note.shift).collect::<Vec<f32>>()
+    };
+    let saved = |store: &ProjectStore| {
+        store.project().pitch_edit(clip).map(|(edit, source)| {
+            let notes = edit.sheet.notes.iter();
+            let shifts: Vec<f32> = notes.map(|note| note.shift).collect();
+            (shifts, source.path.clone())
+        })
+    };
+    let history = store.read_with(cx, |store, _| store.history_len());
+    assert_eq!(store.read_with(cx, |store, _| saved(store)), None);
+    rig.editor.update(cx, |editor, cx| {
+        editor.selection = [0].into();
+        editor.octave(true, cx);
+    });
+    cx.run_until_parked();
+    let edited = Some((vec![12.0, 0.0], wav.clone()));
+    store.read_with(cx, |store, _| {
+        assert_eq!(saved(store), edited);
+        assert_eq!(store.history_len(), history + 1);
+        assert!(store.is_dirty());
+    });
+
+    // The project's undo and redo reach the open notes.
+    store.update(cx, |store, cx| store.undo(cx));
+    cx.run_until_parked();
+    assert_eq!(rig.editor.read_with(cx, |e, _| shifts(e)), [0.0, 0.0]);
+    store.update(cx, |store, cx| store.redo(cx));
+    cx.run_until_parked();
+    assert_eq!(rig.editor.read_with(cx, |e, _| shifts(e)), [12.0, 0.0]);
+
+    // Notes changed while a render runs are saved after it.
+    rig.editor.update(cx, |editor, cx| {
+        editor.render_to_project(cx);
+        editor.selection = [1].into();
+        editor.octave(false, cx);
+    });
+    cx.run_until_parked();
+    let later = Some((vec![12.0, -12.0], wav.clone()));
+    store.read_with(cx, |store, _| {
+        let played = clip_file(store.project(), clip).unwrap().1;
+        assert_eq!(played, dir.path().join("vox tuned.wav"));
+        assert_eq!(saved(store), later);
+    });
+
+    // Opening the clip again shows the recording with its edits.
+    let opened = store.read_with(cx, |store, _| clip_voice(store.project(), clip).unwrap().0);
+    assert_eq!(opened, wav);
+    let (editor, cx) = cx.add_window_view(|_, cx| PitchEditor::new(cx));
+    let workspace = cx.update(|_, cx| AppState::global(cx).workspace.clone());
+    let source = PitchSource {
+        path: wav,
+        clip: Some(clip),
+    };
+    workspace.update(cx, |state, cx| state.open_pitch_editor(source, cx));
+    cx.run_until_parked();
+    editor.read_with(cx, |editor, _| {
+        assert_eq!(shifts(editor), [12.0, -12.0], "{}", editor.status);
+        assert!(editor.voice.as_ref().unwrap().undo.is_empty());
+    });
+}
+
+#[gpui::test]
 fn notes_go_to_a_pattern_under_the_clip(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let rig = open(dir.path(), cx);
@@ -187,7 +256,7 @@ fn notes_go_to_a_pattern_under_the_clip(cx: &mut TestAppContext) {
     rig.editor.update(cx, |editor, cx| {
         editor.selection = [0].into();
         editor.step(true, cx);
-        editor.to_pattern(cx);
+        editor.export_pattern(cx);
     });
     store.read_with(cx, |store, _| {
         let project = store.project();

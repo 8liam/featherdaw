@@ -7,11 +7,13 @@ use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 
 use studio_core::{
-    Edit, EditError, EditLabel, HeardNote, Project, Scale, clip_file, heard_pattern, swap_clip_file,
+    Edit, EditError, EditLabel, HeardNote, PitchSheet, Project, Scale, heard_pattern,
+    swap_clip_file,
 };
 use studio_media::edit::EditReport;
 use studio_media::pitch::{
-    NoteChange, PitchDoc, PitchError, PitchSettings, free_output, open_voice, save_render,
+    NoteChange, PitchDoc, PitchError, PitchSettings, clip_voice, free_output, open_voice,
+    save_render,
 };
 
 use super::specs::render_dir;
@@ -27,6 +29,8 @@ use crate::view::{PitchNoteView, Response};
 pub struct PitchJob {
     spec: PitchSpec,
     source: PathBuf,
+    /// Note edits saved with the clip, which the new edits add to.
+    saved: Option<PitchSheet>,
     /// Folder of the render; `None` for the other operations.
     dir: Option<PathBuf>,
 }
@@ -48,12 +52,11 @@ impl PitchJob {
         project_path: Option<&Path>,
         spec: PitchSpec,
     ) -> Result<Self, ControlError> {
-        let source = match (spec.clip, &spec.source) {
-            (Some(clip), None) => clip_file(project, clip)
-                .map_err(|error| explain(project, error.into()))?
-                .1
-                .to_path_buf(),
-            (None, Some(source)) => source.clone(),
+        let (source, saved) = match (spec.clip, &spec.source) {
+            (Some(clip), None) => {
+                clip_voice(project, clip).map_err(|error| explain(project, error.into()))?
+            }
+            (None, Some(source)) => (source.clone(), None),
             _ => return Err(Invalid::PitchSource.into()),
         };
         check_sample_path(&source)?;
@@ -61,17 +64,29 @@ impl PitchJob {
             PitchOpSpec::Render => Some(render_dir(spec.dir.as_ref(), project_path)?),
             PitchOpSpec::Detect | PitchOpSpec::ToMidi => None,
         };
-        Ok(Self { spec, source, dir })
+        Ok(Self {
+            spec,
+            source,
+            saved,
+            dir,
+        })
     }
 
     /// Detects the notes, applies the edits and writes the render when one
     /// is asked for. Slow: run it off the UI thread.
     pub fn run(self) -> Result<PitchResult, ControlError> {
         let (audio, mut doc) = open_voice(&self.source)?;
+        // Notes that no longer fit the recording are left out: the answer
+        // then lists the notes as detected, which the edits count from.
+        let saved = self
+            .saved
+            .as_ref()
+            .is_some_and(|sheet| doc.restore(sheet).is_ok());
         edit(&mut doc, &self.spec)?;
         let rendered = match &self.dir {
             None => None,
-            Some(_) if !doc.is_edited() => return Err(Invalid::NoPitchEdits.into()),
+            // With saved edits, a clean render takes them all back.
+            Some(_) if !saved && !doc.is_edited() => return Err(Invalid::NoPitchEdits.into()),
             Some(dir) => {
                 let io = |source| ControlError::Io {
                     path: dir.clone(),
@@ -108,7 +123,8 @@ impl PitchResult {
         let (mut channel, mut pattern, mut midi_notes) = (None, None, None);
         let (label, edits) = match (&self.rendered, self.spec.clip, self.spec.op) {
             (Some((path, _)), Some(clip), _) => {
-                let (edits, played) = swap_clip_file(project, clip, path)?;
+                let (edits, played) =
+                    swap_clip_file(project, clip, path, &self.source, self.doc.sheet())?;
                 channel = Some(played);
                 (PITCH_RENDER_LABEL, edits)
             }

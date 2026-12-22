@@ -1,7 +1,10 @@
 //! Edits of a pitch doc. Each checks first and changes nothing on error.
 
+use studio_core::{KEYS_PER_OCTAVE, PitchSheet};
+
 use super::config::{
-    AMOUNT_MAX, FORMANT_MAX, GAIN_DB_MAX, GAIN_DB_MIN, KEY_MAX, MIN_NOTE_SECONDS, TRANSITION_MS_MAX,
+    AMOUNT_MAX, FORMANT_MAX, GAIN_DB_MAX, GAIN_DB_MIN, KEY_MAX, MAX_FILE_SECONDS, MIN_NOTE_SECONDS,
+    TRANSITION_MS_MAX,
 };
 use super::error::PitchError;
 use super::segment::center;
@@ -30,6 +33,62 @@ impl PitchDoc {
     /// Shortest note, in frames.
     pub fn min_frames(&self) -> usize {
         (f64::from(self.track.sample_rate) * MIN_NOTE_SECONDS).round() as usize
+    }
+
+    /// The notes and settings, to save them.
+    pub fn sheet(&self) -> PitchSheet {
+        PitchSheet {
+            frames: self.track.frames,
+            settings: self.settings,
+            notes: self.notes.clone(),
+        }
+    }
+
+    /// Puts saved notes and settings back.
+    pub fn restore(&mut self, sheet: &PitchSheet) -> Result<(), PitchError> {
+        let in_order = |a: usize, b: usize| {
+            if a <= b {
+                Ok(())
+            } else {
+                Err(PitchError::Sheet)
+            }
+        };
+        if sheet.frames != self.track.frames || sheet.settings.scale.root >= KEYS_PER_OCTAVE {
+            return Err(PitchError::Sheet);
+        }
+        let mut doc = Self {
+            notes: sheet.notes.clone(),
+            ..self.clone()
+        };
+        doc.set_settings(sheet.settings)?;
+        let (mut end, mut out_end) = (0, 0);
+        for (index, note) in sheet.notes.iter().enumerate() {
+            in_order(end, note.start)?;
+            in_order(note.start + 1, note.end)?;
+            in_order(out_end, note.out_start)?;
+            in_order(note.out_start.saturating_add(1), note.out_end)?;
+            (end, out_end) = (note.end, note.out_end);
+            within("pitch", note.center, 0.0, KEY_MAX)?;
+            // The same limits as for a new edit.
+            let change = NoteChange {
+                shift: Some(note.shift),
+                correction: note.correction,
+                drift: Some(note.drift),
+                vibrato: Some(note.vibrato),
+                formant: Some(note.formant),
+                gain_db: Some(note.gain_db),
+            };
+            doc.change(index, change)?;
+        }
+        in_order(end, self.track.frames)?;
+        in_order(out_end, self.out_limit())?;
+        *self = doc;
+        Ok(())
+    }
+
+    /// The last frame a result may reach, so its audio fits in memory.
+    fn out_limit(&self) -> usize {
+        (f64::from(self.track.sample_rate) * MAX_FILE_SECONDS * 2.0) as usize
     }
 
     /// Changes the settings of the whole file.
@@ -164,7 +223,9 @@ impl PitchDoc {
             if end > after.out_start || after.out_end < after.out_start + min {
                 return Err(error);
             }
-        } else if end > self.track.frames.max(note.out_end).saturating_mul(2) {
+        } else if end
+            > (self.track.frames.max(note.out_end).saturating_mul(2)).min(self.out_limit())
+        {
             return Err(error);
         }
         notes[index].out_start = start;

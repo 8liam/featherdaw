@@ -23,7 +23,7 @@ pub use config::{
 };
 pub use detect::detect;
 pub use error::PitchError;
-pub use file::{free_output, open_voice, save_render};
+pub use file::{clip_voice, free_output, open_voice, save_render};
 pub use psola::render;
 pub use types::{NoteChange, PitchDoc, PitchNote, PitchSettings, PitchTrack};
 

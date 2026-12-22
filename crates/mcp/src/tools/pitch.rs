@@ -62,8 +62,8 @@ pub fn register(registry: &mut ToolRegistry) {
         "Pitch-edit one voice note by note (vocals, chops), formants kept. detect lists the \
          sung notes with index, seconds and pitch in MIDI keys. render applies edits and writes \
          \"<name> tuned.wav\"; with clip, the clip then plays it (one undo step). to_midi writes \
-         the notes to a new pattern, lined up with the clip's start, to double a vocal. Nothing \
-         is kept between calls: send every edit each time. For a quick tune set root, scale and \
+         the notes to a new pattern, lined up with the clip's start, to double a vocal. A \
+         clip render saves its edits; later calls on the clip add to them. For a quick tune set root, scale and \
          correction 1. Works on one voice, not chords or full mixes.",
         Effect::Edit,
         edit_pitch,

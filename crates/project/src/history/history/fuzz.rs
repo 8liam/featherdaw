@@ -18,7 +18,7 @@ mod generate;
 use studio_core::{Project, SamplePool, TakeSource};
 
 use super::*;
-use crate::io::load::validate_project;
+use crate::io::load::{keep_live_pitch_edits, validate_project};
 use crate::processors::ProcessorSlots;
 use crate::{compile_song, load_project, save_project};
 use generate::Rng;
@@ -158,7 +158,10 @@ fn round_trip(project: &Project, file: &std::path::Path, context: &dyn Fn() -> S
     for sample in &mut loaded.samples {
         sample.relative_path = None;
     }
-    assert_same(&loaded, project, "a save and load", context);
+    // Loading drops the note edits that no clip can use any more.
+    let mut expected = project.clone();
+    keep_live_pitch_edits(&mut expected);
+    assert_same(&loaded, &expected, "a save and load", context);
 }
 
 /// `actual` equals `expected` apart from the id counter, which only grows,
@@ -219,6 +222,11 @@ fn first_difference(actual: &Project, expected: &Project) -> String {
             "takes",
             format!("{:?}", actual.takes),
             format!("{:?}", expected.takes),
+        ),
+        (
+            "pitch edits",
+            format!("{:?}", actual.pitch_edits),
+            format!("{:?}", expected.pitch_edits),
         ),
         (
             "links",

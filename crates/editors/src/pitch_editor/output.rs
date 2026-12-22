@@ -5,7 +5,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use gpui::Context;
-use studio_core::{Edit, EditLabel, SampleBuffer, heard_pattern, swap_clip_file};
+use studio_core::{
+    ClipId, Edit, EditLabel, PitchSheet, SampleBuffer, heard_pattern, swap_clip_file,
+};
 use studio_media::edit::{AudioDoc, EditReport};
 use studio_media::pitch::{PitchDoc, free_output, render, save_render};
 use studio_state::AppState;
@@ -71,6 +73,7 @@ impl PitchEditor {
             .unwrap_or_default();
         let (audio, doc, source) = (voice.audio.clone(), voice.doc.clone(), voice.path.clone());
         let clip = voice.clip;
+        let (from, rendered) = (source.clone(), doc.clone());
         self.busy = true;
         self.status = RENDERING.into();
         cx.notify();
@@ -81,14 +84,22 @@ impl PitchEditor {
             let written = task.await;
             let _ = this.update(cx, |this, cx| {
                 this.busy = false;
+                // Edits made while the render ran are saved after it.
+                if let Some(voice) = this.voice.as_mut()
+                    && voice.clip == clip
+                    && voice.path == from
+                {
+                    voice.kept = rendered.clone();
+                }
                 this.status = match written {
                     Ok((path, report)) => match clip {
-                        Some(clip) => swap(clip, &path, cx),
+                        Some(clip) => swap(clip, &path, &from, rendered.sheet(), cx),
                         None => place(&path, report, cx),
                     },
                     Err(error) => format!("{RENDER_FAILED}: {error}"),
                 }
                 .into();
+                this.keep(cx);
                 cx.notify();
             });
         })
@@ -97,7 +108,7 @@ impl PitchEditor {
 
     /// Writes the notes to a new pattern on a new synth channel, and shows
     /// that pattern in the channel rack and piano roll.
-    pub(super) fn to_pattern(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn export_pattern(&mut self, cx: &mut Context<Self>) {
         let Some(voice) = self.voice.as_ref() else {
             return;
         };
@@ -153,10 +164,17 @@ fn write(
 
 /// Makes `clip` play the render, and says how it went. The new file is
 /// removed again when the clip is gone.
-fn swap(clip: studio_core::ClipId, path: &Path, cx: &mut Context<PitchEditor>) -> String {
+fn swap(
+    clip: ClipId,
+    path: &Path,
+    source: &Path,
+    sheet: PitchSheet,
+    cx: &mut Context<PitchEditor>,
+) -> String {
     let store = AppState::global(cx).project.clone();
     let swapped = store.update(cx, |store, cx| {
-        let (edits, _) = store.plan_with(|project| swap_clip_file(project, clip, path))?;
+        let (edits, _) =
+            store.plan_with(|project| swap_clip_file(project, clip, path, source, sheet))?;
         store.apply(batch(RENDER_LABEL, edits), cx)
     });
     match swapped {

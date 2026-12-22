@@ -2,6 +2,8 @@
 
 use std::path::{Path, PathBuf};
 
+use studio_core::{ClipId, EditError, PitchSheet, Project, clip_file};
+
 use super::config::{MAX_FILE_SECONDS, MAX_NAME_TRIES, RENDER_SUFFIX};
 use super::detect::detect;
 use super::error::PitchError;
@@ -11,6 +13,23 @@ use crate::edit::{
     AudioDoc, AudioEditError, EditReport, SAVE_EXTENSION, check_output, load_audio, save_wav,
 };
 use crate::probe_info;
+
+/// The recording behind an audio clip and the note edits saved for it. Once
+/// a clip plays a render this is still the recording, so the edits start
+/// from it and not from their own result. A clip without saved edits gives
+/// the file it plays, and so does one whose recording is missing.
+pub fn clip_voice(
+    project: &Project,
+    clip: ClipId,
+) -> Result<(PathBuf, Option<PitchSheet>), EditError> {
+    let (_, played) = clip_file(project, clip)?;
+    Ok(match project.pitch_edit(clip) {
+        Some((edit, source)) if source.path.is_file() => {
+            (source.path.clone(), Some(edit.sheet.clone()))
+        }
+        _ => (played.to_path_buf(), None),
+    })
+}
 
 /// Decodes `path` at its own rate and detects its notes. Slow: run it off
 /// the UI thread.

@@ -12,6 +12,7 @@ use studio_core::{
     CLIP_PITCH_CENTS_MIN, ChannelKind, Clip, ClipId, ClipSource, ClipStretch, FadeCurve,
     SECONDS_PER_MINUTE, SampleBuffer, StretchMode, Tick, TimeSignature, clip_file,
 };
+use studio_media::pitch::clip_voice;
 use studio_state::{AppState, PitchSource};
 
 use super::Editor;
@@ -199,7 +200,8 @@ fn open_in_pitch_editor(item: &Item, cx: &mut gpui::App) {
     let Item::Clip { clip, .. } = item else {
         return;
     };
-    if let Some(path) = clip_path(clip.id, cx) {
+    let project = AppState::global(cx).project.read(cx).project();
+    if let Ok((path, _)) = clip_voice(project, clip.id) {
         let clip = Some(clip.id);
         let workspace = AppState::global(cx).workspace.clone();
         workspace.update(cx, |state, cx| {

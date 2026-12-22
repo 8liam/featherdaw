@@ -523,6 +523,7 @@ pub struct Project {
     pub mixer: Mixer,
     pub samples: Vec<SampleRef>,         // project sample pool (paths, not audio)
     pub panels: PanelLayout,             // floating panel geometry, saved per project
+    pub pitch_edits: Vec<PitchEdit>,     // pitch editor notes per audio clip
     next_id: u64,
 }
 

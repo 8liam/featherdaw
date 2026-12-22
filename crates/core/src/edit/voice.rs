@@ -9,9 +9,10 @@ use super::build::unique_name;
 use super::types::{ChannelField, Edit};
 use crate::config::{KEYS_PER_OCTAVE, MIDI_KEY_MAX};
 use crate::error::EditError;
-use crate::ids::{ChannelId, ClipId, PatternId};
+use crate::ids::{ChannelId, ClipId, PatternId, SampleId};
 use crate::project::{
-    Channel, ChannelKind, Clip, ClipSource, Note, NoteExpression, Pattern, Project, SampleRef,
+    Channel, ChannelKind, Clip, ClipSource, Note, NoteExpression, Pattern, PitchEdit, PitchSheet,
+    Project, SampleRef,
 };
 use crate::time::{Tick, frames_per_tick};
 
@@ -46,20 +47,62 @@ pub fn clip_file(project: &Project, id: ClipId) -> Result<(&Channel, &Path), Edi
     Ok((channel, &sample.path))
 }
 
+fn sample_at(project: &Project, path: &Path) -> Option<SampleId> {
+    let mut samples = project.samples.iter();
+    samples
+        .find(|sample| sample.path == path)
+        .map(|sample| sample.id)
+}
+
+/// The edit that saves `sheet`, the notes of the recording `source`, with a
+/// clip whose sound does not change yet. `None` when it is saved already,
+/// or when the clip plays neither `source` nor a render of it.
+pub fn keep_pitch_edit(
+    project: &Project,
+    clip: ClipId,
+    source: &Path,
+    sheet: PitchSheet,
+) -> Option<Edit> {
+    let played = project.clip_sample(clip)?;
+    let saved = project.pitch_edit(clip).map(|(edit, _)| edit);
+    let plays_source = project
+        .sample(played)
+        .is_some_and(|sample| sample.path == source);
+    let source = if plays_source {
+        played
+    } else {
+        let recording = sample_at(project, source)?;
+        saved.filter(|edit| edit.source == recording)?.source
+    };
+    let edit = PitchEdit {
+        clip,
+        source,
+        played,
+        sheet,
+    };
+    (saved != Some(&edit)).then_some(Edit::SetPitchEdit {
+        clip,
+        edit: Some(edit),
+    })
+}
+
 /// The edits that make one audio clip play `path` in place of its file,
 /// and the channel it then plays. The clip keeps its place, length and
 /// settings, so the new file must run in step with the old one. Other clips
 /// of the channel keep their sound: the clip then gets a copy of the
-/// channel. Only ids are allocated; apply the edits as one batch.
+/// channel. `sheet`, the notes of the recording `source` that `path` was
+/// rendered from, is saved with the clip. Only ids are allocated; apply the
+/// edits as one batch.
 pub fn swap_clip_file(
     project: &mut Project,
     id: ClipId,
     path: &Path,
+    source: &Path,
+    sheet: PitchSheet,
 ) -> Result<(Vec<Edit>, ChannelId), EditError> {
     let channel = clip_file(project, id)?.0.clone();
     let mut edits = Vec::new();
-    let known = project.samples.iter().find(|sample| sample.path == path);
-    let sample = match known.map(|sample| sample.id) {
+    let sample = match sample_at(project, path) {
         Some(sample) => sample,
         None => {
             let sample = project.allocate_sample_id();
@@ -73,6 +116,15 @@ pub fn swap_clip_file(
             sample
         }
     };
+    edits.push(Edit::SetPitchEdit {
+        clip: id,
+        edit: sample_at(project, source).map(|source| PitchEdit {
+            clip: id,
+            source,
+            played: sample,
+            sheet,
+        }),
+    });
     let kind = ChannelKind::AudioClip { sample };
     let shared = project.playlist.clips.iter().any(|clip| {
         clip.id != id
@@ -246,6 +298,7 @@ mod tests {
     use super::*;
     use crate::audio_clip::{AudioClipParams, ClipStretch};
     use crate::edit::apply;
+    use crate::project::{PitchNote, PitchSettings};
     use crate::time::Bpm;
 
     /// Clips 501 and 502 share one audio channel.
@@ -299,8 +352,15 @@ mod tests {
     fn only_the_named_clip_plays_the_new_file() {
         let mut project = project();
         let before = *project.clip(ClipId(501)).unwrap();
+        let sheet = PitchSheet {
+            frames: 96_000,
+            settings: PitchSettings::default(),
+            notes: vec![PitchNote::unedited(0, 48_000, 57.0)],
+        };
+        let source = Path::new("/vox.wav");
+        let new = Path::new("/new.wav");
         let (edits, channel) =
-            swap_clip_file(&mut project, ClipId(501), Path::new("/new.wav")).unwrap();
+            swap_clip_file(&mut project, ClipId(501), new, source, sheet.clone()).unwrap();
         apply_all(&mut project, edits);
         assert_eq!(file(&project, 501), Path::new("/new.wav"));
         assert_eq!(file(&project, 502), Path::new("/vox.wav"));
@@ -309,10 +369,37 @@ mod tests {
         let after = project.clip(ClipId(501)).unwrap();
         assert_eq!((after.start, after.length), (before.start, before.length));
 
+        // The notes stay with the clip and with copies of it, but not with
+        // the clip that still plays the recording.
+        let (saved, recording) = project.pitch_edit(ClipId(501)).unwrap();
+        assert_eq!((&saved.sheet, recording.path.as_path()), (&sheet, source));
+        assert_eq!(project.pitch_edit(ClipId(502)), None);
+        project.playlist.clips.push(Clip {
+            id: ClipId(503),
+            ..*after
+        });
+        assert_eq!(project.pitch_edit(ClipId(503)).unwrap().0.sheet, sheet);
+        project.playlist.clips.pop();
+
+        // New notes are saved without a render, once, and only for the
+        // recording the clip came from.
+        let mut higher = sheet.clone();
+        higher.notes[0].shift = 2.0;
+        assert_eq!(keep_pitch_edit(&project, ClipId(501), source, sheet), None);
+        let other = Path::new("/other.wav");
+        let refused = keep_pitch_edit(&project, ClipId(501), other, higher.clone());
+        assert_eq!(refused, None);
+        let edit = keep_pitch_edit(&project, ClipId(501), source, higher.clone()).unwrap();
+        let undo = apply(&mut project, edit).unwrap();
+        assert_eq!(project.pitch_edit(ClipId(501)).unwrap().0.sheet, higher);
+        assert_eq!(file(&project, 501), new);
+        apply(&mut project, undo).unwrap();
+
         // Alone on its channel now, so the channel stays.
         let count = project.channels.len();
+        let newer = Path::new("/newer.wav");
         let (edits, same) =
-            swap_clip_file(&mut project, ClipId(501), Path::new("/newer.wav")).unwrap();
+            swap_clip_file(&mut project, ClipId(501), newer, source, higher).unwrap();
         apply_all(&mut project, edits);
         assert_eq!((same, project.channels.len()), (channel, count));
         assert_eq!(file(&project, 501), Path::new("/newer.wav"));

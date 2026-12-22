@@ -393,8 +393,8 @@ pub enum AudioEditOpSpec {
     },
 }
 
-/// A pitch edit. Every request starts from the source file, so it carries
-/// all the edits it wants; nothing is kept between requests.
+/// A pitch edit. A `clip` starts from its saved note edits, a `source`
+/// clean.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PitchSpec {

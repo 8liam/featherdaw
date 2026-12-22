@@ -34,25 +34,6 @@ pub(super) fn segment(track: &mut PitchTrack) -> Vec<PitchNote> {
     notes
 }
 
-impl PitchNote {
-    /// A note as sung.
-    pub(super) fn unedited(start: usize, end: usize, center: f32) -> Self {
-        Self {
-            start,
-            end,
-            center,
-            out_start: start,
-            out_end: end,
-            shift: 0.0,
-            correction: None,
-            drift: 1.0,
-            vibrato: 1.0,
-            formant: 0.0,
-            gain_db: 0.0,
-        }
-    }
-}
-
 /// The median of the middle of a note's pitches.
 pub(super) fn center(pitch: &[f32]) -> f32 {
     let trim = (pitch.len() as f32 * CENTER_TRIM) as usize;

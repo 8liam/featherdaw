@@ -180,6 +180,7 @@ impl PitchEditor {
             if let Some(voice) = self.voice.as_mut() {
                 voice.commit();
             }
+            self.keep(cx);
             cx.notify();
         }
     }

@@ -2134,7 +2134,8 @@ fn pitch_edits_render_into_the_clip_and_open_in_the_editor(cx: &mut TestAppConte
     let Response::Ui(ui) = ok(&replies[5]) else {
         panic!("{:?}", replies[5]);
     };
-    assert_eq!(ui.pitch_editor_file.as_deref(), Some(tuned.as_path()));
+    // The recording, not the render: the edits were saved with the clip.
+    assert_eq!(ui.pitch_editor_file.as_deref(), Some(wav.as_path()));
     assert!(ui.open_panels.contains(&PanelSpec::PitchEditor), "{ui:?}");
     assert_eq!(error_code(&replies[6]), ErrorCode::InvalidArgument);
     cx.update(|cx| {

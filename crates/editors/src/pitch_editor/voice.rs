@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use studio_core::ClipId;
+use studio_core::{ClipId, PitchSheet};
 use studio_media::edit::AudioDoc;
 use studio_media::pitch::{KEY_MAX, NoteChange, PitchDoc, PitchError};
 
@@ -29,11 +29,29 @@ impl Voice {
                 .iter()
                 .copied()
                 .fold(f32::MIN_POSITIVE, f32::max),
+            heard: doc.clone(),
+            kept: doc.clone(),
             doc,
             held: None,
             undo: Vec::new(),
             redo: Vec::new(),
         }
+    }
+
+    /// Shows notes saved in the project. The ones they replace can be
+    /// brought back with undo, except right after opening.
+    pub(super) fn adopt(&mut self, sheet: Option<&PitchSheet>) -> Result<(), PitchError> {
+        let mut doc = self.heard.clone();
+        if let Some(sheet) = sheet {
+            doc.restore(sheet)?;
+        }
+        if doc != self.kept {
+            self.kept = doc.clone();
+            self.redo.clear();
+            self.undo.push(self.doc.clone());
+            self.show(doc);
+        }
+        Ok(())
     }
 
     fn show(&mut self, doc: PitchDoc) {

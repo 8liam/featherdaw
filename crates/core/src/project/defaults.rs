@@ -39,6 +39,7 @@ impl Project {
             },
             controller_links: Vec::new(),
             takes: Vec::new(),
+            pitch_edits: Vec::new(),
             next_id: 1,
         };
         for name in DEFAULT_CHANNEL_NAMES {

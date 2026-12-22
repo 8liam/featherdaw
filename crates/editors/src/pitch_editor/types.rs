@@ -11,8 +11,8 @@ use studio_core::ClipId;
 use studio_media::edit::AudioDoc;
 use studio_media::pitch::PitchDoc;
 
-/// The editor panel. Edits change only the open notes until they are
-/// rendered or written to a pattern.
+/// The editor panel. Edits of a clip are saved in the project, but nothing
+/// sounds different until they are rendered or written to a pattern.
 pub struct PitchEditor {
     pub(super) focus: FocusHandle,
     pub(super) voice: Option<Voice>,
@@ -48,6 +48,10 @@ pub(super) struct Voice {
     pub(super) held: Option<PitchDoc>,
     pub(super) undo: Vec<PitchDoc>,
     pub(super) redo: Vec<PitchDoc>,
+    /// The notes as detected, before any saved edits.
+    pub(super) heard: PitchDoc,
+    /// The notes last saved to or read from the project.
+    pub(super) kept: PitchDoc,
 }
 
 /// The part of the grid on screen.
