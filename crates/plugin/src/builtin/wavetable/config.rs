@@ -75,13 +75,17 @@ pub(super) const WARP_FM: usize = 5;
 pub(super) const MAX_BEND: f64 = 0.95;
 /// Hard sync ratio at a warp of 1.
 pub(super) const MAX_SYNC_RATIO: f64 = 8.0;
-/// Fastest step a synced read may take, in cycles per sample.
-pub(super) const MAX_SYNC_STEP: f64 = 0.18;
+/// Fastest step a synced read may take, in cycles per sample of the fast rate.
+pub(super) const MAX_SYNC_STEP: f64 = 0.09;
+/// How far each side of a sync restart the old run fades into the new, in
+/// samples of the fast rate.
+pub(super) const SYNC_FADE: f64 = 2.5;
 /// Phase speed a modulator and its carrier's harmonics share, in cycles per
 /// sample.
 pub(super) const FM_BANDWIDTH: f64 = 0.5;
-/// How much faster the oscillators run while one is FM warped.
-pub(super) const FM_OVERSAMPLE: usize = 2;
+/// How much faster the oscillators run while one is synced or FM
+/// warped.
+pub(super) const OVERSAMPLE: usize = 2;
 /// Taps of the filter that brings them back down.
 pub(super) const DECIMATOR_TAPS: usize = 64;
 /// Its corner, in cycles per sample of the fast rate: 0.25 folds.

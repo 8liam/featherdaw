@@ -62,8 +62,8 @@ pub(super) struct Patch {
     pub oscs: [OscPatch; OSCILLATORS],
     /// An oscillator warps, which can leave DC in its cycle.
     pub warps: bool,
-    /// An oscillator is FM warped, so both run oversampled.
-    pub fm: bool,
+    /// An oscillator is synced or FM warped, so both run oversampled.
+    pub oversampled: bool,
     /// The matrix reads Env 3. It stands still otherwise.
     pub env3_used: bool,
     pub sub_level: f64,
@@ -152,7 +152,9 @@ impl Patch {
             }
         }
         Self {
-            fm: oscs.iter().any(|osc| osc.on && osc.warp_mode == WARP_FM),
+            oversampled: oscs
+                .iter()
+                .any(|osc| osc.on && matches!(osc.warp_mode, WARP_SYNC | WARP_FM)),
             env3_used: routes[..route_count]
                 .iter()
                 .any(|route| route.source == SOURCE_ENV_3),

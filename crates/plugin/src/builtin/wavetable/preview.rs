@@ -81,7 +81,6 @@ pub(super) fn frames<const O: usize>(
         value(osc_extra(O, OSC_WARP)),
         DRAW_STEP,
         DRAW_STEP,
-        cycle,
     );
     let current = (0..=CURRENT_POINTS)
         .map(|point| {

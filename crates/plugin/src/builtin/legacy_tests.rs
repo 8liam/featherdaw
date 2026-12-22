@@ -458,6 +458,45 @@ const INSTRUMENTS: &[Case] = &[
         params: &[(1, 6.0), (2, 0.5), (76, 2.0), (77, 80.0)],
         expected: 0xe9ab_9d77_da03_a6e1,
     },
+    Case {
+        name: "wavetable bend and mirror",
+        factory: || Box::new(super::wavetable::factory()),
+        params: &[
+            (1, 1.0),
+            (12, 1.0),
+            (82, 1.0),
+            (83, 0.7),
+            (86, 4.0),
+            (87, 0.6),
+        ],
+        expected: 0x7154_e7e3_38f4_6f29,
+    },
+    Case {
+        name: "wavetable one-way fm",
+        factory: || Box::new(super::wavetable::factory()),
+        params: &[
+            (1, 1.0),
+            (12, 1.0),
+            (13, 6.0),
+            (14, 0.5),
+            (82, 5.0),
+            (83, 0.6),
+        ],
+        expected: 0x23e4_dd0f_48a6_17b5,
+    },
+    Case {
+        name: "wavetable fm from a bend",
+        factory: || Box::new(super::wavetable::factory()),
+        params: &[
+            (1, 1.0),
+            (12, 1.0),
+            (82, 5.0),
+            (83, 0.4),
+            (86, 2.0),
+            (87, 0.5),
+        ],
+        expected: 0x131d_4765_0541_1ff9,
+    },
 ];
 
 #[test]
