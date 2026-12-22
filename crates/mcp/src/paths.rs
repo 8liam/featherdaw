@@ -311,6 +311,15 @@ pub fn check_request(
             check_output(&spec.output, RENDER_EXTENSION)?;
             vec![spec.source.as_path()]
         }
+        RequestPayload::Live(LiveCommand::OpenPitchEditor {
+            path: Some(path), ..
+        }) => vec![path.as_path()],
+        RequestPayload::Session(SessionCommand::EditPitch { spec }) => {
+            if let Some(dir) = &spec.dir {
+                check_absolute(dir)?;
+            }
+            spec.source.as_deref().into_iter().collect()
+        }
         RequestPayload::Session(SessionCommand::SaveTemplate { name }) => {
             return Ok(studio_project::check_template_name(name)?);
         }

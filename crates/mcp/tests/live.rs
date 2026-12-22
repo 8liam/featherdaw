@@ -62,6 +62,7 @@ struct FakeUi {
     panels: Vec<PanelSpec>,
     record_filter: RecordFilterView,
     audio_file: Option<std::path::PathBuf>,
+    pitch_file: Option<std::path::PathBuf>,
     theme: Option<ThemeSpec>,
     ghosts: GhostNotesView,
     plugins: PluginsView,
@@ -110,6 +111,10 @@ impl FakeUi {
             LiveCommand::OpenAudioEditor { path } => {
                 self.audio_file = Some(path);
                 self.show(PanelSpec::AudioEditor);
+            }
+            LiveCommand::OpenPitchEditor { path, .. } => {
+                self.pitch_file = path;
+                self.show(PanelSpec::PitchEditor);
             }
             LiveCommand::SetRecordFilter {
                 notes,
@@ -181,6 +186,7 @@ impl FakeUi {
                     record_armed: false,
                     record_filter: self.record_filter,
                     audio_editor_file: self.audio_file.clone(),
+                    pitch_editor_file: self.pitch_file.clone(),
                     engine: Some(fake_health()),
                     theme: ThemeView {
                         choice: theme,
@@ -2357,6 +2363,50 @@ fn audio_editor_and_visualizer_tools_reach_the_app() {
         "session",
         "live:describe_ui",
     ] {
+        assert!(log.iter().any(|seen| seen == kind), "{kind}: {log:?}");
+    }
+}
+
+#[test]
+fn pitch_tools_reach_the_app() {
+    let sandbox = Sandbox::new();
+    let voice = sandbox.write_tone("Voice.wav", 220.0, 0.5, 1.0);
+    sandbox.write_library_config();
+    let socket = sandbox.config().join(SOCKET_FILE_NAME);
+    let listener = UnixListener::bind(&socket).unwrap();
+    let seen: Seen = Arc::default();
+    let app = fake_app(listener, socket.clone(), Arc::clone(&seen));
+
+    let mut client = Client::spawn(&sandbox);
+    assert_eq!(client.call("connection_status", json!({}))["mode"], "live");
+    client.call("open_pitch_editor", json!({"path": voice}));
+    let ui = client.call("describe_ui", json!({}));
+    assert_eq!(ui["pitch_editor_file"], json!(voice), "{ui}");
+    let panels = ui["open_panels"].as_array().unwrap();
+    assert!(panels.contains(&json!("pitch_editor")), "{ui}");
+    let outside = sandbox.path("outside.wav");
+    std::fs::copy(&voice, &outside).unwrap();
+    let refused = client.try_call("open_pitch_editor", json!({"path": outside}));
+    assert!(refused.is_err(), "outside the library");
+
+    let track = client.call("project_snapshot", json!({}))["tracks"][0]["id"].clone();
+    let placed = client.call(
+        "place_audio_clip",
+        json!({"track": track, "sample": voice, "start": 0}),
+    );
+    let done = client.call(
+        "edit_pitch",
+        json!({"op": "render", "clip": placed["clip"], "edits": [{"semitones": 5}]}),
+    );
+    assert_eq!(done["clip"], placed["clip"], "{done}");
+    assert!(done["path"].as_str().unwrap().ends_with("Voice tuned.wav"));
+    let pitch = done["notes"][0]["pitch"].as_f64().unwrap();
+    assert!((pitch - 62.0).abs() < 0.05, "{done}");
+    client.call("stop", json!({}));
+    app.join().unwrap();
+
+    let log = seen.lock().unwrap().clone();
+    for kind in ["live:open_pitch_editor", "session"] {
         assert!(log.iter().any(|seen| seen == kind), "{kind}: {log:?}");
     }
 }

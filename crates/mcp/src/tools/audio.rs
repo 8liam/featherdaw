@@ -39,7 +39,7 @@ pub struct EditAudioArgs {
 
 /// The Renders folder in the cache directory, created and registered as a
 /// library folder, so samplers and searches accept files written there.
-fn renders_folder() -> Result<PathBuf, ToolError> {
+pub(super) fn renders_folder() -> Result<PathBuf, ToolError> {
     let dir = studio_utils::paths::cache_dir()
         .map_err(LibraryError::from)?
         .join(RENDERS_DIR);

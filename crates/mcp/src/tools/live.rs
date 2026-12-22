@@ -37,7 +37,7 @@ const LIVE: &[VariantSpec] = &[
     (
         "show_panel",
         "show_panel",
-        "Open a panel (playlist, channel_rack, piano_roll, mixer, browser, audio_editor) in front with the focus. An open panel stays open.",
+        "Open a panel (playlist, channel_rack, piano_roll, mixer, browser, audio_editor, pitch_editor) in front with the focus. An open panel stays open.",
         Effect::Edit,
     ),
     (
@@ -98,6 +98,12 @@ const LIVE: &[VariantSpec] = &[
          reverse, fades, gain, insert silence, undo, save as a new WAV and send to playlist. \
          describe_ui reports the open file as audio_editor_file. For scripted edits use \
          edit_audio_file, which works headless too.",
+        Effect::Edit,
+    ),
+    (
+        "open_pitch_editor",
+        "open_pitch_editor",
+        "Show an audio clip, or a library file by path, in the pitch editor panel for the user to edit by hand. edit_pitch does the same work without it.",
         Effect::Edit,
     ),
     (

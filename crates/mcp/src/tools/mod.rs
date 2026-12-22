@@ -10,6 +10,7 @@ mod library;
 mod live;
 mod midi;
 pub(crate) mod mixassist;
+mod pitch;
 mod presets;
 mod project;
 mod readback;
@@ -39,6 +40,7 @@ pub fn all_tools() -> ToolRegistry {
     render::register(&mut registry);
     render_report::register(&mut registry);
     audio::register(&mut registry);
+    pitch::register(&mut registry);
     clip_tempo::register(&mut registry);
     midi::register(&mut registry);
     files::register(&mut registry);
