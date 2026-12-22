@@ -9,6 +9,7 @@ use studio_media::edit::{AudioDoc, save_wav};
 use studio_media::pitch::{NoteChange, clip_voice, detect};
 use studio_state::{AppState, PitchSource, ProjectStore};
 
+use super::config::RENDER;
 use super::types::{Edge, PitchEditor, Voice};
 use super::voice::{move_notes, step_notes, stretch_note};
 
@@ -304,4 +305,21 @@ fn knobs_split_join_and_reset_edit_the_selection(cx: &mut TestAppContext) {
     });
     // The panel draws with notes and a selection.
     rig.cx.run_until_parked();
+}
+
+#[gpui::test]
+fn selecting_a_note_leaves_the_render_button_in_place(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let rig = open(dir.path(), cx);
+    let select = |notes: &[usize], cx: &mut VisualTestContext| {
+        rig.editor.update(cx, |editor, cx| {
+            editor.selection = notes.iter().copied().collect();
+            cx.notify();
+        });
+        cx.run_until_parked();
+        cx.debug_bounds(RENDER.0).unwrap()
+    };
+    let before = select(&[], rig.cx);
+    assert_eq!(select(&[0], rig.cx), before);
+    assert_eq!(select(&[0, 1], rig.cx), before);
 }
