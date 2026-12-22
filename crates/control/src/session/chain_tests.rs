@@ -1,6 +1,8 @@
 //! Chain edits and reads through a headless session, which checks them
 //! against the registry before they are applied.
 
+#![allow(clippy::panic, reason = "test")]
+
 use std::sync::Arc;
 
 use serde_json::json;

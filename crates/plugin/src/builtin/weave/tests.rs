@@ -528,10 +528,7 @@ fn macro_names_show_in_the_parameter_list() {
 #[test]
 fn a_chain_saves_as_a_preset() {
     let (mut chain, gain, _) = gain_macro(MacroCurve::Smooth);
-    let NodeKind::Plugin { config, .. } = &mut chain.node_mut(gain).unwrap().kind else {
-        panic!("a plugin node");
-    };
-    config.sandbox = Some(true);
+    chain.processor_mut(gain).unwrap().sandbox = Some(true);
     let config = ProcessorConfig {
         processor: ProcessorId::new(WEAVE_ID),
         state: state(chain.clone()),

@@ -85,8 +85,15 @@ pub(super) fn params(id: &ProcessorId, chain: &Chain) -> Vec<ParamDescriptor> {
     macros.chain([output]).chain(mix).collect()
 }
 
+/// Lowest key, highest key and transposition of a key filter.
+type KeyRange = (u8, u8, i8);
+/// Every node, with its range if it is a key filter, and every cable.
+type Wiring = (Vec<(NodeId, Option<KeyRange>)>, Vec<CableEnds>);
+/// Every key filter with its range, and every note cable.
+type NoteWiring = (Vec<(NodeId, KeyRange)>, Vec<CableEnds>);
+
 /// The parts of a chain that need a new graph when they change.
-fn wiring(chain: &Chain) -> (Vec<(NodeId, Option<(u8, u8, i8)>)>, Vec<CableEnds>) {
+fn wiring(chain: &Chain) -> Wiring {
     let nodes = chain
         .nodes
         .iter()
@@ -103,7 +110,7 @@ fn wiring(chain: &Chain) -> (Vec<(NodeId, Option<(u8, u8, i8)>)>, Vec<CableEnds>
 }
 
 /// What decides which notes go where.
-fn note_wiring(chain: &Chain) -> (Vec<(NodeId, u8, u8, i8)>, Vec<CableEnds>) {
+fn note_wiring(chain: &Chain) -> NoteWiring {
     let keys = chain
         .nodes
         .iter()
@@ -112,7 +119,7 @@ fn note_wiring(chain: &Chain) -> (Vec<(NodeId, u8, u8, i8)>, Vec<CableEnds>) {
                 low,
                 high,
                 transpose,
-            } => Some((node.id, low, high, transpose)),
+            } => Some((node.id, (low, high, transpose))),
             _ => None,
         })
         .collect();
