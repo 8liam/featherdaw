@@ -20,7 +20,7 @@ mod view;
 
 pub use apply::{
     Applied, AudioProbes, Planned, UndoStep, apply, apply_batch, apply_batch_probed, apply_probed,
-    apply_recorded, check_sample_path, plan, probe_audio_clips,
+    apply_recorded, check_sample_path, hosted_plugin, plan, probe_audio_clips,
 };
 pub use catalog::{CatalogQuery, check_processors, fill_current_points, query_catalog};
 pub use command::*;

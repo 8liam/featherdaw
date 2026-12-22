@@ -21,7 +21,9 @@ mod song;
 mod types;
 mod validate;
 
-pub use apply::{apply, apply_batch, apply_batch_probed, apply_probed, apply_recorded, plan};
+pub use apply::{
+    apply, apply_batch, apply_batch_probed, apply_probed, apply_recorded, hosted_plugin, plan,
+};
 pub(crate) use automation::current_points;
 pub(crate) use mixer::impulse_config;
 pub(crate) use sampler::owner_config;

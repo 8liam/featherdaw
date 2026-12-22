@@ -55,6 +55,8 @@ pub enum EngineEvent {
     DeviceFault(StreamFault),
     /// The system moved the output stream to another device.
     DeviceRerouted,
+    /// A sandboxed plugin crashed or came back.
+    CrashesChanged,
 }
 
 /// The editing tool of the playlist and piano roll.

@@ -64,7 +64,7 @@ pub(crate) fn run(options: LaunchOptions, preload: Preload, started: Instant, cx
         .map_err(|error| tracing::warn!(%error, "could not start autosave"))
         .ok();
     let audio_error = audio::init(&settings.audio, pending_audio, cx);
-    PluginLibrary::init(cx);
+    PluginLibrary::init(settings.sandbox_plugins, cx);
     studio_state::set_link_dialog(studio_panels::link_dialog::open_link, cx);
     AppState::global(cx)
         .project

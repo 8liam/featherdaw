@@ -53,6 +53,7 @@ fn read(
             let config = ProcessorConfig {
                 processor: ProcessorId::new(processor),
                 state: Default::default(),
+                sandbox: None,
             };
             params(registry, &config)
         }

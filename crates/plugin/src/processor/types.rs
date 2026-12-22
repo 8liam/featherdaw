@@ -1,5 +1,7 @@
 //! The `Processor` trait and its block, event and setup types.
 
+use std::time::Instant;
+
 use crate::config::{
     CENTS_PER_SEMITONE, CHANNELS, MIDI_DATA_BITS, MIDI_DATA_MASK, MIDI_PITCH_BEND_CENTER,
     MIDI_PITCH_BEND_MAX, SECONDS_PER_MINUTE,
@@ -233,6 +235,24 @@ pub trait Processor: Send {
     fn accepts_notes(&self) -> bool {
         false
     }
+
+    /// Tells the processor when the host needs the next block. Called on the
+    /// audio thread before `process`. Only a processor that waits for another
+    /// process uses it: it gives up at `deadline`, plays silence and returns
+    /// true from `missed_deadline`.
+    fn set_deadline(&mut self, deadline: Instant) {
+        let _ = deadline;
+    }
+
+    /// Whether the last block was silent because it came too late. The host
+    /// counts it as an xrun.
+    fn missed_deadline(&self) -> bool {
+        false
+    }
+
+    /// Tells the processor it renders to a file, so a block may take as long
+    /// as it needs. Called on the UI thread before the first `process`.
+    fn set_offline(&mut self) {}
 
     /// Whether `process`, `reset` and `set_param` never allocate.
     fn realtime_safe(&self) -> bool {

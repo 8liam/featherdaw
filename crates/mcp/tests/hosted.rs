@@ -123,3 +123,47 @@ fn apple_audio_units_play_in_headless_renders() {
     let reopened = render(&mut client, &sandbox, "reopened.wav");
     assert_eq!(reopened["peak"], wet["peak"], "{reopened}");
 }
+
+#[test]
+fn a_sandboxed_audio_unit_plays_in_headless_renders() {
+    if !cfg!(target_os = "macos") {
+        return;
+    }
+    let sandbox = Sandbox::new();
+    let mut client = Client::spawn(&sandbox);
+    let instruments = client.call("list_processors", json!({"kind": "instrument"}));
+    let dls = processor_id(&instruments, DLS_NAME);
+    let channel = client.call("add_instrument_channel", json!({"processor": dls}))["channel"]
+        .as_u64()
+        .unwrap();
+    let pattern = client.call("create_pattern", json!({"name": "Hit"}))["pattern"].clone();
+    let track = client.call("project_snapshot", json!({}))["tracks"][0]["id"].clone();
+    client.call(
+        "write_notes",
+        json!({"pattern": pattern, "channel": channel, "mode": "replace_lane",
+               "notes": [{"start": 0, "length": BAR_TICKS / 2, "key": 60}]}),
+    );
+    client.call(
+        "place_pattern_clips",
+        json!({"clips": [{"track": track, "pattern": pattern, "start": 0}]}),
+    );
+    let plain = render(&mut client, &sandbox, "plain.wav");
+    let owner = json!({"owner": "channel", "channel": channel});
+    let set = client.call(
+        "set_plugin_sandbox",
+        json!({"owner": owner, "sandbox": true}),
+    );
+    assert!(set.to_string().contains("\"sandbox\":true"), "{set}");
+    let sandboxed = render(&mut client, &sandbox, "sandboxed.wav");
+    let peak = |report: &Value| {
+        report["loudness"]["true_peak_dbtp"]
+            .as_f64()
+            .unwrap_or_else(|| panic!("no peak: {report}"))
+    };
+    assert!(
+        (peak(&plain) - peak(&sandboxed)).abs() < 0.5,
+        "{plain} {sandboxed}"
+    );
+    let live_only = client.try_call("reload_plugin", json!({"owner": owner}));
+    assert!(live_only.is_err());
+}

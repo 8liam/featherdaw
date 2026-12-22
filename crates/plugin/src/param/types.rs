@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 pub struct ParamId(pub u32);
 
 /// Unit used to display a value.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ParamUnit {
     /// A bare number.
     #[default]
@@ -30,7 +30,7 @@ pub enum ParamUnit {
 }
 
 /// How knob travel maps to the value range.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ParamCurve {
     /// Even steps across the range.
     #[default]
@@ -40,7 +40,7 @@ pub enum ParamCurve {
 }
 
 /// What kind of values a parameter takes.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum ParamKind {
     /// Any value in the range.
     Continuous {
@@ -65,7 +65,7 @@ pub enum ParamKind {
 
 /// Describes one parameter to the host and the generic editor. Values are
 /// plain numbers in `min..=max`, never normalized, as in CLAP.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ParamDescriptor {
     /// Stable id.
     pub id: ParamId,

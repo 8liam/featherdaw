@@ -33,7 +33,16 @@ fn hosted_registry() -> Arc<Registry> {
     static REGISTRY: OnceLock<Arc<Registry>> = OnceLock::new();
     let registry = REGISTRY.get_or_init(|| {
         let catalog = studio_hosting::scan(&studio_hosting::ScanMode::CacheOnly);
-        Arc::new(studio_hosting::registry_with_plugins(&catalog))
+        // The app's own default, so a project plays the same way here.
+        let by_default =
+            studio_project::load_settings().is_ok_and(|settings| settings.sandbox_plugins);
+        let sandbox = std::env::current_exe()
+            .ok()
+            .map(|helper| studio_hosting::Sandbox { helper, by_default });
+        Arc::new(studio_hosting::registry_with_plugins(
+            &catalog,
+            sandbox.as_ref(),
+        ))
     });
     Arc::clone(registry)
 }

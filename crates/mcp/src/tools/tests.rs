@@ -160,6 +160,9 @@ fn tool_names_are_unique_and_cover_the_design() {
         "select_take",
         "set_record_filter",
         "set_theme",
+        "set_plugin_sandbox",
+        "reload_plugin",
+        "set_sandbox_default",
         "set_pitch_correction",
     ] {
         assert!(names.contains(&expected), "missing {expected}");

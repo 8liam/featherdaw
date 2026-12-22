@@ -19,6 +19,7 @@ use studio_core::{
     MAX_PEAK_CONTROLLERS, PPQ, PlayMode, RenderSong, Tick,
 };
 use studio_plugin::TransportInfo;
+use studio_plugin::config::DEADLINE_SHARE;
 
 use self::automation::AppliedAutomation;
 use self::trash::Trash;
@@ -168,6 +169,14 @@ impl Renderer {
         let frames = out.len() / OUTPUT_CHANNELS;
         let (whole, rest) = out.split_at_mut(frames * OUTPUT_CHANNELS);
         rest.fill(0.0);
+        // One deadline for all, so waits cannot add up past it.
+        self.processors.deadline = Some(
+            started
+                + Duration::from_secs_f64(
+                    frames as f64 / f64::from(self.sample_rate.max(1)) * DEADLINE_SHARE,
+                ),
+        );
+        self.processors.missed_deadline = false;
 
         self.trash.flush();
         self.reap();
@@ -365,7 +374,7 @@ impl Renderer {
         let late = self.previous.is_some_and(|(previous, period)| {
             started.duration_since(previous).as_secs_f64() > period * XRUN_GAP_FACTOR
         });
-        let overran = spent > budget;
+        let overran = spent > budget || self.processors.missed_deadline;
         if late || overran {
             self.xruns = self.xruns.saturating_add(1);
         }
