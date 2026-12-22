@@ -3,7 +3,8 @@
 use std::sync::Arc;
 
 use gpui::{App, AppContext as _, Context, Entity};
-use studio_hosting::{PluginCatalog, ScanMode, registry_with_plugins, scan};
+use studio_hosting::{PluginCatalog, Sandbox, ScanMode, registry_with_plugins, scan};
+use studio_project::{ProjectError, update_settings};
 use studio_state::AppState;
 
 use super::config::{BACKGROUND_IDLE_INTERVAL, EDITOR_IDLE_INTERVAL};
@@ -14,7 +15,10 @@ impl PluginLibrary {
     /// Builds the registry from the scan cache, so saved projects find their
     /// plugins at once, then scans for new or changed plugins in the
     /// background. Call after the engine exists and before a project loads.
-    pub(crate) fn init(cx: &mut App) {
+    /// `sandbox` is the saved default for running plugins in a helper process.
+    pub(crate) fn init(sandbox: bool, cx: &mut App) {
+        let engine = AppState::global(cx).engine.clone();
+        engine.update(cx, |bridge, cx| bridge.set_sandbox_default(sandbox, cx));
         let catalog = scan(&ScanMode::CacheOnly);
         let library = cx.new(|cx| {
             let mut library = Self {
@@ -62,10 +66,17 @@ impl PluginLibrary {
     }
 
     fn install(&mut self, catalog: PluginCatalog, cx: &mut Context<Self>) {
-        let registry = Arc::new(registry_with_plugins(&catalog));
+        let engine = AppState::global(cx).engine.clone();
+        let sandbox = std::env::current_exe()
+            .map_err(|error| tracing::warn!(%error, "no app binary; plugins cannot be sandboxed"))
+            .ok()
+            .map(|helper| Sandbox {
+                helper,
+                by_default: engine.read(cx).processors().registry().sandbox_default(),
+            });
+        let registry = Arc::new(registry_with_plugins(&catalog, sandbox.as_ref()));
         tracing::info!(plugins = catalog.plugins().count(), "plugins loaded");
         self.catalog = catalog;
-        let engine = AppState::global(cx).engine.clone();
         engine.update(cx, |bridge, cx| bridge.set_registry(registry, cx));
         cx.notify();
     }
@@ -91,4 +102,14 @@ impl PluginLibrary {
             }
         })
     }
+}
+
+/// Keeps whether plugins without a sandbox setting of their own run in a
+/// helper process, and moves the running ones.
+pub(crate) fn set_sandbox_default(on: bool, cx: &mut App) -> Result<(), ProjectError> {
+    // Saved first: a failed request must change nothing.
+    update_settings(|settings| settings.sandbox_plugins = on)?;
+    let engine = AppState::global(cx).engine.clone();
+    engine.update(cx, |bridge, cx| bridge.set_sandbox_default(on, cx));
+    Ok(())
 }

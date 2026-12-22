@@ -326,30 +326,14 @@ fn midi_export_then_import_round_trips_through_the_session() {
             length: studio_core::Tick(96),
             key: 60,
             velocity: Some(0.5),
-            pan: None,
-            release: None,
-            mod_x: None,
-            mod_y: None,
-            glide: None,
-            color: None,
-            fine_pitch: None,
-            group: None,
-            accent: false,
+            ..Default::default()
         },
         crate::NoteSpec {
             start: studio_core::Tick(192),
             length: studio_core::Tick(48),
             key: 67,
             velocity: Some(1.0),
-            pan: None,
-            release: None,
-            mod_x: None,
-            mod_y: None,
-            glide: None,
-            color: None,
-            fine_pitch: None,
-            group: None,
-            accent: false,
+            ..Default::default()
         },
     ];
     session

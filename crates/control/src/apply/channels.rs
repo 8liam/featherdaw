@@ -8,8 +8,8 @@ use studio_core::{
     ProcessorKey, Project,
 };
 use studio_plugin::builtin::{
-    ATLAS_ID, ATLAS_LAYERS, AtlasPatch, AtlasState, PRISM_ID, check_atlas_patch, check_wavetable,
-    sample_blob, set_prism_wavetable,
+    ATLAS_ID, ATLAS_LAYERS, AtlasPatch, AtlasState, check_atlas_patch, check_wavetable,
+    imports_wavetables, sample_blob, set_wavetable,
 };
 use studio_plugin::{PluginError, ProcessorConfig, ProcessorId, ProcessorState};
 
@@ -76,6 +76,7 @@ pub(super) fn add_instrument(
         None => ProcessorConfig {
             processor: processor_id,
             state: ProcessorState::default(),
+            sandbox: None,
         },
     };
     let id = project.allocate_channel_id();
@@ -293,7 +294,7 @@ fn atlas_layer(
     }]))
 }
 
-/// Points one or both Prism oscillators at a wavetable file, or clears it,
+/// Points one or both oscillators of a Prism or Wavetable at a wavetable file, or clears it,
 /// keeping the other parameters. The file is decoded here so a bad one
 /// fails the command instead of falling back to the first table.
 fn prism_wavetable(
@@ -302,10 +303,10 @@ fn prism_wavetable(
     PrismWavetableSpec { oscillator, file }: PrismWavetableSpec,
 ) -> Result<Built, ControlError> {
     let ChannelKind::Instrument { processor } = current else {
-        return Err(Invalid::NotPrism.into());
+        return Err(Invalid::NoWavetables.into());
     };
-    if processor.processor.as_str() != PRISM_ID {
-        return Err(Invalid::NotPrism.into());
+    if !imports_wavetables(processor.processor.as_str()) {
+        return Err(Invalid::NoWavetables.into());
     }
     let reference = match &file {
         Some(path) => {
@@ -322,8 +323,13 @@ fn prism_wavetable(
         None => None,
     };
     let mut config = processor.clone();
-    set_prism_wavetable(&mut config.state, oscillator.index(), reference)
-        .map_err(|error| Invalid::Wavetable(reason(error)))?;
+    set_wavetable(
+        processor.processor.as_str(),
+        &mut config.state,
+        oscillator.index(),
+        reference,
+    )
+    .map_err(|error| Invalid::Wavetable(reason(error)))?;
     Ok(Built::done(vec![Edit::SetProcessor {
         target: ProcessorKey::Channel(id),
         config,

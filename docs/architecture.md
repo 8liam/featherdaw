@@ -723,10 +723,12 @@ Limits live in `crates/core/src/config.rs`: `PPQ = 96`, `STEPS_PER_BEAT = 4`, `D
 Engine (`studio-engine`):
 
 ```rust
-pub struct EngineConfig { pub preferred_sample_rate: u32, pub buffer_frames: u32, pub device_name: Option<String> }
-pub struct AudioEngine { /* owns cpal::Stream; dropping it stops audio */ }
+pub struct EngineConfig { pub preferred_sample_rate: u32, pub buffer_frames: u32, pub device_name: Option<String>, pub follow_device_rate: bool }
+pub trait OutputBackend { fn open(...); fn devices(...); }   // CpalBackend, or fake::FakeBackend in tests
+pub struct AudioEngine { /* owns the backend's stream; dropping it stops audio */ }
 impl AudioEngine {
     pub fn start(config: &EngineConfig) -> Result<(AudioEngine, EngineHandle), EngineError>;
+    pub fn start_or_fall_back(backend: &dyn OutputBackend, config: &EngineConfig) -> Result<Started, EngineError>;
     pub fn sample_rate(&self) -> u32;
     pub fn output_devices() -> Result<Vec<DeviceInfo>, EngineError>;
 }
@@ -861,12 +863,14 @@ impl EngineBridge {
     pub fn send(&mut self, command: EngineCommand);        // logs and counts QueueFull, never blocks
     pub fn sample_rate(&self) -> u32;
     pub fn set_sample_rate(&mut self, sample_rate: u32);   // call before any sample loads
-    pub fn set_device_error_flag(&mut self, flag: Arc<AtomicBool>);   // from EngineHandle::device_error_flag
+    pub fn set_stream_signals(&mut self, signals: Arc<StreamSignals>);   // from EngineHandle::signals
+    pub fn detach_engine(&mut self, cx: &mut Context<Self>) -> ResumePoint;   // before the stream closes
+    pub fn resume_at(&mut self, point: ResumePoint);   // after replace_engine
     pub fn replace_engine(&mut self, engine: Box<dyn EngineControl>, cx: &mut Context<Self>);  // restart audio
     pub fn tick(&mut self, cx: &mut Context<Self>) -> bool;
 }
 impl EventEmitter<EngineEvent> for EngineBridge {}
-pub enum EngineEvent { PlayheadMoved, TransportChanged, MetersUpdated, DeviceError(SharedString) }
+pub enum EngineEvent { PlayheadMoved, TransportChanged, MetersUpdated, DeviceFault(StreamFault), DeviceRerouted }
 
 // types.rs (frozen): drag payloads shared by the browser, channel rack and playlist
 pub struct DraggedSample { pub path: PathBuf, pub name: SharedString }
@@ -967,11 +971,16 @@ Rules:
 - Parameter smoothing: volume and pan changes ramp over `PARAM_SMOOTHING_MS` (10 ms) to avoid zipper noise.
 - Song time: `TempoMap` (`crates/core/src/time/tempo_map.rs`) converts ticks to seconds and back, following the tempo automation lane the way the engine plays it in song mode: base tempo before the first clip, the envelope inside clips, the last value held after. It samples the lane every `TEMPO_MAP_STEP_TICKS` and lookups do not allocate. `compile_song` stores one in `RenderSong::tempo_map`, `studio_project::tempo_map(&project)` builds one for the UI, and the engine publishes `EngineState::position_seconds` and the automated `EngineState::tempo`.
 - Pitch bend: `EngineCommand::PitchBend { channel, value }` with `value` from -1.0 to 1.0. Instrument channels get `EventKind::PitchBend`; the built-in synth, TriOsc, FM and sampler bend by `PITCH_BEND_RANGE_SEMITONES` (2), the sampler through its Bend Range parameter. Sampler channels bend their voices by the same range. CLAP plugins get a MIDI pitch bend or, in the CLAP note dialect, a tuning note expression; AU instruments get a MIDI pitch bend; VST3 ignores it until `IMidiMapping` is wired up. `pitch_bend_from_midi` turns the two MIDI data bytes into the -1.0 to 1.0 value.
+- Note expression: `NoteExpression::curves` holds a note's bend (semitones), pressure and timbre as `NoteCurves`, shared through an `Arc` so copies are cheap. `compile_song` lists them in `RenderSong::curves`, sorted by `CurveKey`, and each `RenderNote::curve` points into the list. A sounding note remembers its key and looks its curves up again after a song swap, so edits are heard while it plays. The engine reads the curves every `CURVE_INTERVAL_FRAMES` (128) and sends `EventKind::NoteExpression` when a value moved. Live input sends `EngineCommand::NoteExpression`. Sampler channels, arpeggiated notes and slide notes ignore curves.
+- MPE input: `crates/app/src/audio/mpe.rs` follows each port's zones. In the default `MpeMode::Auto` a zone exists once the controller sends an MPE Configuration Message (RPN 6 on channel 1 or 16); `Project::mpe` can force a zone or turn MPE off. Bend, pressure and CC74 on a member channel go to the note held on that channel, and a take thins them into its curves (`curve_from_samples`). The master channel's wheel bends the whole channel, its sustain pedal holds the zone's notes, and its pressure and CC74 are not applied to notes. Bend in a take is stored in semitones, so the bend range can change later.
 - Time signature: `Project::time_signature` (default 4/4, numerator 1 to 32, beat unit a power of two up to 32). Bars and beats come from `ticks_per_bar`, `ticks_per_signature_beat` and `tick_to_bar_beat`. `Snap::Beat` stays a quarter note. The metronome clicks on each beat of the beat unit and accents the first beat of each bar, and the count-in lasts one bar.
 - Metering: per-track peak with `METER_DECAY_DB_PER_SECOND` falloff, written to `EngineState` each callback.
 - CPU load: measured with `std::time::Instant` around `render`, smoothed, published in `EngineState::cpu_load`. FL's CPU meter has the same meaning (time to fill the buffer over buffer length).
-- Xruns: cpal does not report CoreAudio underruns, so the renderer counts one when the time since the previous callback exceeds `XRUN_GAP_FACTOR` (1.5) times the buffer period, or when a render takes longer than the buffer duration. Published in `EngineState::xruns`.
-- Device errors from cpal's error callback set an atomic flag. `EngineBridge` sees it and shows a notification; v1 offers "Restart audio".
+- Xruns: the renderer counts one when the time since the previous callback exceeds `XRUN_GAP_FACTOR` (1.5) times the buffer period, when a render takes longer than the buffer duration, or when a sandboxed plugin missed the deadline of the callback. A callback that comes late only because the last one was slow is not counted again. Devices that report underruns are counted beside it, and `EngineState::xruns` is the larger of the two. `EngineBridge::xruns` adds the engines before a restart; the toolbar's CPU panel shows it once it is above zero.
+- Device output goes through `OutputBackend`. `CpalBackend` is the real one; `fake::FakeBackend` (feature `test-support`) has devices that tests plug, unplug, reclock and pump.
+- Stream events set atomics in `StreamSignals`. `EngineBridge` turns them into `EngineEvent::DeviceFault`, and reports `Stalled` when the device has asked for no audio for 3 s.
+- `workspace/device_watch.rs` replaces a failed stream off the UI thread. A missing device falls back to the system default, and is looked for every 2 s and returned to, except during a take. Playback goes on from the same playhead. With no device at all it pauses, and stays paused when one appears. After a rate change the stream reopens at the device's new rate, processors are prepared again and samples decoded again. More than 3 restarts within 30 s leave audio off until "Restart audio".
+- A panic in the audio callback is caught at the callback's edge. The renderer is not called again, the stream plays silence, and the app restarts the engine with playback paused. With `alloc-check` a panic still aborts, since panicking allocates. A crash inside a hosted plugin's native code is not a panic and still ends the app.
 
 ### App crate (`crates/app`)
 

@@ -1,21 +1,25 @@
 //! Builds one undoable project edit when a recording ends.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::sync::Arc;
 use std::time::Instant;
 
 use gpui::component::{WindowExt as _, notification::Notification};
 use gpui::{Context, Window};
 use studio_core::{
-    AutomationTarget, Bpm, ChannelId, Clip, ClipSource, Edit, EditLabel, EngineCommand, LoopRegion,
-    MixerTrackIndex, Note, NoteId, NoteTake, PatternField, PatternId, PatternLane, PatternLength,
-    PlayMode, PlaylistTrack, PlaylistTrackId, PrintCapture, Project, RecordingPosition,
-    RenderAutomation, RenderAutomationTarget, SampleId, SamplePool, Snap, SnapRound, TakeGroup,
-    TakeSource, Tick, TimeSignature, frames_per_tick, snap_tick, ticks_per_bar,
+    AutomationTarget, Bpm, ChannelId, Clip, ClipSource, CurvePoint, Edit, EditLabel, EngineCommand,
+    ExpressionKind, LoopRegion, MixerTrackIndex, Note, NoteCurves, NoteExpression, NoteId,
+    NoteTake, PatternField, PatternId, PatternLane, PatternLength, PlayMode, PlaylistTrack,
+    PlaylistTrackId, PrintCapture, Project, RecordingPosition, RenderAutomation,
+    RenderAutomationTarget, SampleId, SamplePool, Snap, SnapRound, TakeGroup, TakeSource, Tick,
+    TimeSignature, curve_from_samples, frames_per_tick, snap_tick, ticks_per_bar,
 };
 use studio_project::ProcessorSlots;
 use studio_state::{AppState, ProjectStore, Punch};
 
-use super::config::{AUTOMATION_SONG_ONLY, NOTHING_CAPTURED, PRINT_NEEDS_MONITOR, PUNCH_SONG_ONLY};
+use super::config::{
+    AUTOMATION_SONG_ONLY, INPUT_LOST, NOTHING_CAPTURED, PRINT_NEEDS_MONITOR, PUNCH_SONG_ONLY,
+};
 use super::live_input::Source;
 use super::types::Workspace;
 use crate::audio::{
@@ -54,13 +58,41 @@ pub(super) struct Take {
     automation: bool,
 }
 
-#[derive(Clone, Copy)]
 struct PendingNote {
     pass: u64,
     start: Tick,
     elapsed: Tick,
     key: u8,
     velocity: f32,
+    /// Expression played on the note so far, in time order, timed from
+    /// `elapsed`.
+    expression: Vec<(ExpressionKind, CurvePoint)>,
+}
+
+impl PendingNote {
+    /// The played expression as curves of a note `length` ticks long.
+    fn curves(&self, length: Tick) -> Option<Arc<NoteCurves>> {
+        let mut curves = NoteCurves::default();
+        for kind in ExpressionKind::ALL {
+            let mut samples: Vec<CurvePoint> = self
+                .expression
+                .iter()
+                .filter(|(played, _)| *played == kind)
+                .map(|(_, point)| *point)
+                .collect();
+            // The note was neutral until the first value came.
+            if samples.first().is_some_and(|first| first.at > Tick::ZERO) {
+                let neutral = CurvePoint {
+                    at: Tick::ZERO,
+                    value: kind.neutral(),
+                };
+                samples.insert(0, neutral);
+            }
+            samples.retain(|point| point.at <= length);
+            *curves.points_mut(kind) = curve_from_samples(kind, &samples);
+        }
+        curves.shared()
+    }
 }
 
 impl Take {
@@ -138,9 +170,27 @@ impl Take {
                     elapsed: pos.elapsed,
                     key,
                     velocity,
+                    expression: Vec::new(),
                 },
             ),
         );
+    }
+
+    /// Adds an expression value to the held note `source`.
+    fn express(
+        &mut self,
+        source: Source,
+        kind: ExpressionKind,
+        value: f32,
+        received_at: Option<Instant>,
+    ) {
+        let Some(pos) = self.position_at(received_at) else {
+            return;
+        };
+        if let Some((_, pending)) = self.held.get_mut(&source) {
+            let at = pos.elapsed.saturating_sub(pending.elapsed);
+            pending.expression.push((kind, CurvePoint { at, value }));
+        }
     }
 
     fn up(&mut self, source: Source, received_at: Option<Instant>) {
@@ -176,7 +226,10 @@ impl Take {
                 velocity: pending.velocity,
                 pan: 0.0,
                 muted: false,
-                expr: Default::default(),
+                expr: NoteExpression {
+                    curves: pending.curves(Tick(length)),
+                    ..NoteExpression::default()
+                },
             });
     }
 
@@ -870,6 +923,23 @@ impl Workspace {
         }
     }
 
+    pub(super) fn record_expression(
+        &mut self,
+        source: Source,
+        kind: ExpressionKind,
+        value: f32,
+        received_at: Option<Instant>,
+        cx: &mut Context<Self>,
+    ) {
+        if self.take.is_none() {
+            return;
+        }
+        self.sync_take(cx);
+        if let Some(take) = &mut self.take {
+            take.express(source, kind, value, received_at);
+        }
+    }
+
     pub(super) fn record_note_off(
         &mut self,
         source: Source,
@@ -898,6 +968,9 @@ impl Workspace {
         let sources: Vec<_> = take.held.keys().copied().collect();
         for source in sources {
             take.up(source, None);
+        }
+        if take.input.as_ref().is_some_and(InputCapture::lost) {
+            window.push_notification(Notification::warning(INPUT_LOST), cx);
         }
         let audio = take.input.take().and_then(|input| match input.finish() {
             Ok(take) => take,

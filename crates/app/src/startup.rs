@@ -1,5 +1,6 @@
 //! Brings up the stores, the audio engine, the keymap and the main window.
 
+use std::rc::Rc;
 use std::time::Instant;
 
 use gpui::{
@@ -63,7 +64,7 @@ pub(crate) fn run(options: LaunchOptions, preload: Preload, started: Instant, cx
         .map_err(|error| tracing::warn!(%error, "could not start autosave"))
         .ok();
     let audio_error = audio::init(&settings.audio, pending_audio, cx);
-    PluginLibrary::init(cx);
+    PluginLibrary::init(settings.sandbox_plugins, cx);
     studio_state::set_link_dialog(studio_panels::link_dialog::open_link, cx);
     AppState::global(cx)
         .project
@@ -79,6 +80,7 @@ pub(crate) fn run(options: LaunchOptions, preload: Preload, started: Instant, cx
         started,
         settings,
         audio_error,
+        midi: Rc::new(audio::midi::Midir),
         autosave,
     };
     gpui::open_window(window_options(cx), cx, |window, cx| {

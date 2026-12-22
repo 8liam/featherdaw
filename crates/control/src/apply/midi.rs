@@ -121,6 +121,7 @@ pub(super) fn import(
                 let config = ProcessorConfig {
                     processor: ProcessorId::new(processor.clone()),
                     state: ProcessorState::default(),
+                    sandbox: None,
                 };
                 edits.push(Edit::AddChannel {
                     channel: Channel::instrument(id, part.name.clone(), config),

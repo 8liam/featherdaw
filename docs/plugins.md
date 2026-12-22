@@ -21,6 +21,9 @@ pub trait Processor: Send {
     fn latency(&self) -> u32 { 0 }
     fn realtime_safe(&self) -> bool { true }
     fn sidechain_input(&self) -> bool { false }           // read at prepare
+    // A processor in another process waits no longer than the deadline.
+    fn set_deadline(&mut self, deadline: Instant) {}
+    fn missed_deadline(&self) -> bool { false }
 }
 
 pub trait Controller {
@@ -37,6 +40,7 @@ pub trait Controller {
     fn open_editor(&mut self, title: &str) -> Result<(), PluginError> { Err(PluginError::NoEditor) }
     fn close_editor(&mut self) {}
     fn editor_open(&self) -> bool { false }
+    fn sandbox(&self) -> SandboxStatus { SandboxStatus::Off } // Off, Running or Crashed
 }
 
 pub trait ProcessorFactory: Send + Sync {
@@ -44,6 +48,9 @@ pub trait ProcessorFactory: Send + Sync {
     fn create(&self, state: &ProcessorState) -> Result<ProcessorInstance, PluginError>;
     fn create_prepared(&self, state: &ProcessorState, setup: &ProcessSetup)
         -> Result<ProcessorInstance, PluginError> { /* create, then prepare */ }
+    fn can_sandbox(&self) -> bool { false }
+    fn create_sandboxed(&self, state: &ProcessorState, setup: &ProcessSetup)
+        -> Result<ProcessorInstance, PluginError> { /* create_prepared */ }
 }
 ```
 
@@ -51,7 +58,7 @@ pub trait ProcessorFactory: Send + Sync {
 
 An effect whose `sidechain_input()` returns true gets `block.sidechain`: planar stereo key audio, `Some` while it sits on a mixer track. Every sidechain send into that track sums into one key, silent when none play. Other processors always see `None`. The compressor and gate use it through their `Sidechain` choice parameter (id 7): Internal detects on their own input, External on the key. External with no key detects silence, so the gain stays at rest (open on the compressor, closed on the gate). The ducker reads it when its `Trigger` choice (id 0) is Sidechain: each hit on the key starts one duck cycle. The vocoder plays the key as its carrier when `Carrier source` (id 12) is Sidechain.
 
-Events are `NoteOn` and `NoteOff` (key, velocity, MIDI channel, optional note id), `AllNotesOff`, `PitchBend { channel, value }` (value from -1 to 1, centre 0) and `Param { id, value }`, each at a frame offset inside the block. Inside the crate, `builtin/segments.rs` splits a block at event offsets so the built-ins get sample-accurate changes without writing that loop each time.
+Events are `NoteOn` and `NoteOff` (key, velocity, MIDI channel, optional note id), `AllNotesOff`, `PitchBend { channel, value }` (value from -1 to 1, centre 0), `NoteExpression` and `Param { id, value }`, each at a frame offset inside the block. `NoteExpression` changes one sounding note, found by key, channel and note id: `Bend` in semitones, `Pressure` 0 to 1 or `Timbre` 0 to 1 with 0.5 neutral. A note starts neutral. Wavetable, Synth and FM follow it per voice: bend moves the pitch, pressure adds up to 60% gain and timbre moves the filter up to two octaves either way. The other built-in instruments ignore it. Inside the crate, `builtin/segments.rs` splits a block at event offsets so the built-ins get sample-accurate changes without writing that loop each time.
 
 ## Parameters and state
 
@@ -133,7 +140,7 @@ Offline export builds fresh instances with `studio_project::compile_offline_host
 | `openstudio.thump` | Thump | instrument | 17 |
 | `openstudio.xenology` | Xenology | instrument | 239 |
 | `openstudio.tines` | Tines | instrument | 19 |
-| `openstudio.wavetable` | Wavetable | instrument | 81 |
+| `openstudio.wavetable` | Wavetable | instrument | 102 |
 | `openstudio.drawbar` | Drawbar | instrument | 31 |
 | `openstudio.bellwood` | Bellwood | instrument | 19 |
 | `openstudio.delay` | Delay | effect | 15 |
@@ -362,11 +369,15 @@ The editor packs a page's sections into rows (`layout::pack`, measured by `param
 
 ## Wavetable
 
-`openstudio.wavetable` is a lighter wavetable synth than Prism: 81 parameters, two oscillators. Each scans one of ten built-in tables of 16 frames, crossfading between neighbouring frames. Every frame is generated from a formula (harmonic amplitudes, or a shape sampled at eight times the frame size and analysed with a real FFT) and stored as eleven band-limited copies, one per octave. A voice reads the copy whose top harmonic stays below Nyquist for its fastest unison copy, so a saw at C8 keeps its off-harmonic energy near -50 dB (`tests.rs` checks below -30 dB). The tables are built once in a `OnceLock` on the first factory or editor call; the audio thread only reads them.
+`openstudio.wavetable` is a lighter wavetable synth than Prism: 102 parameters, two oscillators. Ids 0 to 80 are the original synth and the rest were appended, so a patch that leaves the new ones at their defaults renders bit for bit as before (`legacy_tests.rs`). Each scans one of ten built-in tables of 16 frames, crossfading between neighbouring frames. Every frame is generated from a formula (harmonic amplitudes, or a shape sampled at eight times the frame size and analysed with a real FFT) and stored as eleven band-limited copies, one per octave. A voice reads the copy whose top harmonic stays below Nyquist for its fastest unison copy, so a saw at C8 keeps its off-harmonic energy near -50 dB (`tests.rs` checks below -30 dB). The tables are built once in a `OnceLock` on the first factory or editor call; the audio thread only reads them.
 
-Each oscillator has up to eight unison copies spread across Detune (cents) and the stereo field. A sub (sine, triangle or square, one or two octaves down) and one-pole coloured noise join them. The mix runs through Drive (a tanh blend) into the shared state-variable filter as low, high or band pass; the 24 dB slope adds a second, unpeaked stage. Env 1 is the amplitude, Env 2 is free and drives the filter's Env Amount. Two LFOs, tempo-synced through the shared note lengths, velocity, key and a per-note random value feed an eight-slot matrix, evaluated every 16 frames. Poly, Mono and Legato modes glide over Glide milliseconds; the mono modes keep the last held key, as Xenology does.
+An oscillator can also play the user's own file: `Imported` swaps its table for a WAV cut into 2048-sample frames (Serum's layout, up to 256 frames), and a file shorter than one frame is a single cycle. `builtin/wavetable_file.rs` loads and stores the files for both this synth and Prism. `Imported` is a switch of its own and not an eleventh table, because a longer table list would move every saved Table envelope.
 
-The editor (`layout.rs`) draws each oscillator's current frame with a `CurveFn` that reads the shared tables, the filter response, both envelopes and each LFO's shape, and lays the matrix out as a grid of Source, Destination and Amount rows. It uses only existing layout primitives.
+Each oscillator has one warp (`warp.rs`): Bend + reads the ends of the cycle faster and its middle slower, Bend - does the reverse, Sync runs the cycle faster than the note and restarts it with every period, Mirror plays it forwards then backwards, and FM bends its phase with the other oscillator, which has to be on but can sit at level 0. Sync rounds its restart with polyBLEP and polyBLAMP. Mirror reads a folded, band-limited copy of each frame made with the table. FM runs both oscillators at twice the rate and brings them down through a 64-tap low pass (`decimator.rs`), which delays them by a third of a millisecond; its depth and the modulator's harmonics are held back by the modulator's steepest slope. Warps also read denser versions of the high copies. The tests hold off-harmonic energy from C3 to C8 below -50 dB for Mirror and FM, -44 dB for the bends and -33 dB for Sync. An oscillator without a warp takes none of these paths: `voice.rs` compiles a separate loop for patches with no warp and no second filter.
+
+Each oscillator has up to eight unison copies spread across Detune (cents) and the stereo field; Blend sets how loud the outer copies are against the middle. A sub (sine, triangle or square, one or two octaves down) and one-pole coloured noise join them. The mix runs through Drive (a tanh blend) into the shared state-variable filter as low, high or band pass; the 24 dB slope adds a second, unpeaked stage. A second filter with the same controls runs after the first or beside it (Filter Routing). Env 1 is the amplitude, Env 2 is free and drives both filters' Env Amount, and Env 3 is free. Two LFOs, tempo-synced through the shared note lengths, velocity, key and a per-note random value feed an eight-slot matrix, evaluated every 16 frames. Poly, Mono and Legato modes glide over Glide milliseconds; the mono modes keep the last held key, as Xenology does. Notes carry their fine pitch, and pitch bend is kept per channel with channel 0 as the master, as MPE does; the engine itself only sends bend on channel 0 today.
+
+The editor (`layout.rs`) draws each oscillator's current frame with a `CurveFn` that reads the shared tables, the filter response, both envelopes and each LFO's shape, and lays the matrix out as a grid of Source, Destination and Amount rows. The table display is a `frames` layout item: the table's frames stacked in perspective with the playing one lit, over a rail that marks Position. Each oscillator page also has a row to load or clear its file.
 
 ## Adding a processor
 
@@ -428,7 +439,7 @@ Hidden parameters are left out, and read-only ones too for VST3 and AU. VST3 lis
 
 ### Events, latency and threads
 
-Notes reach plugins with their sample offsets: CLAP note events (or MIDI for plugins that only take MIDI), VST3 note events and AU MIDI events. `AllNotesOff` becomes a CLAP note off that matches every key, MIDI all notes off for MIDI-only CLAP plugins and Audio Units, and a note off per held key for VST3. `PitchBend` becomes MIDI pitch bend for MIDI-only CLAP plugins and Audio Units and a CLAP tuning expression (in semitones, at the built-in 2 semitone range) for CLAP note plugins. VST3 drops it for now, since VST3 maps it through `IMidiMapping` to a parameter. A note's fine pitch (`NoteEvent::fine_pitch`, cents) reaches CLAP note plugins as a tuning expression right after the note on, keyed by the note's port, channel, key and note id, in semitones and added to the current bend. When the bend moves, held notes with a fine pitch get their own tuning expression after the channel-wide one, so they stay detuned. VST3 plugins get it as `NoteOnEvent.tuning` in cents. A note at 0 cents sends exactly what it did before fine pitch existed. MIDI-only CLAP plugins and Audio Units get the plain key: MIDI 1.0 can only detune one note through a per-note pitch bend on its own channel, which needs the plugin in MPE mode, and the host cannot tell whether it is. Parameter events are sent at their offsets too. Latency is read once at activation and reported through `Processor::latency`. Hosted processors return `false` from `realtime_safe`.
+Notes reach plugins with their sample offsets: CLAP note events (or MIDI for plugins that only take MIDI), VST3 note events and AU MIDI events. `AllNotesOff` becomes a CLAP note off that matches every key, MIDI all notes off for MIDI-only CLAP plugins and Audio Units, and a note off per held key for VST3. `PitchBend` becomes MIDI pitch bend for MIDI-only CLAP plugins and Audio Units and a CLAP tuning expression (in semitones, at the built-in 2 semitone range) for CLAP note plugins. VST3 drops it for now, since VST3 maps it through `IMidiMapping` to a parameter. A note's fine pitch (`NoteEvent::fine_pitch`, cents) reaches CLAP note plugins as a tuning expression right after the note on, keyed by the note's port, channel, key and note id, in semitones and added to the current bend. When the bend moves, held notes with a fine pitch get their own tuning expression after the channel-wide one, so they stay detuned. VST3 plugins get it as `NoteOnEvent.tuning` in cents. A note at 0 cents sends exactly what it did before fine pitch existed. MIDI-only CLAP plugins and Audio Units get the plain key: MIDI 1.0 can only detune one note through a per-note pitch bend on its own channel, which needs the plugin in MPE mode, and the host cannot tell whether it is. A note's expression reaches CLAP note plugins as tuning (added to the fine pitch and the current bend), pressure and brightness expressions, and VST3 plugins as tuning and brightness note expressions and poly pressure events. Parameter events are sent at their offsets too. Latency is read once at activation and reported through `Processor::latency`. Hosted processors return `false` from `realtime_safe`.
 
 Tempo, time signature, play state and song position reach every plugin with each block: a CLAP transport event, the VST3 `ProcessContext`, and for Audio Units the host callbacks (`kAudioUnitProperty_HostCallbacks`: beat and tempo, musical time location, transport state 1 and 2), which read a lock-free clock the processor updates before each render. Tempo-synced delays and arpeggiators follow the song. Loop points are not reported, so plugins see no cycle.
 
@@ -442,7 +453,37 @@ The parameter editor dialog has a Plugin window button when the plugin has an ed
 
 While an editor is open, an idle timer runs every 16 ms (every 250 ms otherwise). It calls `Controller::idle` for timers, resize requests and closed windows, then reads the parameter changes the plugins made themselves from their lock-free queues. A change between a gesture's begin and end becomes one `Edit::SetProcessorParam` when the gesture ends. A change outside a gesture is recorded after it has been still for 300 ms. Either way the edit lands in the project and in undo. When the project changes a value, `ProcessorHost` tells the plugin through `host_param_changed`, so its editor follows undo and the knobs.
 
+### Sandbox
+
+A hosted plugin can run in a helper process on macOS and Linux, so its crash does not end the app. It is off by default. The slot menu of an effect and the channel menu of an instrument have a "Run sandboxed" submenu (default, on, off), saved as `sandbox` in the project's `ProcessorConfig` and left out when it follows the default. Options > Plugins sets the default for every plugin without a choice, saved as `sandbox_plugins` in `settings.json`.
+
+The helper is the app binary started again as `featherdaw --sandbox-plugin`, one process per plugin instance. `crates/hosting/src/sandbox` holds both ends:
+
+- Audio goes through a ring of 8 blocks in POSIX shared memory. The audio thread writes the block's input, events and transport, raises a counter to publish it, and waits for the counter the helper raises when it is done. Either side spins for up to 30 microseconds, then sleeps on the counter: a futex on Linux, `__ulock_wait` on macOS, which is what the Rust standard library uses there. It takes no lock and allocates nothing. The reply is used in the same block, so the sandbox adds no latency.
+- The helper renders on a realtime thread: a time constraint policy on macOS, `SCHED_FIFO` on Linux. Linux grants that only to users with an `rtprio` limit; without it the thread runs at normal priority and more blocks can be late.
+- The renderer gives every processor of a callback the same deadline, 70% into the time the callback's audio plays (`DEADLINE_SHARE`), so the waits of several sandboxed plugins do not add up. A block that misses it is silent, the callback counts as an xrun, and later blocks do not wait until the helper has caught up. Note offs and parameter changes of skipped blocks are kept; note ons are dropped. An offline render waits up to 30 seconds for each block instead.
+- State, value texts, the editor and the plugin's own parameter changes go over a Unix socket as length-prefixed postcard messages, on the UI thread.
+
+When the helper ends, or finishes no block for 5 seconds, the plugin counts as crashed. It plays silence, and its mixer slot, channel row and parameter editor show "Crashed: reload" with the reason in the tooltip. The project is not touched. The helper sends the plugin's state at most 3 seconds after it changed, and Reload starts a new helper from the last one, so at most the last few seconds of edits made in the plugin's own window are lost. Saving the project while a plugin is down saves that last state too. An export or bounce in which a sandboxed plugin crashes fails instead of writing a file with a gap.
+
+The plugin's editor is a window of the helper process, since a view cannot be embedded across processes. It opens from the same button. It can fall behind the main window like the window of any other app. On Linux only CLAP plugins with their own floating window open one, as without the sandbox.
+
+Windows has no sandbox yet: the choice is kept in the project and the plugin runs in the app.
+
+Cost on the audio thread per `process` call, 3000 blocks at 48 kHz on an Apple Silicon Mac (`cargo bench -p studio-hosting --bench sandbox`). The calling thread has realtime priority, as a device's audio thread does:
+
+| Plugin | Frames | In process, median | Sandboxed, median | Sandboxed, p99 | Sandboxed, max |
+|---|---|---|---|---|---|
+| Test gain | 64 | 41 ns | 3,375 ns | 4,792 ns | 7,416 ns |
+| Test gain | 512 | 292 ns | 4,458 ns | 9,541 ns | 15,167 ns |
+| AULowpass | 64 | 334 ns | 4,166 ns | 5,083 ns | 7,166 ns |
+| AULowpass | 512 | 5,709 ns | 17,042 ns | 21,875 ns | 96,042 ns |
+
+No block was late and the added latency was 0 samples, with other builds running on the machine. From a thread of normal priority the slowest call took 0.6 ms. Linux has not been measured. Each instance also costs a process, so the sandbox is off by default.
+
 ### Testing
+
+`cargo test -p studio-hosting --test sandbox` runs a test plugin in a real helper process and makes it crash, panic, hang and fail to load.
 
 `cargo test -p studio-hosting --test export_render` renders projects through the WAV export path with the clack example plugins (`clack-plugin-polysynth.clap`, `clack-plugin-gain.clap`), the VST3 SDK examples (`note-expression-synth.vst3`, `adelay.vst3`, `again.vst3`) and Apple's DLSMusicDevice and AUDelay. Point `FEATHERDAW_TEST_PLUGINS` at a folder with the plugin files; without it the test is skipped. The format crates have smoke tests gated the same way.
 
@@ -458,6 +499,7 @@ While an editor is open, an idle timer runs every 16 ms (every 250 ms otherwise)
 | Scan | child process, 30 s timeout, failures cached | child process, 30 s timeout, failures cached | in process, listing only, no plugin code runs |
 | Instruments, notes, pitch bend | yes | yes, no pitch bend | yes, as MIDI |
 | Note fine pitch | yes, tuning expression (not for MIDI-only plugins) | yes, note on tuning | no |
+| Per-note bend, pressure, timbre | yes, tuning, pressure and brightness expressions (not for MIDI-only plugins) | yes, tuning and brightness expressions, poly pressure | no |
 | Effects, stereo in and out | yes | yes | yes; units without stereo float fail to load with the reason |
 | Parameters, automation, edits from the plugin window | yes | yes | yes |
 | State in projects and presets | yes | yes | yes |
@@ -475,9 +517,9 @@ No commercial plugin has been tested in this repository, since none can be insta
 - Stereo only. Hosted VST3, AU and CLAP plugins get no sidechain input: their extra input buses get silence, so a sidechain send keys built-ins only. Wiring it needs per-format bus activation and a second input buffer in each host wrapper.
 - A track has one sidechain key, the sum of its sidechain sends. FL lets each plugin pick which sidechain input it listens to; FeatherDAW feeds the same key to every keyed effect on the track.
 - Plugin windows open on macOS for every format, and on Windows and Linux only for CLAP plugins with a floating window. They float next to the main window instead of sitting inside it.
-- No MIDI CC or per-note expression other than fine pitch tuning is sent to plugins, Audio Units and MIDI-only CLAP plugins play notes without their fine pitch, VST3 plugins get no pitch bend, and plugin output events other than parameter changes are dropped.
+- No MIDI CC is sent to plugins, Audio Units and MIDI-only CLAP plugins play notes without their fine pitch or expression curves, VST3 plugins get no pitch bend, and plugin output events other than parameter changes are dropped.
 - Plugins are tested on macOS only. The Windows and Linux builds compile but have not loaded a plugin.
-- A plugin that crashes after it was scanned, while it plays or in its editor, takes the app down with it. Audio Units are not loaded during the scan at all, so a unit that crashes when opened takes the app down the first time it is added.
+- A plugin that crashes after it was scanned, while it plays or in its editor, takes the app down with it unless it runs sandboxed. The sandbox is off by default and missing on Windows. Audio Units are not loaded during the scan at all, so without the sandbox a unit that crashes when opened takes the app down the first time it is added.
 - Audio Unit v3 app extensions are opened with the synchronous `AudioComponentInstanceNew`, which runs them out of process and can stall the UI while they start. Only version 2 units have been tested.
 - Audio Unit categories are the component type only. Generators (`augn`) and MIDI processors (`aumi`) are not listed.
 - A plugin that shows a licence or activation dialog while it is scanned hits the 30 second timeout and is listed as failed until Rescan.

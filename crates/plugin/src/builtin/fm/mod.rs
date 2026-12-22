@@ -78,6 +78,7 @@ impl<M: Maths> Segmented for Fm<M> {
             EventKind::NoteOff(note) => self.voices.release(Some(note)),
             EventKind::AllNotesOff => self.voices.release(None),
             EventKind::Param { id, value } => self.set_param(id, value),
+            EventKind::NoteExpression(ref event) => self.voices.express(event),
             EventKind::PitchBend { value, .. } => self.bend = bend_semitones(value),
         }
     }
@@ -104,11 +105,13 @@ impl<M: Maths> Segmented for Fm<M> {
         for slot in &mut self.voices.slots {
             let Some(note) = slot.note else { continue };
             let velocity = f64::from(note.velocity.clamp(0.0, 1.0));
-            let base = hz(note.pitch() + self.bend) / self.rate;
+            let base = hz(note.pitch() + self.bend + slot.expression.bend()) / self.rate;
             let carrier_step = (base * carrier_ratio).min(0.45);
             let mod_step = (base * mod_ratio).min(0.45);
             // Fade the modulation at high pitches as its sidebands approach Nyquist.
             let bandwidth = ((0.45 - carrier_step) / mod_step - 1.0).max(0.0);
+            // Timbre opens the modulation as it would a filter.
+            let depth = depth * ratio(slot.expression.brightness());
             let index = depth.min(bandwidth) * (1.0 - sensitivity * (1.0 - velocity));
             let voice = &mut slot.data;
             if slot.amp.released() {
@@ -120,7 +123,7 @@ impl<M: Maths> Segmented for Fm<M> {
                 }
                 let offset =
                     M::sine(voice.modulator) * voice.modulation.next(mod_env) * index / TAU;
-                let level = slot.amp.next(amp) * velocity * gain;
+                let level = slot.amp.next(amp) * velocity * gain * slot.expression.next_gain();
                 *left += (M::sine(voice.carrier + offset) * level) as f32;
                 voice.carrier = (voice.carrier + carrier_step).fract();
                 voice.modulator = (voice.modulator + mod_step).fract();

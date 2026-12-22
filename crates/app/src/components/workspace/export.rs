@@ -19,8 +19,8 @@ use gpui::{
 };
 use studio_control::{
     AudioFormatSpec, BitDepthSpec, ControlError, RangeSpec, RenderOptions, StemSettings,
-    decode_samples, extension_of, plan_stems, render_song_file, resolve_range, source_project,
-    stem_options,
+    check_plugins, decode_samples, extension_of, plan_stems, render_song_file, resolve_range,
+    source_project, stem_options,
 };
 use studio_core::Project;
 use studio_engine::config::MAX_BLOCK_FRAMES;
@@ -462,7 +462,10 @@ impl Workspace {
         })
         .detach();
         cx.spawn_in(window, async move |this, cx| {
-            let result = task.await;
+            let result = task.await.and_then(|report| {
+                hosts.iter().try_for_each(check_plugins)?;
+                Ok(report)
+            });
             done.store(true, Ordering::Relaxed);
             drop(hosts);
             let _ = this.update_in(cx, |this, window, cx| {

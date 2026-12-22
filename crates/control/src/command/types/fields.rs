@@ -35,7 +35,7 @@ pub enum ChannelSetting {
     RootKey(u8),
     /// Patch of one layer of an Atlas (`openstudio.atlas`) instrument channel.
     AtlasLayer(AtlasLayerSpec),
-    /// Wavetable file of a Prism (`openstudio.prism`) oscillator.
+    /// Wavetable file of a Prism or Wavetable oscillator.
     PrismWavetable(PrismWavetableSpec),
     /// Cut group, 0 to 99, this channel's notes silence: every channel whose
     /// cut_by is the same group stops. 0 is none.
@@ -98,11 +98,11 @@ pub struct AtlasLayerSpec {
     pub patch: Option<AtlasPatchSpec>,
 }
 
-/// The wavetable file one or both Prism oscillators import.
+/// The wavetable file one or both oscillators of a Prism or Wavetable import.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PrismWavetableSpec {
-    /// Oscillator: a, b or both.
+    /// Oscillator: a (Wavetable: 1), b (2) or both.
     pub oscillator: PrismOscillator,
     /// Audio file inside a library folder (frames of 2048 samples, or one
     /// cycle), which also selects the oscillator's Imported table; null
@@ -403,7 +403,7 @@ pub enum EffectSetting {
 }
 
 /// A note to write.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct NoteSpec {
     /// Start in ticks from the pattern start (not the song start).
@@ -445,6 +445,19 @@ pub struct NoteSpec {
     /// Accent: plays 0.25 louder.
     #[serde(default)]
     pub accent: bool,
+    /// Pitch curve while the note sounds: [ticks after its start,
+    /// semitones -96 to 96] points in time order, joined by lines.
+    #[serde(default)]
+    #[schemars(with = "Vec<[f32; 2]>")]
+    pub bend: Vec<(u64, f32)>,
+    /// Pressure curve like bend, 0 to 1.
+    #[serde(default)]
+    #[schemars(with = "Vec<[f32; 2]>")]
+    pub pressure: Vec<(u64, f32)>,
+    /// Brightness curve like bend, 0 to 1; 0.5 is neutral.
+    #[serde(default)]
+    #[schemars(with = "Vec<[f32; 2]>")]
+    pub timbre: Vec<(u64, f32)>,
 }
 
 /// What transform_steps does.

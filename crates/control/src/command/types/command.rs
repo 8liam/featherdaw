@@ -13,7 +13,7 @@ use super::fields::*;
 use super::note_tools::{NoteFilterSpec, NoteTool};
 use crate::model::{
     AutomationTargetSpec, ChopGridSpec, ClipStretchSpec, EncoderModeSpec, FadeCurveSpec,
-    LinkCurveSpec, LinkSourceSpec, LinkTargetSpec, MarkerActionSpec, ProcessorOwner,
+    LinkCurveSpec, LinkSourceSpec, LinkTargetSpec, MarkerActionSpec, MpeModeSpec, ProcessorOwner,
     StretchModeSpec,
 };
 use crate::view::ClipSourceView;
@@ -538,6 +538,14 @@ pub enum Command {
         #[serde(default)]
         seed: Option<u64>,
     },
+    /// Run a CLAP, VST3 or Audio Unit plugin in its own process, or not.
+    SetPluginSandbox {
+        /// Channel or slot.
+        owner: ProcessorOwner,
+        /// Omitted follows the app default.
+        #[serde(default)]
+        sandbox: Option<bool>,
+    },
     /// Load an impulse response file into a convolver effect slot, or change
     /// its stretch. Loading a file also selects the `Loaded file` impulse.
     /// Other parameters keep their values.
@@ -656,6 +664,19 @@ pub enum Command {
     SetSwing {
         /// 0 (straight) to 1 (full swing, half a step late).
         amount: f32,
+    },
+    /// Set how MIDI input reads MPE controllers. Fields left out keep their
+    /// value.
+    SetMpe {
+        /// Which channels carry one note each.
+        #[serde(default)]
+        mode: Option<MpeModeSpec>,
+        /// Member channels of a manual zone, 1 to 15.
+        #[serde(default)]
+        members: Option<u8>,
+        /// Semitones of a full per-note bend, 1 to 96.
+        #[serde(default)]
+        bend_range: Option<u8>,
     },
     /// Clone a channel with its notes in every pattern, right below it.
     CloneChannel {

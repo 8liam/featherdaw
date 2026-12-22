@@ -38,6 +38,14 @@ pub enum ControlError {
     /// Offline rendering failed.
     #[error(transparent)]
     Engine(#[from] EngineError),
+    /// A sandboxed plugin crashed or did not start, so the render has gaps.
+    #[error("a sandboxed plugin failed during the render, {owner}: {reason}")]
+    PluginCrashed {
+        /// Channel or slot that plays it.
+        owner: String,
+        /// How it ended.
+        reason: String,
+    },
     /// The config directory is unavailable.
     #[error(transparent)]
     Paths(#[from] PathsError),
@@ -313,9 +321,9 @@ pub enum Invalid {
     /// The channel is not an Atlas instrument.
     #[error("channel is not an Atlas instrument (openstudio.atlas)")]
     NotAtlas,
-    /// The channel is not a Prism instrument.
-    #[error("channel is not a Prism instrument (openstudio.prism)")]
-    NotPrism,
+    /// The channel is not a synth that imports wavetables.
+    #[error("channel is not a Prism or Wavetable instrument")]
+    NoWavetables,
     /// A wavetable file that cannot be loaded, with the reason.
     #[error("wavetable could not be loaded: {0}")]
     Wavetable(String),
@@ -356,6 +364,9 @@ pub enum Invalid {
         "{0} is not a built-in processor; randomize_processor works on openstudio.* processors"
     )]
     NotBuiltin(String),
+    /// Built-in processors never leave the app's process.
+    #[error("{0} is built in; only CLAP, VST3 and Audio Unit plugins can be sandboxed or reloaded")]
+    NotHosted(String),
     /// A patch that cannot be loaded, with the reason.
     #[error("{0}")]
     Patch(String),
@@ -395,6 +406,13 @@ pub enum Invalid {
     /// A number that is NaN or infinite.
     #[error("value must be a finite number")]
     NonFinite,
+    /// MPE member count or bend range outside its limits.
+    #[error("members must be 1 to {members} and bend_range 1 to {range}", members = studio_core::MPE_MEMBERS_MAX, range = studio_core::MPE_BEND_RANGE_MAX)]
+    Mpe,
+    /// Note bend, pressure or timbre points out of order, out of range or
+    /// too many.
+    #[error("note curves need at most {points} points in rising tick order; bend is -{bend}..={bend} semitones, pressure and timbre are 0..=1", points = studio_core::NOTE_CURVE_POINTS_MAX, bend = studio_core::NOTE_BEND_MAX)]
+    NoteCurves,
     /// Swing outside its range or not finite.
     #[error("swing {0} is outside 0..={max}", max = studio_core::SWING_MAX)]
     Swing(f32),

@@ -55,10 +55,12 @@ pub(super) mod labels {
     pub const SET_PARAM: &str = "Change parameter";
     pub const LOAD_PRESET: &str = "Load preset";
     pub const RANDOMIZE: &str = "Randomize";
+    pub const SET_SANDBOX: &str = "Change plugin sandbox";
     pub const CREATE_AUTOMATION: &str = "Add automation";
     pub const SET_AUTOMATION: &str = "Edit automation";
     pub const DELETE_AUTOMATION: &str = "Delete automation";
     pub const SET_SWING: &str = "Change swing";
+    pub const SET_MPE: &str = "Change MPE input";
     pub const CREATE_PEAK_CONTROLLER: &str = "Add peak controller";
     pub const SET_PEAK_CONTROLLER: &str = "Change peak controller";
     pub const LINK_PEAK_CONTROLLER: &str = "Link peak controller";

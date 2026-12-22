@@ -8,7 +8,7 @@ use studio_core::{ChannelKind, Project};
 use studio_library::packs;
 use studio_plugin::builtin::{
     ATLAS_ID, AtlasPatch, AtlasState, CONVOLVER_ID, ImpulseSettings, PADS_ID, PRISM_ID, PadKit,
-    PrismWavetables, SAMPLER_ID, SLICER_ID, SlicerLoop,
+    PrismWavetables, SAMPLER_ID, SLICER_ID, SlicerLoop, WAVETABLE_ID,
 };
 use studio_plugin::{ProcessorConfig, StateBlob};
 
@@ -58,7 +58,7 @@ fn map_processor(processor: &mut ProcessorConfig, visit: &mut Visit<'_>) {
     let blob = &processor.state.blob;
     let rewritten = match processor.processor.as_str() {
         SAMPLER_ID => map_text(blob, visit),
-        PRISM_ID => map_prism(blob, visit),
+        PRISM_ID | WAVETABLE_ID => map_wavetables(blob, visit),
         CONVOLVER_ID => map_impulse(blob, visit),
         ATLAS_ID => map_atlas(blob, visit),
         SLICER_ID => map_slicer(blob, visit),
@@ -80,7 +80,7 @@ fn map_text(blob: &StateBlob, visit: &mut Visit<'_>) -> Option<StateBlob> {
     Some(StateBlob(path_string(path).into_bytes()))
 }
 
-fn map_prism(blob: &StateBlob, visit: &mut Visit<'_>) -> Option<StateBlob> {
+fn map_wavetables(blob: &StateBlob, visit: &mut Visit<'_>) -> Option<StateBlob> {
     let mut tables = PrismWavetables::from_blob(blob).ok()?;
     let shared = tables.a == tables.b;
     let mut changed = false;

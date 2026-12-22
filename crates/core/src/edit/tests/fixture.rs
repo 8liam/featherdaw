@@ -142,7 +142,7 @@ pub(super) fn fixture() -> Fixture {
 /// One of every variant, including each field enum case.
 pub(super) fn every_edit(f: &Fixture) -> Vec<Edit> {
     let (pattern, channel, track) = (f.pattern, f.channel, f.track);
-    let mut moved_note = f.notes[0];
+    let mut moved_note = f.notes[0].clone();
     moved_note.start = Tick(480);
     let mut moved_clip = f.clips[0];
     moved_clip.start = Tick(3072);
@@ -254,6 +254,13 @@ pub(super) fn every_edit(f: &Fixture) -> Vec<Edit> {
         },
         Edit::SetTempo { tempo: Bpm(174.0) },
         Edit::SetSwing { swing: 0.5 },
+        Edit::SetMpe {
+            mpe: crate::MpeSettings {
+                mode: crate::MpeMode::Lower,
+                members: 7,
+                bend_range: 24,
+            },
+        },
         Edit::SetTimeSignature {
             signature: TimeSignature {
                 numerator: 3,

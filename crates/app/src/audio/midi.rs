@@ -1,12 +1,18 @@
 //! MIDI input discovery and the callback-to-UI event queue.
 
+use std::any::Any;
 use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
-use midir::{Ignore, MidiInput, MidiInputConnection, MidiOutput, MidiOutputConnection};
+use midir::{Ignore, MidiInput, MidiOutput};
 use studio_plugin::pitch_bend_from_midi;
+
+/// Events waiting for the UI thread. Losing one releases every held note,
+/// and an MPE controller sends thousands a second.
+const QUEUE_CAPACITY: usize = 8192;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Message {
@@ -24,6 +30,8 @@ pub(crate) enum Message {
         /// The 14-bit value, 0 to 16383; 8192 is centered.
         raw: u16,
     },
+    /// Channel pressure, 0.0 to 1.0.
+    Pressure(f32),
     /// Any control change except sustain and the all-notes-off messages.
     Controller {
         cc: u8,
@@ -32,8 +40,14 @@ pub(crate) enum Message {
 }
 
 pub(crate) fn parse(data: &[u8]) -> Option<(u8, Message)> {
-    let &[status, key, value] = data else {
-        return None;
+    let (status, key, value) = match *data {
+        // Channel pressure is the one message read here with one data byte.
+        [status @ 0xd0..=0xdf, pressure @ 0..=127] => {
+            let pressure = f32::from(pressure) / 127.0;
+            return Some((status & 0x0f, Message::Pressure(pressure)));
+        }
+        [status, key, value] => (status, key, value),
+        _ => return None,
     };
     if key > 127 || value > 127 {
         return None;
@@ -64,32 +78,105 @@ pub(crate) struct Event {
     pub(crate) received_at: Instant,
 }
 
-pub(crate) fn ports() -> Result<Vec<(String, String)>, midir::InitError> {
-    let input = MidiInput::new("FeatherDAW discovery")?;
-    Ok(input
-        .ports()
-        .iter()
-        .filter_map(|port| Some((port.id(), input.port_name(port).ok()?)))
-        .collect())
+/// A MIDI input port.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Port {
+    pub(crate) id: String,
+    pub(crate) name: String,
+}
+
+/// Takes the raw bytes of each message, on the backend's thread.
+pub(crate) type OnMessage = Box<dyn FnMut(&[u8]) + Send>;
+/// Sends raw bytes. False when they could not be sent.
+pub(crate) type SendMessage = Box<dyn FnMut(&[u8]) -> bool>;
+
+/// The system's MIDI ports. Tests plug and unplug made-up ones.
+pub(crate) trait Backend {
+    /// The input ports there are now, or `None` when they cannot be listed.
+    fn inputs(&self) -> Option<Vec<Port>>;
+    /// Listens to an input port until the returned value is dropped.
+    fn connect_input(&self, id: &str, on_message: OnMessage) -> Option<Box<dyn Any>>;
+    /// Opens the output port called `name`, if there is one.
+    fn connect_output(&self, name: &str) -> Option<SendMessage>;
+}
+
+/// The system's MIDI devices, through midir.
+pub(crate) struct Midir;
+
+impl Backend for Midir {
+    fn inputs(&self) -> Option<Vec<Port>> {
+        let input = MidiInput::new("FeatherDAW discovery").ok()?;
+        Some(
+            input
+                .ports()
+                .iter()
+                .map(|port| Port {
+                    id: port.id(),
+                    name: input.port_name(port).unwrap_or_default(),
+                })
+                .collect(),
+        )
+    }
+
+    fn connect_input(&self, id: &str, mut on_message: OnMessage) -> Option<Box<dyn Any>> {
+        let mut input = MidiInput::new("FeatherDAW").ok()?;
+        input.ignore(Ignore::All);
+        let port = input.ports().into_iter().find(|port| port.id() == id)?;
+        let connection = input
+            .connect(&port, "FeatherDAW", move |_, data, _| on_message(data), ())
+            .ok()?;
+        Some(Box::new(connection))
+    }
+
+    fn connect_output(&self, name: &str) -> Option<SendMessage> {
+        let output = MidiOutput::new("FeatherDAW").ok()?;
+        let port = output
+            .ports()
+            .into_iter()
+            .find(|port| output.port_name(port).is_ok_and(|found| found == name))?;
+        match output.connect(&port, "FeatherDAW feedback") {
+            Ok(mut connection) => Some(Box::new(move |message| connection.send(message).is_ok())),
+            Err(error) => {
+                tracing::debug!(%error, "MIDI output not opened");
+                None
+            }
+        }
+    }
+}
+
+struct Connected {
+    token: u64,
+    name: String,
+    /// Dropping it closes the port.
+    _connection: Box<dyn Any>,
 }
 
 pub(crate) struct Inputs {
     sender: async_channel::Sender<Event>,
+    backend: Rc<dyn Backend>,
     selected: Option<Vec<String>>,
-    /// Port id to token, port name and connection.
-    connections: HashMap<String, (u64, String, MidiInputConnection<()>)>,
+    /// By port id.
+    connections: HashMap<String, Connected>,
+    /// The name each selected port had when last seen. Some systems give a
+    /// device a new port id when it is plugged in again.
+    names: HashMap<String, String>,
     next_token: u64,
     overflow: Arc<AtomicBool>,
 }
 
 impl Inputs {
-    pub(crate) fn new(selected: Option<Vec<String>>) -> (Self, async_channel::Receiver<Event>) {
-        let (sender, receiver) = async_channel::bounded(1024);
+    pub(crate) fn new(
+        backend: Rc<dyn Backend>,
+        selected: Option<Vec<String>>,
+    ) -> (Self, async_channel::Receiver<Event>) {
+        let (sender, receiver) = async_channel::bounded(QUEUE_CAPACITY);
         (
             Self {
                 sender,
+                backend,
                 selected,
                 connections: HashMap::new(),
+                names: HashMap::new(),
                 next_token: 0,
                 overflow: Arc::new(AtomicBool::new(false)),
             },
@@ -106,120 +193,132 @@ impl Inputs {
     }
 
     pub(crate) fn connected(&self, token: u64) -> bool {
-        self.connections.values().any(|(id, _, _)| *id == token)
+        self.connections.values().any(|port| port.token == token)
     }
 
     /// The name of the connected port with `token`.
     pub(crate) fn name(&self, token: u64) -> Option<&str> {
         self.connections
             .values()
-            .find(|(id, _, _)| *id == token)
-            .map(|(_, name, _)| name.as_str())
+            .find(|port| port.token == token)
+            .map(|port| port.name.as_str())
     }
 
     /// The names of every connected port.
     pub(crate) fn names(&self) -> HashSet<String> {
         self.connections
             .values()
-            .map(|(_, name, _)| name.clone())
+            .map(|port| port.name.clone())
             .collect()
     }
 
+    /// Whether the settings ask for `port`, by its id or, when no port has
+    /// a selected id any more, by the name that id had.
+    fn wants(&self, port: &Port, available: &[Port]) -> bool {
+        let Some(selected) = &self.selected else {
+            return true;
+        };
+        selected.iter().any(|id| {
+            *id == port.id
+                || (!available.iter().any(|other| other.id == *id)
+                    && self.names.get(id) == Some(&port.name))
+        })
+    }
+
+    /// Connects ports that appeared and drops those that went away. Returns
+    /// the tokens of the dropped ones.
     pub(crate) fn refresh(&mut self) -> HashSet<u64> {
-        let Ok(input) = MidiInput::new("FeatherDAW discovery") else {
+        let Some(available) = self.backend.inputs() else {
             return HashSet::new();
         };
-        let available: HashMap<_, _> = input
-            .ports()
-            .into_iter()
-            .map(|port| (port.id(), port))
-            .filter(|(id, _)| {
-                self.selected
-                    .as_ref()
-                    .is_none_or(|selected| selected.contains(id))
-            })
+        for port in &available {
+            if self
+                .selected
+                .as_ref()
+                .is_some_and(|selected| selected.contains(&port.id))
+            {
+                self.names.insert(port.id.clone(), port.name.clone());
+            }
+        }
+        let wanted: Vec<&Port> = available
+            .iter()
+            .filter(|port| self.wants(port, &available))
             .collect();
         let mut removed = HashSet::new();
-        self.connections.retain(|id, (token, _, _)| {
-            if available.contains_key(id) {
-                return true;
+        self.connections.retain(|id, connected| {
+            let kept = wanted.iter().any(|port| port.id == *id);
+            if !kept {
+                removed.insert(connected.token);
             }
-            removed.insert(*token);
-            false
+            kept
         });
-        for (id, port) in available {
-            if self.connections.contains_key(&id) {
+        for port in wanted {
+            if self.connections.contains_key(&port.id) {
                 continue;
             }
-            let Ok(mut input) = MidiInput::new("FeatherDAW") else {
-                continue;
-            };
-            let name = input.port_name(&port).unwrap_or_default();
-            input.ignore(Ignore::All);
-            let sender = self.sender.clone();
-            let overflow = self.overflow.clone();
             let token = self.next_token;
             self.next_token += 1;
-            if let Ok(connection) = input.connect(
-                &port,
-                "FeatherDAW",
-                move |_, data, _| {
-                    if let Some((channel, message)) = parse(data)
-                        && sender
-                            .try_send(Event {
-                                port: token,
-                                channel,
-                                message,
-                                received_at: Instant::now(),
-                            })
-                            .is_err()
-                    {
-                        overflow.store(true, Ordering::Release);
-                    }
-                },
-                (),
-            ) {
-                self.connections.insert(id, (token, name, connection));
+            // Tried again on the next refresh when it fails.
+            if let Some(connection) = self.backend.connect_input(&port.id, self.on_message(token)) {
+                self.connections.insert(
+                    port.id.clone(),
+                    Connected {
+                        token,
+                        name: port.name.clone(),
+                        _connection: connection,
+                    },
+                );
             }
         }
         removed
+    }
+
+    /// Queues the messages of the port with `token`.
+    fn on_message(&self, token: u64) -> OnMessage {
+        let sender = self.sender.clone();
+        let overflow = self.overflow.clone();
+        Box::new(move |data| {
+            if let Some((channel, message)) = parse(data)
+                && sender
+                    .try_send(Event {
+                        port: token,
+                        channel,
+                        message,
+                        received_at: Instant::now(),
+                    })
+                    .is_err()
+            {
+                overflow.store(true, Ordering::Release);
+            }
+        })
     }
 }
 
 /// MIDI outputs of the connected input devices, for controller feedback.
 /// A device's output is the output port named as its input port.
-#[derive(Default)]
 pub(crate) struct Outputs {
-    /// Port name to connection.
-    connections: HashMap<String, MidiOutputConnection>,
+    backend: Rc<dyn Backend>,
+    /// By port name.
+    connections: HashMap<String, SendMessage>,
 }
 
 impl Outputs {
+    pub(crate) fn new(backend: Rc<dyn Backend>) -> Self {
+        Self {
+            backend,
+            connections: HashMap::new(),
+        }
+    }
+
     /// Connects the output of every device in `names` that has one, and
     /// drops the outputs of devices that went away.
     pub(crate) fn refresh(&mut self, names: &HashSet<String>) {
         self.connections.retain(|name, _| names.contains(name));
-        if names.iter().all(|name| self.connections.contains_key(name)) {
-            return;
-        }
-        let Ok(discovery) = MidiOutput::new("FeatherDAW discovery") else {
-            return;
-        };
-        for port in discovery.ports() {
-            let Ok(name) = discovery.port_name(&port) else {
-                continue;
-            };
-            if !names.contains(&name) || self.connections.contains_key(&name) {
-                continue;
-            }
-            let Ok(output) = MidiOutput::new("FeatherDAW") else {
-                continue;
-            };
-            match output.connect(&port, "FeatherDAW feedback") {
-                Ok(connection) => {
-                    self.connections.insert(name, connection);
-                }
-                Err(error) => tracing::debug!(%error, "MIDI output not opened"),
+        for name in names {
+            if !self.connections.contains_key(name)
+                && let Some(output) = self.backend.connect_output(name)
+            {
+                self.connections.insert(name.clone(), output);
             }
         }
     }
@@ -227,12 +326,12 @@ impl Outputs {
     /// Sends `message` to the output of device `name`, or with `None` to
     /// every connected output.
     pub(crate) fn send(&mut self, name: Option<&str>, message: &[u8]) {
-        for (port, connection) in &mut self.connections {
+        for (port, send) in &mut self.connections {
             if name.is_some_and(|name| name != port) {
                 continue;
             }
-            if let Err(error) = connection.send(message) {
-                tracing::debug!(%error, "MIDI feedback not sent");
+            if !send(message) {
+                tracing::debug!(port, "MIDI feedback not sent");
             }
         }
     }
@@ -263,6 +362,8 @@ mod tests {
             Some((2, Message::Controller { cc: 7, value: 100 }))
         );
         assert_eq!(parse(&[0xb2, 123, 0]), Some((2, Message::AllNotesOff)));
+        assert_eq!(parse(&[0xd4, 127]), Some((4, Message::Pressure(1.0))));
+        assert_eq!(parse(&[0xd4, 200]), None);
         assert_eq!(parse(&[0x91, 60]), None);
         assert_eq!(parse(&[0x91, 60, 255]), None);
         assert_eq!(parse(&[0xf0, 0, 0]), None);

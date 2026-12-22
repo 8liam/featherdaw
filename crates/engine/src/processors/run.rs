@@ -41,6 +41,7 @@ fn is_note(kind: &EventKind) -> bool {
             | EventKind::NoteOff(_)
             | EventKind::AllNotesOff
             | EventKind::PitchBend { .. }
+            | EventKind::NoteExpression(_)
     )
 }
 
@@ -138,7 +139,11 @@ impl ProcessorRack {
             transport: self.transport,
         };
         let processor = &mut installed.processor.0;
+        if let Some(deadline) = self.deadline {
+            processor.set_deadline(deadline);
+        }
         guarded(installed.realtime_safe, || processor.process(&mut block));
+        self.missed_deadline |= processor.missed_deadline();
         let changed = self
             .events
             .as_slice()

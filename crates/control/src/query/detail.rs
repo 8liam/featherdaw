@@ -1,6 +1,8 @@
 //! Detailed views of one pattern, mixer track or automation envelope.
 
-use studio_core::{AutomationId, EditError, MixerTrackIndex, PatternId, Project};
+use studio_core::{
+    AutomationId, EditError, ExpressionKind, MixerTrackIndex, Note, PatternId, Project,
+};
 
 use super::snapshot::effect_summary;
 use crate::error::ControlError;
@@ -36,10 +38,24 @@ pub(super) fn pattern(project: &Project, id: PatternId) -> Result<PatternDetail,
                         fine_pitch: note.expr.fine_pitch,
                         group: note.expr.group,
                         accent: note.expr.accent,
+                        bend: curve(note, ExpressionKind::Bend),
+                        pressure: curve(note, ExpressionKind::Pressure),
+                        timbre: curve(note, ExpressionKind::Timbre),
                     })
                     .collect(),
             })
             .collect(),
+    })
+}
+
+/// One curve of `note` as (ticks after the start, value) points.
+fn curve(note: &Note, kind: ExpressionKind) -> Vec<(u64, f32)> {
+    note.expr.curves.as_ref().map_or_else(Vec::new, |curves| {
+        curves
+            .points(kind)
+            .iter()
+            .map(|point| (point.at.0, point.value))
+            .collect()
     })
 }
 

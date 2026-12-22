@@ -516,6 +516,7 @@ impl Effect for Vocoder {
             EventKind::NoteOn(_) => {}
             EventKind::NoteOff(note) => self.notes.release(note.key),
             EventKind::AllNotesOff => self.notes.release_all(),
+            EventKind::NoteExpression(_) => {}
             EventKind::PitchBend { value, .. } => {
                 self.notes.bend(*value);
                 self.notes.retune(self.rate);

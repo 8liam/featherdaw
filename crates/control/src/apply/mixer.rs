@@ -130,6 +130,7 @@ pub(super) fn add_effect(
         ProcessorConfig {
             processor: ProcessorId::new(processor),
             state: ProcessorState::default(),
+            sandbox: None,
         },
     );
     let edits = vec![Edit::AddEffect { track, slot, index }];
@@ -186,6 +187,7 @@ pub(super) fn replace_effect(
         config: ProcessorConfig {
             processor: ProcessorId::new(processor),
             state: ProcessorState::default(),
+            sandbox: None,
         },
     }]))
 }
@@ -264,6 +266,7 @@ pub(crate) fn impulse_config(
     Ok(ProcessorConfig {
         processor: current.processor.clone(),
         state,
+        sandbox: None,
     })
 }
 
@@ -306,6 +309,7 @@ pub(super) fn set_stutter_pattern(
         config: ProcessorConfig {
             processor: current.processor.clone(),
             state,
+            sandbox: None,
         },
     }]))
 }

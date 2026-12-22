@@ -83,8 +83,12 @@ fn played_notes(
         .iter()
         .filter(move |note| !note.muted && note.start < length)
         .flat_map(move |note| {
-            loop_starts(note.start, every, length)
-                .map(move |start| (played_start(start, project.swing, voice, length), *note))
+            loop_starts(note.start, every, length).map(move |start| {
+                (
+                    played_start(start, project.swing, voice, length),
+                    note.clone(),
+                )
+            })
         })
 }
 

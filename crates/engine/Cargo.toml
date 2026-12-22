@@ -21,6 +21,8 @@ assert_no_alloc = { workspace = true, optional = true }
 [features]
 # Lets the audio callback run inside an assert_no_alloc scope.
 alloc-check = ["dep:assert_no_alloc"]
+# A backend with made-up devices.
+test-support = []
 
 [dev-dependencies]
 assert_no_alloc.workspace = true

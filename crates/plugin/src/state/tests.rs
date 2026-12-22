@@ -30,11 +30,23 @@ fn state_survives_json() {
     let config = ProcessorConfig {
         processor: ProcessorId::new("clap:com.example.synth"),
         state,
+        sandbox: None,
     };
     let text = serde_json::to_string(&config).unwrap();
     assert!(text.contains("\"AAEC+g==\""), "{text}");
     let back: ProcessorConfig = serde_json::from_str(&text).unwrap();
     assert_eq!(back, config);
+    // Projects without a sandbox choice look as they did before it existed.
+    assert!(!text.contains("sandbox"), "{text}");
+    let sandboxed = ProcessorConfig {
+        sandbox: Some(true),
+        ..config
+    };
+    let text = serde_json::to_string(&sandboxed).unwrap();
+    assert_eq!(
+        serde_json::from_str::<ProcessorConfig>(&text).unwrap(),
+        sandboxed
+    );
     assert!(serde_json::from_str::<StateBlob>("\"abc\"").is_err());
 }
 

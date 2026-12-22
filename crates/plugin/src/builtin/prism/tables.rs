@@ -6,6 +6,7 @@ use std::f64::consts::{PI, TAU};
 use std::sync::{Arc, OnceLock};
 
 use super::config::*;
+use crate::builtin::wavetable_file::IMPORTED;
 
 /// Length of each band-limited copy.
 const MIP_LENS: [usize; MIP_LEVELS] = mip_lens();

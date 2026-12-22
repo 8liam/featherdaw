@@ -9,6 +9,9 @@ pub const CHANNELS: usize = 2;
 pub const MAX_GAIN_METERS: usize = 5;
 /// Events a host queues for one processor in one block. Later events are dropped.
 pub const MAX_EVENTS_PER_BLOCK: usize = 512;
+/// Part of an audio callback's time that has passed when a processor must stop
+/// waiting for another process. The rest is for the processors after it.
+pub const DEADLINE_SHARE: f64 = 0.7;
 /// Seconds in a minute, for converting beats at a tempo to time.
 pub const SECONDS_PER_MINUTE: f64 = 60.0;
 /// Cents in a semitone, for a note's fine pitch.

@@ -65,4 +65,8 @@ pub struct ProcessorConfig {
     /// Its saved state.
     #[serde(default)]
     pub state: ProcessorState,
+    /// Whether a hosted plugin runs in a helper process. `None` follows the
+    /// app's default. Projects saved before this field read as `None`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sandbox: Option<bool>,
 }

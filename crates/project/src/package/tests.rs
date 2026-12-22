@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use studio_core::{Channel, ChannelKind, EffectSlot, Project, SampleRef};
 use studio_plugin::builtin::{
     ATLAS_ID, AtlasPatch, AtlasState, CONVOLVER_ID, ImpulseSettings, PRISM_ID, PrismWavetables,
-    SAMPLER_ID,
+    SAMPLER_ID, WAVETABLE_ID,
 };
 use studio_plugin::{ProcessorConfig, ProcessorId, StateBlob};
 use zip::ZipArchive;
@@ -320,7 +320,7 @@ fn unpack_needs_one_project_and_an_empty_folder() {
 }
 
 #[test]
-fn prism_wavetable_refs_cover_each_oscillator() {
+fn wavetable_refs_cover_each_oscillator() {
     let mut project = Project::new_default();
     let tables = PrismWavetables {
         a: Some("/lib/a.wav".to_owned()),
@@ -335,8 +335,8 @@ fn prism_wavetable_refs_cover_each_oscillator() {
     let shared = project.allocate_channel_id();
     project.channels.push(Channel::instrument(
         shared,
-        "Prism shared",
-        processor(PRISM_ID, StateBlob(b"/lib/shared.wav".to_vec())),
+        "Wavetable shared",
+        processor(WAVETABLE_ID, StateBlob(b"/lib/shared.wav".to_vec())),
     ));
     assert_eq!(
         refs(&project),

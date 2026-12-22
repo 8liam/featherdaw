@@ -62,6 +62,30 @@ impl Registry {
         let factory = self
             .get(&config.processor)
             .ok_or_else(|| PluginError::UnknownProcessor(config.processor.clone()))?;
-        factory.create_prepared(&config.state, setup)
+        if self.sandboxes(config) {
+            factory.create_sandboxed(&config.state, setup)
+        } else {
+            factory.create_prepared(&config.state, setup)
+        }
+    }
+
+    /// Sets whether plugins without a sandbox setting of their own run in a
+    /// helper process. Off in a new registry.
+    pub fn set_sandbox_default(&mut self, on: bool) {
+        self.sandbox_default = on;
+    }
+
+    /// Whether plugins without a setting of their own run in a helper process.
+    pub fn sandbox_default(&self) -> bool {
+        self.sandbox_default
+    }
+
+    /// Whether `instantiate` runs `config` in a helper process. Always false
+    /// for built-ins and on platforms without the sandbox.
+    pub fn sandboxes(&self, config: &ProcessorConfig) -> bool {
+        config.sandbox.unwrap_or(self.sandbox_default)
+            && self
+                .get(&config.processor)
+                .is_some_and(ProcessorFactory::can_sandbox)
     }
 }

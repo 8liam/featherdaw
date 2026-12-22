@@ -273,6 +273,14 @@ fn build(dir: &Path) -> Song {
             denominator: 4,
         },
     );
+    run(
+        &mut project,
+        Command::SetMpe {
+            mode: Some(MpeModeSpec::Lower),
+            members: Some(5),
+            bend_range: None,
+        },
+    );
     let (kick, lead) = channels(&mut project, &kick_wav);
     let drums = patterns(&mut project, kick, lead);
     let automation_track = arrange(&mut project, drums, &loop_wav);
@@ -905,6 +913,14 @@ fn a_bounced_pattern_nulls_against_the_pattern() {
     let kick_wav = write_wav(dir.path(), "kick.wav", 0.2, 60.0);
     let mut project = Project::new_default();
     run(&mut project, Command::SetTempo { bpm: 120.0 });
+    run(
+        &mut project,
+        Command::SetMpe {
+            mode: Some(MpeModeSpec::Lower),
+            members: Some(5),
+            bend_range: None,
+        },
+    );
     let (kick, lead) = channels(&mut project, &kick_wav);
     let pattern = patterns(&mut project, kick, lead);
     let tracks: Vec<PlaylistTrackId> = project.playlist.tracks.iter().map(|t| t.id).collect();
@@ -1212,4 +1228,63 @@ fn pattern_mode_renders_only_the_pattern() {
         )
         .is_err()
     );
+}
+
+/// A plugin whose helper process ends while it loads.
+struct Failing(studio_plugin::ProcessorInfo);
+
+impl studio_plugin::ProcessorFactory for Failing {
+    fn info(&self) -> &studio_plugin::ProcessorInfo {
+        &self.0
+    }
+
+    fn create(
+        &self,
+        _: &studio_plugin::ProcessorState,
+    ) -> Result<studio_plugin::ProcessorInstance, studio_plugin::PluginError> {
+        Err(studio_plugin::PluginError::CreateFailed {
+            id: self.0.id.clone(),
+            reason: "killed by signal 11".into(),
+        })
+    }
+
+    fn can_sandbox(&self) -> bool {
+        true
+    }
+}
+
+#[test]
+fn a_render_with_a_crashed_sandboxed_plugin_fails_and_leaves_no_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut song = build(dir.path());
+    let id = studio_plugin::ProcessorId::new("clap:test.failing");
+    let mut registry = Registry::with_builtins();
+    let info = studio_plugin::ProcessorInfo {
+        id: id.clone(),
+        name: "Failing".into(),
+        vendor: String::new(),
+        kind: studio_plugin::ProcessorKind::Effect,
+    };
+    assert!(registry.register(Arc::new(Failing(info))).is_ok());
+    let slot = song.project.allocate_effect_slot_id();
+    song.project.mixer.tracks[0]
+        .effects
+        .push(studio_core::EffectSlot::new(
+            slot,
+            studio_plugin::ProcessorConfig {
+                sandbox: Some(true),
+                ..studio_plugin::ProcessorConfig::new(id)
+            },
+        ));
+    let settings = RenderSettings {
+        path: dir.path().join("crashed.wav"),
+        options: RenderOptions::new(RATE),
+    };
+    let error = render_wav(&song.project, Arc::new(registry), &settings).unwrap_err();
+    assert!(
+        matches!(error, ControlError::PluginCrashed { .. }),
+        "{error}"
+    );
+    assert!(error.to_string().contains("killed by signal 11"), "{error}");
+    assert!(!settings.path.exists());
 }

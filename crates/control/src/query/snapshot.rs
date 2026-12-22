@@ -11,7 +11,7 @@ use studio_core::{
 
 use studio_plugin::ProcessorConfig;
 use studio_plugin::builtin::{
-    ATLAS_ID, AtlasPatch, AtlasState, PRISM_ID, PrismWavetables, SLICER_ID, SlicerLoop,
+    ATLAS_ID, AtlasPatch, AtlasState, PrismWavetables, SLICER_ID, SlicerLoop, imports_wavetables,
 };
 
 use super::config::{MICROS_PER_SEC, STEP_OFF, STEP_ON};
@@ -45,6 +45,11 @@ pub(super) fn info(project: &Project) -> ProjectInfo {
         patterns: project.patterns.len(),
         clips: project.playlist.clips.len(),
         automation: project.automation.len(),
+        mpe: MpeView {
+            mode: project.mpe.mode.into(),
+            members: project.mpe.members,
+            bend_range: project.mpe.bend_range,
+        },
     }
 }
 
@@ -157,6 +162,7 @@ fn source_of(project: &Project, kind: &ChannelKind) -> ChannelSource {
         ChannelKind::Instrument { processor } => ChannelSource::Instrument {
             processor: processor.processor.0.clone(),
             layers: atlas_layers(processor),
+            sandbox: processor.sandbox,
         },
         ChannelKind::Layer { children } => ChannelSource::Layer {
             children: children.clone(),
@@ -181,9 +187,9 @@ fn slices(config: &ProcessorConfig) -> Vec<f64> {
 }
 
 /// Layer patch labels of an Atlas, the wavetable file names of Prism's
-/// oscillators, empty for any other processor.
+/// and Wavetable's oscillators, empty for any other processor.
 fn atlas_layers(config: &ProcessorConfig) -> Vec<Option<String>> {
-    if config.processor.as_str() == PRISM_ID {
+    if imports_wavetables(config.processor.as_str()) {
         let tables = PrismWavetables::from_blob(&config.state.blob).unwrap_or_default();
         return [tables.a, tables.b]
             .into_iter()
@@ -368,6 +374,7 @@ pub(super) fn effect_summary(slot: &studio_core::EffectSlot) -> EffectSummary {
         enabled: slot.enabled,
         mix: slot.mix,
         name: slot.name.clone(),
+        sandbox: slot.processor.sandbox,
     }
 }
 

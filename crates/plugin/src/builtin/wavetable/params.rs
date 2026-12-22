@@ -2,11 +2,15 @@
 //! only, never reorder. Each oscillator has a block of `OSC_STRIDE` entries
 //! named `"Osc 1 Field"` and `"Osc 2 Field"`, then come the sub, noise,
 //! filter, envelopes, LFOs, the modulation matrix and the voice settings.
+//! Ids from `OSC_EXTRA` on were appended: the oscillators' imported table,
+//! warp and blend, the second filter and Env 3.
 
 use super::config::*;
+use crate::ParamId;
 use crate::ParamUnit::{Hertz, Milliseconds, None as Unitless, Percent, Semitones};
 use crate::builtin::dsp::NOTE_LABELS;
 use crate::builtin::instrument::{Param, Scale};
+use crate::builtin::wavetable_file::IMPORTED;
 use Scale::{Choice, Linear, Log, Steps, Toggle};
 
 /// Offsets inside one oscillator's block.
@@ -64,7 +68,35 @@ pub(super) const POLYPHONY: usize = VOICE_MODE + 2;
 pub(super) const VELOCITY: usize = VOICE_MODE + 3;
 pub(super) const LEVEL: usize = VOICE_MODE + 4;
 
-pub(super) const PARAM_COUNT: usize = LEVEL + 1;
+/// First appended parameter of the oscillators; each has the imported table
+/// switch, warp mode, warp and blend.
+pub(super) const OSC_EXTRA: usize = LEVEL + 1;
+pub(super) const OSC_EXTRA_STRIDE: usize = 4;
+pub(super) const OSC_IMPORTED: usize = 0;
+pub(super) const OSC_WARP_MODE: usize = 1;
+pub(super) const OSC_WARP: usize = 2;
+pub(super) const OSC_BLEND: usize = 3;
+pub(super) const FILTER_2_ON: usize = OSC_EXTRA + OSC_EXTRA_STRIDE * OSCILLATORS;
+/// The second filter's fields, in the order of the first one's.
+pub(super) const FILTER_2: usize = FILTER_2_ON + 1;
+pub(super) const FILTER_ROUTING: usize = FILTER_2 + (ENV - FILTER_MODE);
+pub(super) const ENV_3: usize = FILTER_ROUTING + 1;
+
+pub(super) const PARAM_COUNT: usize = ENV_3 + ENV_STRIDE;
+
+/// The id of appended field `offset` of oscillator `osc`.
+pub(super) const fn osc_extra(osc: usize, offset: usize) -> usize {
+    OSC_EXTRA + osc * OSC_EXTRA_STRIDE + offset
+}
+
+/// The switches that play an imported file, and their on value.
+pub(in crate::builtin) const FILE_PARAMS: ([ParamId; IMPORTED], f64) = (
+    [
+        ParamId(osc_extra(0, OSC_IMPORTED) as u32),
+        ParamId(osc_extra(1, OSC_IMPORTED) as u32),
+    ],
+    1.0,
+);
 
 macro_rules! oscillator {
     ($n:literal, $on:expr, $table:expr) => {
@@ -135,6 +167,79 @@ macro_rules! oscillator {
             ),
             Param(concat!("Osc ", $n, " Pan"), -1.0, 1.0, 0.0, Linear(Percent)),
             Param(concat!("Osc ", $n, " Random Phase"), 0.0, 1.0, 1.0, Toggle),
+        ]
+    };
+}
+
+macro_rules! oscillator_extra {
+    ($n:literal) => {
+        [
+            Param(concat!("Osc ", $n, " Imported"), 0.0, 1.0, 0.0, Toggle),
+            Param(
+                concat!("Osc ", $n, " Warp Mode"),
+                0.0,
+                (WARP_MODES.len() - 1) as f64,
+                0.0,
+                Choice(&WARP_MODES),
+            ),
+            Param(concat!("Osc ", $n, " Warp"), 0.0, 1.0, 0.0, Linear(Percent)),
+            Param(
+                concat!("Osc ", $n, " Blend"),
+                0.0,
+                1.0,
+                1.0,
+                Linear(Percent),
+            ),
+        ]
+    };
+}
+
+macro_rules! filter {
+    ($prefix:literal) => {
+        [
+            Param(
+                concat!($prefix, " Mode"),
+                0.0,
+                2.0,
+                0.0,
+                Choice(&FILTER_MODES),
+            ),
+            Param(
+                concat!($prefix, " Slope"),
+                0.0,
+                1.0,
+                0.0,
+                Choice(&FILTER_SLOPES),
+            ),
+            Param(
+                concat!($prefix, " Cutoff"),
+                20.0,
+                20_000.0,
+                12_000.0,
+                Log(Hertz),
+            ),
+            Param(
+                concat!($prefix, " Resonance"),
+                0.0,
+                1.0,
+                0.1,
+                Linear(Percent),
+            ),
+            Param(concat!($prefix, " Drive"), 0.0, 1.0, 0.0, Linear(Percent)),
+            Param(
+                concat!($prefix, " Key Track"),
+                0.0,
+                1.0,
+                0.0,
+                Linear(Percent),
+            ),
+            Param(
+                concat!($prefix, " Env Amount"),
+                -48.0,
+                48.0,
+                0.0,
+                Linear(Semitones),
+            ),
         ]
     };
 }
@@ -236,20 +341,27 @@ const SOURCE_SPECS: [Param; FILTER_MODE - SUB_LEVEL] = [
     Param("Noise Color", 0.0, 1.0, 1.0, Linear(Percent)),
 ];
 
-const FILTER_SPECS: [Param; ENV - FILTER_MODE] = [
-    Param("Filter Mode", 0.0, 2.0, 0.0, Choice(&FILTER_MODES)),
-    Param("Filter Slope", 0.0, 1.0, 0.0, Choice(&FILTER_SLOPES)),
-    Param("Filter Cutoff", 20.0, 20_000.0, 12_000.0, Log(Hertz)),
-    Param("Filter Resonance", 0.0, 1.0, 0.1, Linear(Percent)),
-    Param("Filter Drive", 0.0, 1.0, 0.0, Linear(Percent)),
-    Param("Filter Key Track", 0.0, 1.0, 0.0, Linear(Percent)),
-    Param("Filter Env Amount", -48.0, 48.0, 0.0, Linear(Semitones)),
-];
+const FILTER_SPECS: [[Param; ENV - FILTER_MODE]; FILTERS] =
+    [filter!("Filter"), filter!("Filter 2")];
+
+const FILTER_2_SWITCH: Param = Param("Filter 2 On", 0.0, 1.0, 0.0, Toggle);
+const ROUTING_SPEC: Param = Param(
+    "Filter Routing",
+    0.0,
+    (FILTER_ROUTINGS.len() - 1) as f64,
+    0.0,
+    Choice(&FILTER_ROUTINGS),
+);
+
+const OSC_EXTRA_SPECS: [[Param; OSC_EXTRA_STRIDE]; OSCILLATORS] =
+    [oscillator_extra!("1"), oscillator_extra!("2")];
 
 const ENV_SPECS: [[Param; ENV_STRIDE]; ENVELOPES] = [
     envelope!("Amp", 3.0, 400.0, 0.8, 300.0),
     envelope!("Env 2", 3.0, 500.0, 0.3, 400.0),
 ];
+
+const ENV_3_SPECS: [Param; ENV_STRIDE] = envelope!("Env 3", 3.0, 500.0, 0.3, 400.0);
 
 const LFO_SPECS: [[Param; LFO_STRIDE]; LFOS] = [lfo!("1"), lfo!("2")];
 
@@ -264,7 +376,7 @@ const MOD_SPECS: [[Param; MOD_STRIDE]; MOD_SLOTS] = [
     mod_slot!("8"),
 ];
 
-const VOICE_SPECS: [Param; PARAM_COUNT - VOICE_MODE] = [
+const VOICE_SPECS: [Param; OSC_EXTRA - VOICE_MODE] = [
     Param(
         "Voice Mode",
         0.0,
@@ -289,15 +401,26 @@ pub(super) const SPECS: [Param; PARAM_COUNT] = {
         } else if index < FILTER_MODE {
             SOURCE_SPECS[index - SUB_LEVEL]
         } else if index < ENV {
-            FILTER_SPECS[index - FILTER_MODE]
+            FILTER_SPECS[0][index - FILTER_MODE]
         } else if index < LFO {
             ENV_SPECS[(index - ENV) / ENV_STRIDE][(index - ENV) % ENV_STRIDE]
         } else if index < MOD {
             LFO_SPECS[(index - LFO) / LFO_STRIDE][(index - LFO) % LFO_STRIDE]
         } else if index < VOICE_MODE {
             MOD_SPECS[(index - MOD) / MOD_STRIDE][(index - MOD) % MOD_STRIDE]
-        } else {
+        } else if index < OSC_EXTRA {
             VOICE_SPECS[index - VOICE_MODE]
+        } else if index < FILTER_2_ON {
+            OSC_EXTRA_SPECS[(index - OSC_EXTRA) / OSC_EXTRA_STRIDE]
+                [(index - OSC_EXTRA) % OSC_EXTRA_STRIDE]
+        } else if index == FILTER_2_ON {
+            FILTER_2_SWITCH
+        } else if index < FILTER_ROUTING {
+            FILTER_SPECS[1][index - FILTER_2]
+        } else if index == FILTER_ROUTING {
+            ROUTING_SPEC
+        } else {
+            ENV_3_SPECS[index - ENV_3]
         };
         index += 1;
     }

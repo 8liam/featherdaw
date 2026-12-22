@@ -14,8 +14,8 @@ use crate::ids::{
 };
 use crate::project::{
     Channel, ChannelIcon, ChannelKind, ChannelVoice, Clip, ControllerLink, EffectSlot, LoopRegion,
-    MixerSend, MonitorMode, Note, PanelLayout, Pattern, PatternLength, PlaylistTrack, ProcessorKey,
-    ProjectInfo, SampleRef, TakeGroup, TimeMarker, TrackHeight, TrackMode,
+    MixerSend, MonitorMode, MpeSettings, Note, PanelLayout, Pattern, PatternLength, PlaylistTrack,
+    ProcessorKey, ProjectInfo, SampleRef, TakeGroup, TimeMarker, TrackHeight, TrackMode,
 };
 use crate::time::{Bpm, Tick, TimeSignature};
 
@@ -277,8 +277,17 @@ pub enum Edit {
     SetProcessor {
         /// Instrument channel or effect slot.
         target: ProcessorKey,
-        /// New kind and state.
+        /// New kind and state. While the kind stays the same, the target
+        /// keeps its own sandbox setting.
         config: ProcessorConfig,
+    },
+    /// Choose whether a hosted plugin runs in a helper process. `None`
+    /// follows the app's default.
+    SetProcessorSandbox {
+        /// Instrument channel or effect slot.
+        target: ProcessorKey,
+        /// New setting.
+        sandbox: Option<bool>,
     },
     /// Change the tempo.
     SetTempo {
@@ -294,6 +303,11 @@ pub enum Edit {
     SetControllerLinks {
         /// New links; no two listen to the same control.
         links: Vec<ControllerLink>,
+    },
+    /// Change how MIDI input reads MPE controllers.
+    SetMpe {
+        /// New setting.
+        mpe: MpeSettings,
     },
     /// Change the global channel rack swing.
     SetSwing {
@@ -534,8 +548,10 @@ impl Edit {
             Self::SetEffect { .. } => labels::SET_EFFECT,
             Self::SetProcessorParam { .. } => labels::SET_PROCESSOR_PARAM,
             Self::SetProcessor { .. } => labels::SET_PROCESSOR,
+            Self::SetProcessorSandbox { .. } => labels::SET_PROCESSOR_SANDBOX,
             Self::SetTempo { .. } => labels::SET_TEMPO,
             Self::SetTimeSignature { .. } => labels::SET_TIME_SIGNATURE,
+            Self::SetMpe { .. } => labels::SET_MPE,
             Self::SetSwing { .. } => labels::SET_SWING,
             Self::SetControllerLinks { .. } => labels::SET_CONTROLLER_LINKS,
             Self::SetProjectInfo { .. } => labels::SET_PROJECT_INFO,

@@ -6,6 +6,7 @@
 
 mod layout;
 pub(super) use layout::layout;
+pub(in crate::builtin) use params::FILE_PARAMS;
 mod config;
 mod envelope;
 mod filter;
@@ -18,7 +19,6 @@ pub mod preview;
 mod prism;
 mod tables;
 mod voice;
-mod wav;
 
 #[cfg(test)]
 mod flagship_tests;
@@ -27,4 +27,3 @@ mod tests;
 
 pub use config::PRISM_ID;
 pub(super) use prism::factory;
-pub use wav::{PrismWavetables, check_wavetable, set_wavetable, wavetable_name};

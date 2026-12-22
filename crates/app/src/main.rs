@@ -43,6 +43,10 @@ fn main() -> anyhow::Result<ExitCode> {
         return Ok(code);
     }
     init_logging()?;
+    // A sandboxed plugin's process: host it until the app is done with it.
+    if let Some(code) = studio_hosting::run_sandbox_helper(&args) {
+        return Ok(code);
+    }
     let options = LaunchOptions::parse(args)?;
     let preload = startup::Preload::begin();
     gpui::application()
