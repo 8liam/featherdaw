@@ -133,6 +133,27 @@ pub struct ThemeColors {
     pub black_key: Hsla,
     /// Finished work and other good news.
     pub success: Hsla,
+    /// Aqua and navy, for an editor whose look they are part of.
+    pub aqua: AccentColors,
+    /// Line around the control that holds the keyboard focus. The accent,
+    /// made legible on every surface a control sits on.
+    pub focus: Hsla,
+}
+
+/// A second accent a theme offers, for [`ThemeColors::with_accent`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct AccentColors {
+    /// The accent.
+    pub accent: Hsla,
+    /// Hovered accent face.
+    pub hover: Hsla,
+    /// Pressed accent face.
+    pub active: Hsla,
+    /// Glyph drawn on an accent face.
+    pub ink: Hsla,
+    /// Lends its hue and saturation to the surfaces, which keep the
+    /// theme's lightness.
+    pub tint: Hsla,
 }
 
 /// Size tokens.
@@ -172,6 +193,16 @@ pub struct ThemeSizes {
     pub track_height_normal: Pixels,
     /// Large playlist track.
     pub track_height_large: Pixels,
+}
+
+/// [`AccentColors`] as `0xrrggbb`.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct AccentPalette {
+    pub(super) accent: u32,
+    pub(super) hover: u32,
+    pub(super) active: u32,
+    pub(super) ink: u32,
+    pub(super) tint: u32,
 }
 
 /// The colors of one theme as `0xrrggbb`. Fields match `ThemeColors`.
@@ -231,4 +262,5 @@ pub(super) struct Palette {
     pub(super) white_key: u32,
     pub(super) black_key: u32,
     pub(super) success: u32,
+    pub(super) aqua: AccentPalette,
 }

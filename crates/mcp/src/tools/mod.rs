@@ -2,13 +2,18 @@
 
 mod audio;
 mod bulk;
+mod chain;
+mod chop;
+mod clip_tempo;
 mod compose;
 mod edit;
 mod files;
 mod library;
 mod live;
+mod locate;
 mod midi;
 pub(crate) mod mixassist;
+mod pitch;
 mod presets;
 mod project;
 mod readback;
@@ -17,6 +22,7 @@ mod registry;
 mod render;
 mod render_report;
 mod variant;
+mod vocal;
 
 pub use registry::{
     Effect, ToolEntry, ToolRegistry, ToolResult, empty_schema, object_schema, parse, schema_of,
@@ -32,14 +38,19 @@ pub fn all_tools() -> ToolRegistry {
     library::register(&mut registry);
     compose::register(&mut registry);
     edit::register(&mut registry);
+    chain::register(&mut registry);
     presets::register(&mut registry);
     bulk::register(&mut registry);
     render::register(&mut registry);
     render_report::register(&mut registry);
     audio::register(&mut registry);
+    chop::register(&mut registry);
+    pitch::register(&mut registry);
+    clip_tempo::register(&mut registry);
     midi::register(&mut registry);
     files::register(&mut registry);
     live::register(&mut registry);
+    vocal::register(&mut registry);
     for provider in extension::registered() {
         tracing::debug!(provider = provider.name(), "registering extension tools");
         provider.register(&mut registry);

@@ -4,14 +4,16 @@ use std::collections::HashMap;
 use std::ops::Range;
 
 use gpui::{App, Bounds, Pixels, Point, point, px, size};
+use studio_core::rack::{channel_loop, loop_starts};
 use studio_core::{
-    ChannelId, Pattern, PlaylistTrackId, TempoMap, Tick, TimeSignature, TrackHeight,
+    AutomationTarget, ChannelId, Note, Pattern, PatternId, PlaylistTrackId, Project, TempoMap,
+    Tick, TimeSignature, TrackHeight,
 };
 use studio_state::AppState;
 use studio_ui::theme;
 
-use super::{Item, Kind, Layout, Model, Settings};
-use crate::shared::{config::*, selection::Spans, viewport::Viewport};
+use super::{Item, Kind, LaneEnvelope, Layout, Model, Settings};
+use crate::shared::{config::*, meter::Meter, selection::Spans, viewport::Viewport};
 
 impl Settings {
     pub(super) fn read(cx: &App) -> Self {
@@ -22,6 +24,8 @@ impl Settings {
             snap: workspace.snap,
             tool: workspace.tool,
             typing_piano: workspace.typing_piano,
+            ghosts: workspace.ghost_notes.show,
+            ghost_revision: workspace.ghost_notes.revision,
         }
     }
 }
@@ -30,9 +34,63 @@ pub(crate) fn pattern_length(pattern: &Pattern, signature: TimeSignature) -> Tic
     pattern.length_ticks(signature)
 }
 
+/// The first envelope of `pattern` for each setting of `channel`.
+fn lane_envelopes(project: &Project, pattern: PatternId, channel: ChannelId) -> Vec<LaneEnvelope> {
+    let mut envelopes: Vec<LaneEnvelope> = Vec::new();
+    for automation in &project.automation {
+        let AutomationTarget::Channel {
+            channel: owner,
+            param,
+        } = automation.target
+        else {
+            continue;
+        };
+        if automation.pattern == Some(pattern)
+            && owner == channel
+            && envelopes.iter().all(|envelope| envelope.param != param)
+        {
+            envelopes.push(LaneEnvelope {
+                id: automation.id,
+                param,
+                points: automation.points.clone(),
+            });
+        }
+    }
+    envelopes
+}
+
+/// The passes after the first of a lane that loops at `every`. They keep the
+/// ids of their notes.
+fn repeats(items: &[Item], every: Option<Tick>, length: Tick) -> Vec<Item> {
+    if every.is_none() {
+        return Vec::new();
+    }
+    let mut repeats: Vec<Item> = items
+        .iter()
+        .filter_map(|item| match item {
+            Item::Note(note) if !note.muted => Some(note),
+            _ => None,
+        })
+        .flat_map(|note| {
+            loop_starts(note.start, every, length)
+                .skip(1)
+                .map(move |start| {
+                    Item::Note(Note {
+                        start,
+                        ..note.clone()
+                    })
+                })
+        })
+        .collect();
+    repeats.sort_by_key(|item| item.start());
+    repeats
+}
+
 impl Model {
     pub(super) fn read(kind: Kind, settings: Settings, cx: &App) -> Self {
-        let store = AppState::global(cx).project.read(cx);
+        let state = AppState::global(cx);
+        let ghost_notes = &state.workspace.read(cx).ghost_notes;
+        let store = state.project.read(cx);
         let project = store.project();
         let tempo = match kind {
             Kind::Playlist => store.tempo_map(),
@@ -44,6 +102,7 @@ impl Model {
         let mut track_names = Vec::new();
         let mut pattern_end = Tick::ZERO;
         let mut ghosts = Vec::new();
+        let lane_loop = Self::lane_loop(kind, settings, project);
         let mut ghost_channels = HashMap::new();
         let items: Vec<Item> = match kind {
             Kind::Playlist => {
@@ -87,10 +146,11 @@ impl Model {
                             .lanes
                             .iter()
                             .filter(|lane| Some(lane.channel) != settings.channel)
+                            .filter(|lane| !ghost_notes.hidden.contains(&lane.channel))
                         {
                             for note in &lane.notes {
                                 ghost_channels.insert(note.id.0, lane.channel);
-                                ghosts.push(Item::Note(*note));
+                                ghosts.push(Item::Note(note.clone()));
                             }
                         }
                         ghosts.sort_by_key(|item| item.start());
@@ -98,16 +158,25 @@ impl Model {
                             .channel
                             .and_then(|channel| pattern.lane(channel))
                             .map_or_else(Vec::new, |lane| {
-                                lane.notes.iter().copied().map(Item::Note).collect()
+                                lane.notes.iter().cloned().map(Item::Note).collect()
                             })
                     })
             }
         };
+        let envelopes = match (kind, settings.channel) {
+            (Kind::PianoRoll, Some(channel)) => lane_envelopes(project, settings.pattern, channel),
+            _ => Vec::new(),
+        };
         let spans = Spans::new(&items);
         let ghost_spans = Spans::new(&ghosts);
+        let repeats = repeats(&items, lane_loop, pattern_end);
+        let repeat_spans = Spans::new(&repeats);
         Self {
             items,
             spans,
+            repeats,
+            repeat_spans,
+            lane_loop,
             ghosts,
             ghost_spans,
             ghost_channels,
@@ -115,9 +184,24 @@ impl Model {
             tracks,
             track_names,
             signature: project.time_signature,
+            meter: match kind {
+                Kind::Playlist => Meter::new(project.time_signature, &project.playlist.markers),
+                Kind::PianoRoll => Meter::constant(project.time_signature),
+            },
             tempo,
             pattern_end,
+            envelopes,
         }
+    }
+
+    /// How often the piano roll channel's lane repeats in the pattern.
+    pub(super) fn lane_loop(kind: Kind, settings: Settings, project: &Project) -> Option<Tick> {
+        if kind != Kind::PianoRoll {
+            return None;
+        }
+        let pattern = project.pattern(settings.pattern)?;
+        let channel = project.channel(settings.channel?)?;
+        channel_loop(channel, pattern_length(pattern, project.time_signature))
     }
 
     pub(super) fn row_count(&self) -> usize {
@@ -152,11 +236,24 @@ impl Model {
         grid.origin.y + px(self.rows[row] - view.scroll_y)
     }
 
+    /// Semitones the bend curve lane spans up and down.
+    pub(super) fn bend_span(&self) -> f32 {
+        crate::piano_roll::curve_lane::bend_span(self.items.iter().filter_map(|item| match item {
+            Item::Note(note) => Some(note),
+            Item::Clip { .. } => None,
+        }))
+    }
+
     pub(super) fn row_height(&self, row: usize) -> Pixels {
         px(self.rows[row + 1] - self.rows[row])
     }
 
-    pub(super) fn item_bounds(&self, item: Item, layout: Layout, view: Viewport) -> Bounds<Pixels> {
+    pub(super) fn item_bounds(
+        &self,
+        item: &Item,
+        layout: Layout,
+        view: Viewport,
+    ) -> Bounds<Pixels> {
         let grid = layout.grid();
         let y = self.row_top(item.row(), view, grid);
         let width = (view.x(item.end()) - view.x(item.start())).max(ITEM_MIN_WIDTH);
@@ -188,8 +285,8 @@ impl Model {
         self.items[self.spans.candidates(&self.items, range)]
             .iter()
             .rev()
-            .copied()
-            .find(|item| self.item_bounds(*item, layout, view).contains(&position))
+            .find(|item| self.item_bounds(item, layout, view).contains(&position))
+            .cloned()
     }
 
     /// Channel of the ghost note under `position`.
@@ -209,7 +306,7 @@ impl Model {
         self.ghosts[self.ghost_spans.candidates(&self.ghosts, range)]
             .iter()
             .rev()
-            .find(|item| self.item_bounds(**item, layout, view).contains(&position))
+            .find(|item| self.item_bounds(item, layout, view).contains(&position))
             .and_then(|item| self.ghost_channels.get(&item.id()).copied())
     }
 
@@ -272,13 +369,13 @@ mod tests {
         assert_eq!(
             model
                 .hit(point(px(85.0), px(31.0)), layout, view)
-                .map(Item::id),
+                .map(|item| item.id()),
             Some(2)
         );
         assert_eq!(
             model
                 .hit(point(px(103.0), px(31.0)), layout, view)
-                .map(Item::id),
+                .map(|item| item.id()),
             Some(1)
         );
         assert_eq!(model.hit(point(px(85.0), px(20.0)), layout, view), None);

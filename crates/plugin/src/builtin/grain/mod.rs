@@ -17,8 +17,8 @@ use std::f64::consts::{FRAC_PI_4, PI, SQRT_2};
 
 use super::factory::apply_params;
 use super::instrument::*;
-use super::sampler::SampleController;
 use super::sampler::sample::Sample;
+use super::sampler::{OVERVIEW_COLUMNS, SampleController};
 use super::segments::{self, Segmented};
 use crate::config::CHANNELS;
 use crate::{
@@ -41,13 +41,16 @@ impl ProcessorFactory for GrainFactory {
 
     fn create(&self, state: &ProcessorState) -> Result<ProcessorInstance, PluginError> {
         let params = descriptors(&SPECS);
-        let mut processor = GrainCloud::new(Sample::load(&state.blob)?);
+        let sample = Sample::load(&state.blob)?;
+        let overview = Some(sample.overview(OVERVIEW_COLUMNS));
+        let mut processor = GrainCloud::new(sample);
         apply_params(&mut processor, &params, state);
         Ok(ProcessorInstance {
             processor: Box::new(processor),
             controller: Box::new(SampleController {
                 params,
                 blob: state.blob.clone(),
+                overview,
             }),
         })
     }
@@ -168,7 +171,7 @@ impl GrainCloud {
         let frames = self.sample.frames.len() as f64;
         let jitter = self.noise.next() * 0.5 * self.params[SPREAD];
         let at = (self.params[POSITION] + self.clouds[cloud].scan + jitter).rem_euclid(1.0);
-        let semitones = f64::from(note.key) - self.params[ROOT]
+        let semitones = note.pitch() - self.params[ROOT]
             + self.params[PITCH]
             + self.bend
             + self.noise.next() * self.params[PITCH_SPREAD];
@@ -211,6 +214,7 @@ impl Segmented for GrainCloud {
             EventKind::NoteOff(note) => self.release(Some(note)),
             EventKind::AllNotesOff => self.release(None),
             EventKind::Param { id, value } => self.set_param(id, value),
+            EventKind::NoteExpression(_) => {}
             EventKind::PitchBend { value, .. } => self.bend = bend_semitones(value),
         }
     }
@@ -301,6 +305,7 @@ impl GrainCloud {
     /// A cloud over an in-memory sample, as a playable instance.
     fn instance(sample: Sample) -> ProcessorInstance {
         let params = descriptors(&SPECS);
+        let overview = Some(sample.overview(OVERVIEW_COLUMNS));
         let mut processor = Self::new(sample);
         processor.prepare(&ProcessSetup {
             sample_rate: super::probe::RATE,
@@ -311,6 +316,7 @@ impl GrainCloud {
             controller: Box::new(SampleController {
                 params,
                 blob: crate::StateBlob::default(),
+                overview,
             }),
         }
     }

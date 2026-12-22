@@ -83,12 +83,31 @@ fn copy_dir(from: &Path, to: &Path) -> std::io::Result<()> {
 /// settings. Later calls keep the first directory. Returns it.
 ///
 /// The directory sits in the system temp dir and is not removed on exit.
+///
+/// # Panics
+///
+/// When the directory cannot be created.
 #[cfg(feature = "test-support")]
+#[allow(
+    clippy::panic,
+    reason = "test support; going on could touch real settings"
+)]
 pub fn isolate_config_dir() -> &'static std::path::Path {
-    use crate::config::TEST_CONFIG_DIR_PREFIX;
-    CONFIG_DIR_OVERRIDE.get_or_init(|| {
-        std::env::temp_dir().join(format!("{TEST_CONFIG_DIR_PREFIX}{}", std::process::id()))
+    CONFIG_DIR_OVERRIDE.get_or_init(|| match new_test_config_dir() {
+        Ok(path) => path,
+        Err(error) => panic!("could not create a test config directory: {error}"),
     })
+}
+
+/// Creates an empty directory no other process has used. The name is not the
+/// process id: ids are reused, and an old directory still holds the settings
+/// an earlier test run saved.
+#[cfg(any(test, feature = "test-support"))]
+fn new_test_config_dir() -> std::io::Result<PathBuf> {
+    tempfile::Builder::new()
+        .prefix(crate::config::TEST_CONFIG_DIR_PREFIX)
+        .tempdir()
+        .map(tempfile::TempDir::keep)
 }
 
 /// Directory for the peak cache. Created if missing.
@@ -139,38 +158,49 @@ mod tests {
 
     #[test]
     fn creates_the_directory() {
-        let root = std::env::temp_dir().join(format!("studio-utils-{}", std::process::id()));
-        let wanted = root.join("nested");
+        let root = tempfile::tempdir().unwrap();
+        let wanted = root.path().join("nested");
         let path = prepare(Some(wanted.clone().into()), None, CONFIG_DIR_ENV).unwrap();
         assert_eq!(path, wanted);
         assert!(path.is_dir());
-        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn each_test_config_dir_is_new_and_empty() {
+        let first = new_test_config_dir().unwrap();
+        std::fs::write(first.join("settings.json"), "stale").unwrap();
+        let second = new_test_config_dir().unwrap();
+        assert_ne!(first, second);
+        assert_eq!(std::fs::read_dir(&second).unwrap().count(), 0);
+        std::fs::remove_dir_all(first).unwrap();
+        std::fs::remove_dir_all(second).unwrap();
     }
 
     #[test]
     fn old_settings_are_copied_once_and_kept() {
-        let base = std::env::temp_dir().join(format!("studio-utils-old-{}", std::process::id()));
+        let root = tempfile::tempdir().unwrap();
+        let base = root.path();
         let (old, new) = (base.join(OLD_APP_DIR_NAME), base.join(APP_DIR_NAME));
         std::fs::create_dir_all(old.join("presets")).unwrap();
         std::fs::write(old.join("settings.json"), "old").unwrap();
         std::fs::write(old.join("presets/Mine.ospreset"), "preset").unwrap();
 
-        copy_old_config(&base).unwrap();
+        copy_old_config(base).unwrap();
         let read = |path: PathBuf| std::fs::read_to_string(path).unwrap();
         assert_eq!(read(new.join("settings.json")), "old");
         assert_eq!(read(new.join("presets/Mine.ospreset")), "preset");
         assert_eq!(read(old.join("settings.json")), "old");
 
         std::fs::write(new.join("settings.json"), "new").unwrap();
-        copy_old_config(&base).unwrap();
+        copy_old_config(base).unwrap();
         assert_eq!(read(new.join("settings.json")), "new");
-        assert_eq!(std::fs::read_dir(&base).unwrap().count(), 2);
-        std::fs::remove_dir_all(base).unwrap();
+        assert_eq!(std::fs::read_dir(base).unwrap().count(), 2);
     }
 
     #[test]
     fn nothing_is_copied_without_old_settings() {
-        let base = std::env::temp_dir().join(format!("studio-utils-none-{}", std::process::id()));
+        let root = tempfile::tempdir().unwrap();
+        let base = root.path().join("missing");
         copy_old_config(&base).unwrap();
         assert!(!base.exists());
     }

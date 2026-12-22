@@ -10,8 +10,9 @@ use gpui::{
 };
 use studio_core::time::{frames_per_tick, ticks_per_bar};
 use studio_core::{
-    ChannelKind, ClipId, ClipSource, Edit, EditLabel, LoopRegion, MarkerId, PlaylistTrackField,
-    PlaylistTrackId, SnapRound, Tick, TimeMarker, TrackMode, labels,
+    ChannelKind, ChopGrid, ClipId, ClipSource, Edit, EditLabel, LoopRegion, MarkerAction,
+    MarkerField, MarkerId, PlaylistTrackField, PlaylistTrackId, SnapRound, Tick, TimeMarker,
+    TimeSignature, TrackMode, labels,
 };
 use studio_state::{AppState, audio_length};
 
@@ -94,6 +95,128 @@ impl Editor {
         });
         if let Err(error) = result {
             tracing::warn!(%error, "make unique failed");
+        }
+    }
+
+    /// FL Studio's clip menu "Chop": the clip, or the selection when it
+    /// holds the clip, cut on every `grid` line, as one undo step. Audio
+    /// offsets count frames of the loaded sample.
+    pub(in crate::shared) fn chop(&mut self, clip: ClipId, grid: ChopGrid, cx: &mut Context<Self>) {
+        let mut clips = self.selected_clip_ids();
+        if !clips.contains(&clip) {
+            clips = vec![clip];
+        }
+        let state = AppState::global(cx);
+        let project = state.project.read(cx).project();
+        let tempo = project.tempo;
+        let rates: Vec<(ClipId, f64)> = clips
+            .iter()
+            .filter_map(|id| {
+                let clip = project.clip(*id)?;
+                let ClipSource::Audio { channel, .. } = clip.source else {
+                    return Some((*id, 1.0));
+                };
+                let ChannelKind::AudioClip { sample } = project.channel(channel)?.kind else {
+                    return None;
+                };
+                let buffer = state.samples.read(cx).buffer(sample)?;
+                (buffer.sample_rate > 0).then(|| (*id, frames_per_tick(buffer.sample_rate, tempo)))
+            })
+            .collect();
+        let store = state.project.clone();
+        let result = store.update(cx, |store, cx| {
+            store.apply_with(
+                |project| {
+                    let every = grid.ticks(project.time_signature);
+                    let (mut replaced, mut added) = (Vec::new(), Vec::new());
+                    for (id, rate) in &rates {
+                        let clip = *project
+                            .clip(*id)
+                            .ok_or(studio_core::EditError::ClipNotFound(*id))?;
+                        let mut pieces =
+                            studio_core::chop_clip(clip, every, *rate, tempo).into_iter();
+                        replaced.extend(pieces.next());
+                        for mut piece in pieces {
+                            piece.id = project.allocate_clip_id();
+                            added.push(piece);
+                        }
+                    }
+                    if added.is_empty() {
+                        return Ok(((), None));
+                    }
+                    let label = EditLabel(Cow::Borrowed(CHOP_ITEM));
+                    let edits = vec![
+                        Edit::ReplaceClips { clips: replaced },
+                        Edit::AddClips { clips: added },
+                    ];
+                    let inverse = studio_core::apply(
+                        project,
+                        Edit::Batch {
+                            label: label.clone(),
+                            edits,
+                        },
+                    )?;
+                    Ok::<_, studio_core::EditError>(((), Some((label, inverse))))
+                },
+                cx,
+            )
+        });
+        if let Err(error) = result {
+            tracing::warn!(%error, "chop failed");
+        }
+    }
+
+    /// FL Studio's clip menu "Preview": an audio clip auditions the part of
+    /// its sample it plays, a pattern clip loops its pattern from the
+    /// clip's offset in pattern mode. Stop ends either.
+    pub(in crate::shared) fn preview_clip(clip: studio_core::Clip, cx: &mut gpui::App) {
+        let state = AppState::global(cx);
+        let (samples, workspace, engine) = (
+            state.samples.clone(),
+            state.workspace.clone(),
+            state.engine.clone(),
+        );
+        let project = state.project.read(cx).project();
+        let (tempo, signature) = (project.tempo, project.time_signature);
+        match clip.source {
+            ClipSource::Audio {
+                channel,
+                offset_frames,
+                audio,
+            } => {
+                let Some(&ChannelKind::AudioClip { sample }) =
+                    project.channel(channel).map(|channel| &channel.kind)
+                else {
+                    return;
+                };
+                let Some(buffer) = samples.read(cx).buffer(sample) else {
+                    return;
+                };
+                let scale = frames_per_tick(buffer.sample_rate, tempo);
+                let frames =
+                    studio_core::stretched_frames(clip.length, scale, audio.time_ratio(tempo));
+                let start = usize::try_from(offset_frames).unwrap_or(usize::MAX);
+                samples.update(cx, |samples, cx| {
+                    samples.preview_range(sample, start, frames.round() as usize, cx)
+                });
+            }
+            ClipSource::Pattern { pattern, offset } => {
+                let Some(found) = project.pattern(pattern) else {
+                    return;
+                };
+                let length = pattern_length(found, signature).0.max(1);
+                let at = Tick(offset.0 % length);
+                workspace.update(cx, |workspace, cx| {
+                    workspace.set_current_pattern(pattern, cx);
+                    workspace.set_play_mode(studio_core::PlayMode::Pattern, cx);
+                });
+                engine.update(cx, |engine, cx| {
+                    engine.send(studio_core::EngineCommand::Stop);
+                    engine.send(studio_core::EngineCommand::SetPosition(at));
+                    engine.play(cx);
+                });
+            }
+            ClipSource::Automation { .. } => {}
         }
     }
 
@@ -238,6 +361,44 @@ impl Editor {
         self.apply_project(TRACK_MODE, vec![Edit::SetPlaylistTrack { id, field }], cx);
     }
 
+    /// Sets one setting of track `id` as its own undo step.
+    pub(in crate::shared) fn set_track_field(
+        &mut self,
+        label: &'static str,
+        id: PlaylistTrackId,
+        field: PlaylistTrackField,
+        cx: &mut Context<Self>,
+    ) {
+        self.apply_project(label, vec![Edit::SetPlaylistTrack { id, field }], cx);
+    }
+
+    /// FL Studio's "Group with above track", toggled.
+    pub(in crate::shared) fn toggle_track_group(
+        &mut self,
+        id: PlaylistTrackId,
+        cx: &mut Context<Self>,
+    ) {
+        let project = AppState::global(cx).project.read(cx).project();
+        if let Some(track) = project.track(id) {
+            let field = PlaylistTrackField::Grouped(!track.grouped);
+            self.set_track_field(GROUP_TRACK, id, field, cx);
+        }
+    }
+
+    /// FL Studio's "Auto name": names and colors track `id` after its first
+    /// clip.
+    pub(in crate::shared) fn auto_name_track(
+        &mut self,
+        id: PlaylistTrackId,
+        cx: &mut Context<Self>,
+    ) {
+        let project = AppState::global(cx).project.read(cx).project();
+        match studio_core::auto_name_playlist_track(project, id) {
+            Ok(edits) => self.apply_project(AUTO_NAME_TRACK, edits, cx),
+            Err(error) => tracing::warn!(%error, "auto name failed"),
+        }
+    }
+
     /// Selects every clip that plays the same source as `item`.
     pub(in crate::shared) fn select_similar(&mut self, item: Item) {
         let Item::Clip { clip, .. } = item else {
@@ -295,7 +456,7 @@ impl Editor {
     /// The audio clip fade handle under `position`, if any.
     pub(in crate::shared) fn fade_hit(
         &self,
-        item: Item,
+        item: &Item,
         position: Point<Pixels>,
     ) -> Option<crate::playlist::fades::FadeEdge> {
         let Item::Clip { clip, .. } = item else {
@@ -307,11 +468,46 @@ impl Editor {
         let bounds = self
             .model
             .item_bounds(item, self.layout.get(), self.viewport);
-        crate::playlist::fades::hit(&clip, bounds, position)
+        crate::playlist::fades::hit(clip, bounds, position)
+    }
+
+    /// Whether `position` grabs the gain handle of the audio clip `item`.
+    pub(in crate::shared) fn gain_hit(&self, item: &Item, position: Point<Pixels>) -> bool {
+        let Item::Clip { clip, .. } = item else {
+            return false;
+        };
+        let bounds = self
+            .model
+            .item_bounds(item, self.layout.get(), self.viewport);
+        self.kind == Kind::Playlist && crate::playlist::gain::hit(clip, bounds, position)
     }
 
     /// Whether `position` lands on the menu glyph in `item`'s top-left corner.
-    pub(in crate::shared) fn clip_menu_hit(&self, item: Item, position: Point<Pixels>) -> bool {
+    /// The channel of the audio clip whose title bar is under `position`.
+    pub(in crate::shared) fn title_bar_channel(
+        &self,
+        item: &Item,
+        position: Point<Pixels>,
+    ) -> Option<studio_core::ChannelId> {
+        let Item::Clip {
+            clip:
+                studio_core::Clip {
+                    source: ClipSource::Audio { channel, .. },
+                    ..
+                },
+            ..
+        } = item
+        else {
+            return None;
+        };
+        let bounds = self
+            .model
+            .item_bounds(item, self.layout.get(), self.viewport);
+        (self.kind == Kind::Playlist && position.y < bounds.top() + px(CAPTION_HEIGHT))
+            .then_some(*channel)
+    }
+
+    pub(in crate::shared) fn clip_menu_hit(&self, item: &Item, position: Point<Pixels>) -> bool {
         if self.kind != Kind::Playlist {
             return false;
         }
@@ -365,13 +561,13 @@ impl Editor {
     /// The offset never goes below zero.
     pub(in crate::shared) fn slipped(
         &self,
-        item: Item,
+        item: &Item,
         origin: Point<Pixels>,
         position: Point<Pixels>,
         cx: &gpui::App,
     ) -> Item {
-        let Item::Clip { mut clip, row } = item else {
-            return item;
+        let Item::Clip { mut clip, row } = *item else {
+            return item.clone();
         };
         let grid = self.layout.get().grid();
         let from = self.viewport.at_x(f32::from(origin.x - grid.left()));
@@ -513,12 +709,24 @@ impl Editor {
                 &mut Window,
                 &mut Context<Editor>,
             )| {
-                let editor = editor.clone();
+                let (editor, item) = (editor.clone(), item.clone());
                 move |_: &gpui::ClickEvent, window: &mut Window, cx: &mut gpui::App| {
-                    let _ = editor.update(cx, |editor, cx| run(editor, item, at, window, cx));
+                    let _ =
+                        editor.update(cx, |editor, cx| run(editor, item.clone(), at, window, cx));
                 }
             };
             let source_editor = editor.clone();
+            let source_item = item.clone();
+            let chop_editor = editor.clone();
+            let chop_clip = ClipId(item.id());
+            let menu = if matches!(clip.source, ClipSource::Automation { .. }) {
+                menu
+            } else {
+                menu.item(
+                    PopupMenuItem::new(PREVIEW_ITEM)
+                        .on_click(move |_, _, cx| Editor::preview_clip(clip, cx)),
+                )
+            };
             let menu = menu
                 .item(
                     PopupMenuItem::new(edit_label)
@@ -528,20 +736,30 @@ impl Editor {
                 )
                 .submenu(SELECT_SOURCE, window, cx, move |menu, _, _| {
                     sources.iter().cloned().fold(menu, |menu, (source, name)| {
-                        let editor = source_editor.clone();
+                        let (editor, item) = (source_editor.clone(), source_item.clone());
                         menu.item(
                             PopupMenuItem::new(name)
                                 .checked(same_source(source, clip.source))
                                 .on_click(move |_, _, cx| {
                                     let _ = editor.update(cx, |editor, cx| {
-                                        editor.set_clip_source(item, source, cx)
+                                        editor.set_clip_source(item.clone(), source, cx)
                                     });
                                 }),
                         )
                     })
                 });
             let menu = match clip.source {
-                ClipSource::Audio { .. } => audio_menu::submenus(menu, &editor, item, window, cx),
+                ClipSource::Audio { channel, .. } => {
+                    let menu = menu.item(PopupMenuItem::new(CHANNEL_SETTINGS_ITEM).on_click(
+                        move |_, _, cx| {
+                            let workspace = AppState::global(cx).workspace.clone();
+                            workspace.update(cx, |workspace, cx| {
+                                workspace.open_channel_settings(channel, cx)
+                            });
+                        },
+                    ));
+                    audio_menu::submenus(menu, &editor, item.clone(), window, cx)
+                }
                 _ => menu,
             };
             menu.item(
@@ -555,6 +773,14 @@ impl Editor {
                     editor.make_unique(vec![ClipId(item.id())], cx)
                 })),
             )
+            .submenu(CHOP_ITEM, window, cx, move |menu, _, _| {
+                CHOP_GRIDS.iter().fold(menu, |menu, (grid, name)| {
+                    let (editor, grid) = (chop_editor.clone(), *grid);
+                    menu.item(PopupMenuItem::new(*name).on_click(move |_, _, cx| {
+                        let _ = editor.update(cx, |editor, cx| editor.chop(chop_clip, grid, cx));
+                    }))
+                })
+            })
             .item(
                 PopupMenuItem::new(CONSOLIDATE_ITEM)
                     .on_click(on(&editor, |editor, item, _, _, cx| {
@@ -599,7 +825,7 @@ impl Editor {
                         ..
                     },
                 ..
-            } => Self::edit_pattern(pattern, false, cx),
+            } => Self::edit_pattern(pattern, false, None, cx),
             _ => self.open_properties(item, at, window, cx),
         }
     }
@@ -617,7 +843,7 @@ impl Editor {
         let Some(track) = project.playlist.tracks.get(row) else {
             return;
         };
-        let (id, mode) = (track.id, track.mode);
+        let (id, mode, grouped, current_icon) = (track.id, track.mode, track.grouped, track.icon);
         let editor = cx.entity().downgrade();
         self.selected_row = row;
         self.open_menu(at, window, cx, move |menu, window, cx| {
@@ -656,6 +882,40 @@ impl Editor {
                     })
                 }
             })
+            .submenu(TRACK_ICON_SUBMENU, window, cx, {
+                let icon_editor = mode_editor.clone();
+                move |menu, _, _| {
+                    studio_ui::CHANNEL_ICON_CHOICES
+                        .into_iter()
+                        .fold(menu, |menu, (label, icon)| {
+                            let editor = icon_editor.clone();
+                            menu.item(
+                                PopupMenuItem::new(label)
+                                    .checked(icon == current_icon)
+                                    .on_click(move |_, _, cx| {
+                                        let _ = editor.update(cx, |editor, cx| {
+                                            let field = PlaylistTrackField::Icon(icon);
+                                            editor.set_track_field(TRACK_ICON, id, field, cx)
+                                        });
+                                    }),
+                            )
+                        })
+                }
+            })
+            .item(
+                PopupMenuItem::new(AUTO_NAME_TRACK_ITEM)
+                    .on_click(run(&mode_editor, |editor, id, _, _, cx| {
+                        editor.auto_name_track(id, cx)
+                    })),
+            )
+            .item(
+                PopupMenuItem::new(GROUP_TRACK_ITEM)
+                    .checked(grouped)
+                    .disabled(row == 0)
+                    .on_click(run(&mode_editor, |editor, id, _, _, cx| {
+                        editor.toggle_track_group(id, cx)
+                    })),
+            )
             .separator()
             .item(
                 PopupMenuItem::new(INSERT_TRACK_ITEM)
@@ -678,7 +938,8 @@ impl Editor {
         });
     }
 
-    /// The time marker menu: rename, loop to the next marker, delete.
+    /// The time marker menu: rename, loop to the next marker, the skip and
+    /// pause actions, delete.
     pub(in crate::shared) fn open_marker_menu(
         &mut self,
         marker: MarkerId,
@@ -687,26 +948,94 @@ impl Editor {
         cx: &mut Context<Self>,
     ) {
         let editor = cx.entity().downgrade();
-        self.open_menu(at, window, cx, move |menu, _, _| {
-            let (rename, looped, delete) = (editor.clone(), editor.clone(), editor);
-            menu.item(
-                PopupMenuItem::new(RENAME_MARKER_ITEM).on_click(move |_, window, cx| {
-                    let _ = rename.update(cx, |editor, cx| {
-                        editor.open_target(Target::Marker(marker), at, window, cx)
+        let found = AppState::global(cx)
+            .project
+            .read(cx)
+            .project()
+            .playlist
+            .markers
+            .iter()
+            .find(|m| m.id == marker)
+            .map(|m| (m.action, m.signature));
+        let (current, signature) = found.unwrap_or((MarkerAction::None, None));
+        self.open_menu(at, window, cx, move |menu, window, cx| {
+            let (rename, looped, delete) = (editor.clone(), editor.clone(), editor.clone());
+            let signatures = editor.clone();
+            let menu = menu
+                .item(
+                    PopupMenuItem::new(RENAME_MARKER_ITEM).on_click(move |_, window, cx| {
+                        let _ = rename.update(cx, |editor, cx| {
+                            editor.open_target(Target::Marker(marker), at, window, cx)
+                        });
+                    }),
+                )
+                .item(
+                    PopupMenuItem::new(LOOP_MARKER_ITEM).on_click(move |_, _, cx| {
+                        let _ =
+                            looped.update(cx, |editor, cx| editor.loop_to_next_marker(marker, cx));
+                    }),
+                )
+                .separator();
+            MARKER_ACTION_ITEMS
+                .into_iter()
+                .fold(menu, |menu, (label, action)| {
+                    let editor = editor.clone();
+                    // Choosing the checked action again turns it off.
+                    let next = if current == action {
+                        MarkerAction::None
+                    } else {
+                        action
+                    };
+                    menu.item(
+                        PopupMenuItem::new(label)
+                            .checked(current == action)
+                            .on_click(move |_, _, cx| {
+                                let _ = editor.update(cx, |editor, cx| {
+                                    let edit = Edit::SetMarker {
+                                        id: marker,
+                                        field: MarkerField::Action(next),
+                                    };
+                                    editor.apply_project(MARKER_ACTION, vec![edit], cx)
+                                });
+                            }),
+                    )
+                })
+                .submenu(MARKER_SIGNATURE_SUBMENU, window, cx, move |menu, _, _| {
+                    let entry = |label: String, value: Option<TimeSignature>| {
+                        let editor = signatures.clone();
+                        PopupMenuItem::new(label)
+                            .checked(signature == value)
+                            .on_click(move |_, _, cx| {
+                                let _ = editor.update(cx, |editor, cx| {
+                                    let edit = Edit::SetMarker {
+                                        id: marker,
+                                        field: MarkerField::Signature(value),
+                                    };
+                                    editor.apply_project(MARKER_SIGNATURE, vec![edit], cx)
+                                });
+                            })
+                    };
+                    let menu = menu.item(entry(MARKER_NO_SIGNATURE_ITEM.to_owned(), None));
+                    MARKER_SIGNATURES
+                        .into_iter()
+                        .fold(menu, |menu, (numerator, denominator)| {
+                            let value = TimeSignature {
+                                numerator,
+                                denominator,
+                            };
+                            menu.item(entry(format!("{numerator}/{denominator}"), Some(value)))
+                        })
+                })
+                .separator()
+                .item(PopupMenuItem::new(DELETE_ITEM).on_click(move |_, _, cx| {
+                    let _ = delete.update(cx, |editor, cx| {
+                        editor.apply_project(
+                            DELETE_MARKER,
+                            vec![Edit::RemoveMarker { id: marker }],
+                            cx,
+                        )
                     });
-                }),
-            )
-            .item(
-                PopupMenuItem::new(LOOP_MARKER_ITEM).on_click(move |_, _, cx| {
-                    let _ = looped.update(cx, |editor, cx| editor.loop_to_next_marker(marker, cx));
-                }),
-            )
-            .separator()
-            .item(PopupMenuItem::new(DELETE_ITEM).on_click(move |_, _, cx| {
-                let _ = delete.update(cx, |editor, cx| {
-                    editor.apply_project(DELETE_MARKER, vec![Edit::RemoveMarker { id: marker }], cx)
-                });
-            }))
+                }))
         });
     }
 }

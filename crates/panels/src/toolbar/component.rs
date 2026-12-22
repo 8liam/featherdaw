@@ -6,7 +6,7 @@ use gpui::{
     StatefulInteractiveElement as _, StyleRefinement, Styled as _, Window, div, px,
 };
 use studio_state::actions::{
-    ExportWav, Redo, Save, ShowPlugins, ToggleBrowser, ToggleChannelRack, ToggleCountIn,
+    ExportWav, Redo, Save, ShowPluginPicker, ToggleBrowser, ToggleChannelRack, ToggleCountIn,
     ToggleMetronome, ToggleMixer, TogglePerformance, TogglePianoRoll, TogglePlaylist,
     ToggleTypingPiano, Undo,
 };
@@ -162,7 +162,7 @@ impl Toolbar {
                         self.window_button(PERFORMANCE, TogglePerformance)
                             .labeled(labels),
                     )
-                    .child(action_button(PLUGIN_PICKER, false, ShowPlugins).labeled(labels)),
+                    .child(action_button(PLUGIN_PICKER, false, ShowPluginPicker).labeled(labels)),
             )
     }
 }
@@ -213,6 +213,8 @@ impl Render for Toolbar {
             .id("studio-toolbar")
             .debug_selector(|| "studio-toolbar".into())
             .key_context(KEY_CONTEXT)
+            .role(gpui::Role::Group)
+            .aria_label(PANEL_LABEL)
             .track_focus(&self.focus_handle)
             .w_full()
             .h(palette.sizes.toolbar_height)

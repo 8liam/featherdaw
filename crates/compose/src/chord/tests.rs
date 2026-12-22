@@ -26,6 +26,36 @@ fn progressions() {
     );
 }
 
+/// Accidentals name the major scale's degree, so borrowed chords come out
+/// the same in every mode and the genre library's `bII` is not the tonic.
+#[test]
+fn flat_and_sharp_degrees_ignore_the_mode() {
+    for scale in [ScaleKind::Major, ScaleKind::Minor, ScaleKind::Phrygian] {
+        assert_eq!(
+            names("bII bIII bVI bVII", "C", scale),
+            ["C#", "D#", "G#", "A#"],
+            "{scale:?}"
+        );
+    }
+    assert_eq!(names("i-bII", "C", ScaleKind::Phrygian), ["Cm", "C#"]);
+    assert_eq!(names("#vii #iv", "C", ScaleKind::Minor), ["Bm", "F#m"]);
+    assert_eq!(names("#IV", "C", ScaleKind::Lydian), ["F#"]);
+    for genre in crate::genre::Genre::ALL {
+        for entry in crate::genre::genre_profile(genre).progressions {
+            let key = Key::new(PitchClass::default(), entry.scale);
+            for step in parse_progression(&entry.numerals, key).unwrap() {
+                let tonic = step.numeral.trim_matches(|c: char| !"iIvVb#".contains(c));
+                assert!(
+                    step.chord.root != key.root || tonic.eq_ignore_ascii_case("i"),
+                    "{} in {:?} lands on the tonic",
+                    step.numeral,
+                    entry.scale
+                );
+            }
+        }
+    }
+}
+
 #[test]
 fn bad_numerals() {
     let key = Key::new(PitchClass::default(), ScaleKind::Major);

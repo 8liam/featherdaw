@@ -83,6 +83,31 @@ impl SampleStore {
         self.pool.get(id).cloned()
     }
 
+    /// Auditions `frames` of a loaded sample from frame `start`, as a
+    /// playlist clip plays it before stretching. False when the sample is
+    /// not loaded or the range is empty.
+    pub fn preview_range(&self, id: SampleId, start: usize, frames: usize, cx: &mut App) -> bool {
+        let Some(slice) = self
+            .pool
+            .get(id)
+            .and_then(|buffer| slice(buffer, start, frames))
+        else {
+            return false;
+        };
+        self.engine.update(cx, |engine, _| {
+            engine.send(EngineCommand::Preview(PreviewRequest {
+                buffer: Arc::new(slice),
+                max_frames: None,
+            }));
+        });
+        true
+    }
+
+    /// Auditions audio that is in no file.
+    pub fn preview_buffer(&self, buffer: Arc<SampleBuffer>, cx: &mut App) {
+        self.play_preview(buffer, true, cx);
+    }
+
     /// Waveform peaks of a loaded sample.
     pub fn peaks(&self, id: SampleId) -> Option<Arc<WaveformPeaks>> {
         self.peaks.get(&id).cloned()
@@ -173,12 +198,56 @@ impl SampleStore {
     }
 
     fn insert(&mut self, id: SampleId, path: PathBuf, decoded: Decoded, cx: &mut Context<Self>) {
+        // The device rate changed while this one decoded.
+        let rate = self.engine.read(cx).sample_rate();
+        if rate != 0 && decoded.buffer.sample_rate != rate {
+            self.redecode_one(id, path.clone(), cx);
+        }
         self.pool.insert(id, decoded.buffer);
         self.peaks.insert(id, decoded.peaks);
         self.ids.insert(path, id);
         // Channels that use this sample can sound now.
         self.engine.update(cx, |engine, _| engine.mark_song_dirty());
         cx.notify();
+    }
+
+    /// Decodes every sample again after the engine's rate changed. Until a
+    /// sample is done its old buffer plays on, converted by the engine.
+    pub fn redecode(&mut self, cx: &mut Context<Self>) {
+        self.previews.clear();
+        let rate = self.engine.read(cx).sample_rate();
+        let stale: Vec<(SampleId, PathBuf)> = self
+            .ids
+            .iter()
+            .filter(|(_, id)| {
+                self.pool
+                    .get(**id)
+                    .is_some_and(|buffer| buffer.sample_rate != rate)
+            })
+            .map(|(path, id)| (*id, path.clone()))
+            .collect();
+        for (id, path) in stale {
+            self.redecode_one(id, path, cx);
+        }
+    }
+
+    fn redecode_one(&self, id: SampleId, path: PathBuf, cx: &mut Context<Self>) {
+        let generation = self.generation;
+        cx.spawn(
+            async move |this, cx| match decode(path.clone(), &this, cx).await {
+                Ok(decoded) => {
+                    let _ = this.update(cx, |store, cx| {
+                        if store.generation == generation {
+                            store.insert(id, path, decoded, cx);
+                        }
+                    });
+                }
+                Err(error) => {
+                    tracing::warn!(%error, path = %path.display(), "a sample keeps its old rate");
+                }
+            },
+        )
+        .detach();
     }
 
     /// Drops everything and decodes the samples of a newly opened project.
@@ -190,6 +259,25 @@ impl SampleStore {
         self.requested.clear();
         self.load_missing(cx);
         cx.notify();
+    }
+
+    /// Decodes `path` again after its file was replaced. The old audio plays
+    /// until the new one is ready.
+    pub fn reload_file(&mut self, path: &Path, cx: &mut Context<Self>) {
+        self.previews.retain(|(cached, _)| cached != path);
+        let used: Vec<SampleRef> = self
+            .project
+            .read(cx)
+            .project()
+            .samples
+            .iter()
+            .filter(|sample| sample.path == path)
+            .cloned()
+            .collect();
+        for sample in used {
+            self.requested.remove(&sample.id);
+            self.load_project_sample(sample, cx);
+        }
     }
 
     /// Decodes the project's samples that are neither in the pool nor asked
@@ -266,6 +354,26 @@ impl SampleStore {
             }));
         });
     }
+}
+
+/// Frames `start..start + frames` of `buffer`, cut short at its end.
+fn slice(buffer: &SampleBuffer, start: usize, frames: usize) -> Option<SampleBuffer> {
+    let end = start.saturating_add(frames).min(buffer.frames);
+    if start >= end {
+        return None;
+    }
+    let data = (0..usize::from(buffer.channels))
+        .flat_map(|channel| {
+            let base = channel * buffer.frames;
+            buffer.data[base + start..base + end].iter().copied()
+        })
+        .collect();
+    Some(SampleBuffer {
+        sample_rate: buffer.sample_rate,
+        channels: buffer.channels,
+        frames: end - start,
+        data,
+    })
 }
 
 async fn canonicalize(path: PathBuf, cx: &mut AsyncApp) -> Result<PathBuf, StateError> {

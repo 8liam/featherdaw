@@ -123,6 +123,8 @@ pub(super) fn fixture() -> Fixture {
                 id: MarkerId(5001),
                 at: Tick(384),
                 name: "Verse".to_owned(),
+                action: crate::MarkerAction::Skip,
+                signature: None,
             },
         },
         Edit::AddController {
@@ -163,7 +165,7 @@ pub(super) fn launch_slot(track: PlaylistTrackId, scene: u8, source: ClipSource)
 
 pub(super) fn every_edit(f: &Fixture) -> Vec<Edit> {
     let (pattern, channel, track) = (f.pattern, f.channel, f.track);
-    let mut moved_note = f.notes[0];
+    let mut moved_note = f.notes[0].clone();
     moved_note.start = Tick(480);
     let mut moved_clip = f.clips[0];
     moved_clip.start = Tick(3072);
@@ -257,6 +259,11 @@ pub(super) fn every_edit(f: &Fixture) -> Vec<Edit> {
                 id: MarkerId(904),
                 at: Tick(96),
                 name: "Intro".to_owned(),
+                action: crate::MarkerAction::None,
+                signature: Some(crate::TimeSignature {
+                    numerator: 3,
+                    denominator: 4,
+                }),
             },
         },
         Edit::RemoveMarker { id: MarkerId(5001) },
@@ -268,11 +275,29 @@ pub(super) fn every_edit(f: &Fixture) -> Vec<Edit> {
             id: MarkerId(5001),
             field: MarkerField::At(Tick(1536)),
         },
+        Edit::SetMarker {
+            id: MarkerId(5001),
+            field: MarkerField::Action(crate::MarkerAction::Pause),
+        },
+        Edit::SetMarker {
+            id: MarkerId(5001),
+            field: MarkerField::Signature(Some(crate::TimeSignature {
+                numerator: 7,
+                denominator: 8,
+            })),
+        },
         Edit::SetLoopRegion {
             region: LoopRegion::between(Tick(384), Tick(0)),
         },
         Edit::SetTempo { tempo: Bpm(174.0) },
         Edit::SetSwing { swing: 0.5 },
+        Edit::SetMpe {
+            mpe: crate::MpeSettings {
+                mode: crate::MpeMode::Lower,
+                members: 7,
+                bend_range: 24,
+            },
+        },
         Edit::SetTimeSignature {
             signature: TimeSignature {
                 numerator: 3,
@@ -288,6 +313,19 @@ pub(super) fn every_edit(f: &Fixture) -> Vec<Edit> {
         Edit::RemoveSample { id: f.sample.id },
         Edit::SetPanelLayout {
             layout: PanelLayout::default(),
+        },
+        Edit::SetPitchEdit {
+            clip: f.clips[0].id,
+            edit: Some(PitchEdit {
+                clip: f.clips[0].id,
+                source: f.sample.id,
+                played: f.sample.id,
+                sheet: PitchSheet {
+                    frames: 48_000,
+                    settings: PitchSettings::default(),
+                    notes: vec![PitchNote::unedited(0, 24_000, 60.0)],
+                },
+            }),
         },
         Edit::AddEffect {
             track: MixerTrackIndex(1),
@@ -362,6 +400,8 @@ fn field_edits(f: &Fixture) -> Vec<Edit> {
         ChannelField::Kind(ChannelKind::AudioClip {
             sample: f.sample.id,
         }),
+        ChannelField::Icon(Some(crate::ChannelIcon::Drums)),
+        ChannelField::MuteLocked(true),
     ];
     let pattern_fields = [
         PatternField::Name(name()),
@@ -374,6 +414,9 @@ fn field_edits(f: &Fixture) -> Vec<Edit> {
         PlaylistTrackField::Muted(true),
         PlaylistTrackField::Height(TrackHeight::Large),
         PlaylistTrackField::Mode(TrackMode::Audio),
+        PlaylistTrackField::MuteLocked(true),
+        PlaylistTrackField::Icon(Some(ChannelIcon::Drums)),
+        PlaylistTrackField::Grouped(true),
     ];
     let mixer_fields = [
         MixerTrackField::Name(name()),
@@ -390,6 +433,8 @@ fn field_edits(f: &Fixture) -> Vec<Edit> {
         MixerTrackField::Armed(true),
         MixerTrackField::Input(Some(1)),
         MixerTrackField::Monitor(MonitorMode::Auto),
+        MixerTrackField::RecordWet(true),
+        MixerTrackField::Icon(Some(ChannelIcon::Voice)),
     ];
     let controller_fields = [
         ControllerField::Name(name()),

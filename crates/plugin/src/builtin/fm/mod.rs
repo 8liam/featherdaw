@@ -1,8 +1,11 @@
 //! Two-operator FM with independent carrier and modulation envelopes.
 
 mod layout;
+#[cfg(test)]
+mod tests;
 pub(super) use layout::layout;
 use std::f64::consts::TAU;
+use std::marker::PhantomData;
 
 use super::factory::BuiltinFactory;
 use super::instrument::*;
@@ -35,14 +38,7 @@ pub(super) fn factory() -> BuiltinFactory {
     BuiltinFactory {
         info: info(FM_ID, "FM Synth"),
         params: || descriptors(&SPECS),
-        build: || {
-            Box::new(Fm {
-                rate: DEFAULT_RATE,
-                params: defaults(&SPECS),
-                voices: Voices::default(),
-                bend: 0.0,
-            })
-        },
+        build: || Box::new(Fm::<Fast>::new()),
     }
 }
 
@@ -53,21 +49,36 @@ struct Voice {
     modulation: Envelope,
 }
 
-struct Fm {
+/// The synth, with its sines from `M`.
+struct Fm<M> {
     rate: f64,
     params: [f64; SPECS.len()],
     voices: Voices<Voice>,
     /// Pitch bend in semitones.
     bend: f64,
+    maths: PhantomData<M>,
 }
 
-impl Segmented for Fm {
+impl<M: Maths> Fm<M> {
+    fn new() -> Self {
+        Self {
+            rate: DEFAULT_RATE,
+            params: defaults(&SPECS),
+            voices: Voices::default(),
+            bend: 0.0,
+            maths: PhantomData,
+        }
+    }
+}
+
+impl<M: Maths> Segmented for Fm<M> {
     fn event(&mut self, event: &EventKind) {
         match *event {
             EventKind::NoteOn(note) => self.voices.start(note, 16).data.modulation.trigger(),
             EventKind::NoteOff(note) => self.voices.release(Some(note)),
             EventKind::AllNotesOff => self.voices.release(None),
             EventKind::Param { id, value } => self.set_param(id, value),
+            EventKind::NoteExpression(ref event) => self.voices.express(event),
             EventKind::PitchBend { value, .. } => self.bend = bend_semitones(value),
         }
     }
@@ -94,11 +105,13 @@ impl Segmented for Fm {
         for slot in &mut self.voices.slots {
             let Some(note) = slot.note else { continue };
             let velocity = f64::from(note.velocity.clamp(0.0, 1.0));
-            let base = hz(f64::from(note.key) + self.bend) / self.rate;
+            let base = hz(note.pitch() + self.bend + slot.expression.bend()) / self.rate;
             let carrier_step = (base * carrier_ratio).min(0.45);
             let mod_step = (base * mod_ratio).min(0.45);
             // Fade the modulation at high pitches as its sidebands approach Nyquist.
             let bandwidth = ((0.45 - carrier_step) / mod_step - 1.0).max(0.0);
+            // Timbre opens the modulation as it would a filter.
+            let depth = depth * ratio(slot.expression.brightness());
             let index = depth.min(bandwidth) * (1.0 - sensitivity * (1.0 - velocity));
             let voice = &mut slot.data;
             if slot.amp.released() {
@@ -108,9 +121,10 @@ impl Segmented for Fm {
                 if !slot.amp.active() {
                     break;
                 }
-                let offset = sine(voice.modulator) * voice.modulation.next(mod_env) * index / TAU;
-                let level = slot.amp.next(amp) * velocity * gain;
-                *left += (sine(voice.carrier + offset) * level) as f32;
+                let offset =
+                    M::sine(voice.modulator) * voice.modulation.next(mod_env) * index / TAU;
+                let level = slot.amp.next(amp) * velocity * gain * slot.expression.next_gain();
+                *left += (M::sine(voice.carrier + offset) * level) as f32;
                 voice.carrier = (voice.carrier + carrier_step).fract();
                 voice.modulator = (voice.modulator + mod_step).fract();
             }
@@ -122,7 +136,7 @@ impl Segmented for Fm {
     }
 }
 
-impl Processor for Fm {
+impl<M: Maths> Processor for Fm<M> {
     fn prepare(&mut self, setup: &ProcessSetup) {
         self.rate = f64::from(setup.sample_rate.max(1));
     }

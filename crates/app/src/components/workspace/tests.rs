@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use gpui::base::Root;
 use gpui::component::WindowExt as _;
 use gpui::{
-    AppContext as _, Entity, Focusable as _, Modifiers, MouseButton, TestAppContext,
+    App, AppContext as _, Entity, Focusable as _, Modifiers, MouseButton, TestAppContext,
     VisualTestContext, point, px,
 };
 use studio_core::audio::LaunchTarget;
@@ -25,6 +25,10 @@ use crate::audio::midi::{Event, Message};
 use crate::keymap;
 use crate::utils::LaunchOptions;
 
+mod controls;
+mod devices;
+mod frame_bench;
+mod mpe;
 mod samples;
 mod scenario;
 
@@ -93,6 +97,14 @@ impl Harness<'_> {
             .update(|window, cx| workspace.update(cx, |this, cx| this.focused_panel(window, cx)))
     }
 
+    fn sent_note_ons(&self) -> usize {
+        self.commands
+            .borrow()
+            .iter()
+            .filter(|command| matches!(command, EngineCommand::NoteOn { .. }))
+            .count()
+    }
+
     fn sent(&self, wanted: &EngineCommand) -> usize {
         self.commands
             .borrow()
@@ -136,11 +148,21 @@ fn launch_window(
     cx: &mut TestAppContext,
     engine: Box<dyn EngineControl>,
 ) -> (Entity<Workspace>, &mut VisualTestContext) {
+    let midi = Rc::new(crate::audio::midi::Midir);
+    launch_on(cx, midi, |cx| AppState::init(cx, Some(engine)))
+}
+
+/// Opens the main window on the stores `init` makes.
+fn launch_on(
+    cx: &mut TestAppContext,
+    midi: Rc<dyn crate::audio::midi::Backend>,
+    init: impl FnOnce(&mut App),
+) -> (Entity<Workspace>, &mut VisualTestContext) {
     cx.update(|cx| {
         gpui::init(cx);
         studio_ui::init(cx);
         studio_utils::paths::isolate_config_dir();
-        AppState::init(cx, Some(engine));
+        init(cx);
         cx.bind_keys(keymap::key_bindings());
     });
     let built = Rc::new(RefCell::new(None));
@@ -151,11 +173,14 @@ fn launch_window(
             started: Instant::now(),
             settings: AppSettings::default(),
             audio_error: None,
+            midi,
             autosave: None,
         };
         let workspace = cx.new(|cx| Workspace::new(launch, window, cx));
         *slot.borrow_mut() = Some(workspace.clone());
-        Root::new(workspace, window, cx)
+        // The app mounts the same host, and it decides which views redraw.
+        let host = studio_ui::TooltipHost::mount(workspace, window, cx);
+        Root::new(host, window, cx)
     });
     let workspace = built.borrow_mut().take().unwrap();
     let cx = VisualTestContext::from_window(window.into(), cx).into_mut();
@@ -581,6 +606,57 @@ fn typing_keyboard_plays_the_selected_channel_instead_of_shortcuts(cx: &mut Test
     );
 }
 
+/// Activates the window, which focus events need, turns the typing
+/// keyboard on and holds Z, which plays key 60.
+fn hold_typed_note(app: &mut Harness<'_>) {
+    app.cx.update(|window, _| window.activate_window());
+    app.settle();
+    assert!(app.cx.update(|window, _| window.is_window_active()));
+    app.keys("secondary-t");
+    app.cx.simulate_keystrokes("z");
+    app.settle();
+    assert_eq!(app.sent_note_ons(), 1);
+}
+
+const TYPED_OFF: EngineCommand = EngineCommand::NoteOff {
+    channel: 0,
+    key: 60,
+};
+
+#[gpui::test]
+fn a_typed_note_ends_when_the_window_loses_focus(cx: &mut TestAppContext) {
+    let mut app = launch(cx);
+    hold_typed_note(&mut app);
+    app.cx.deactivate_window();
+    app.settle();
+    assert_eq!(app.sent(&TYPED_OFF), 1);
+}
+
+#[gpui::test]
+fn a_typed_note_ends_when_command_goes_down(cx: &mut TestAppContext) {
+    let mut app = launch(cx);
+    hold_typed_note(&mut app);
+    app.cx.simulate_modifiers_change(gpui::Modifiers::command());
+    app.settle();
+    assert_eq!(app.sent(&TYPED_OFF), 1);
+    // macOS then sends no key up for Z; a late one must not send a second off.
+    app.cx.simulate_modifiers_change(gpui::Modifiers::none());
+    app.cx.simulate_event(gpui::KeyUpEvent {
+        keystroke: gpui::Keystroke::parse("z").unwrap(),
+    });
+    app.settle();
+    assert_eq!(app.sent(&TYPED_OFF), 1);
+}
+
+#[gpui::test]
+fn a_typed_note_ends_when_a_dialog_takes_focus(cx: &mut TestAppContext) {
+    let mut app = launch(cx);
+    hold_typed_note(&mut app);
+    app.keys("f10");
+    assert!(app.cx.update(|window, cx| window.has_active_dialog(cx)));
+    assert_eq!(app.sent(&TYPED_OFF), 1);
+}
+
 #[gpui::test]
 fn undo_toggles_steps_and_redoes(cx: &mut TestAppContext) {
     let mut app = launch(cx);
@@ -630,8 +706,31 @@ fn pattern_keys_move_between_patterns_and_find_empty_ones(cx: &mut TestAppContex
     assert_eq!(current(&mut app), Some(0));
     app.keys("=");
     assert_eq!(current(&mut app), Some(1));
-    // Rename through the dialog.
+    // Numpad minus and plus step too.
+    app.keys("-");
+    app.keys("+");
+    assert_eq!(current(&mut app), Some(1));
+    let color = |app: &mut Harness<'_>| {
+        app.cx.update(|_, cx| {
+            let state = AppState::global(cx);
+            let id = state.workspace.read(cx).current_pattern;
+            state
+                .project
+                .read(cx)
+                .project()
+                .pattern(id)
+                .map(|p| p.color)
+        })
+    };
+    let before = color(&mut app);
+    // Rename through the dialog; F2 again cycles the color.
     app.keys("f2");
+    assert!(app.cx.update(|window, cx| window.has_active_dialog(cx)));
+    app.keys("f2");
+    let first = color(&mut app);
+    assert_ne!(first, before);
+    app.keys("f2");
+    assert_ne!(color(&mut app), first);
     assert!(app.cx.update(|window, cx| window.has_active_dialog(cx)));
     app.keys("secondary-a b e a t enter");
     let name = app.cx.update(|_, cx| {

@@ -6,10 +6,13 @@ pub mod browser;
 pub mod channel_rack;
 mod controllers;
 pub mod hint_bar;
+pub mod link_dialog;
 pub mod mixer;
 pub mod param_editor;
 pub mod performance;
 mod plugin_menu;
+pub mod plugin_picker;
+mod plugin_sandbox;
 pub mod presets;
 pub mod toolbar;
 

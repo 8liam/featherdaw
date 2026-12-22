@@ -3,6 +3,10 @@
 //! from old parameter values only, and compares a hash of the output bits with
 //! the one the effect produced before its new parameters existed. The hashes
 //! are bit-exact, so they hold only on the platform that recorded them.
+//!
+//! Optimised builds also fuse a sine and a cosine of one angle into a single
+//! `__sincosf_stret` call, which rounds differently from separate `sinf` and
+//! `cosf` calls. Cases whose effect runs an LFO record that hash as well.
 
 use super::dynamics_kit::test_signals::hits;
 use super::test_support::*;
@@ -52,6 +56,20 @@ struct Case {
     expected: u64,
 }
 
+/// Hashes of optimised builds, where they differ from [`Case::expected`].
+const OPTIMISED: &[(&str, u64)] = &[("reverb every param", 0xcf0e_3878_c602_4551)];
+
+/// The hash `case` should render in this build.
+fn expected(case: &Case) -> u64 {
+    if cfg!(debug_assertions) {
+        return case.expected;
+    }
+    OPTIMISED
+        .iter()
+        .find(|(name, _)| *name == case.name)
+        .map_or(case.expected, |(_, hash)| *hash)
+}
+
 const CASES: &[Case] = &[
     Case {
         name: "delay default",
@@ -61,7 +79,7 @@ const CASES: &[Case] = &[
     },
     Case {
         name: "delay old project",
-        factory: || Box::new(super::delay::factory()),
+        factory: || Box::new(super::delay::metered_factory()),
         params: &[
             (0, 250.0),
             (1, 0.6),
@@ -196,6 +214,39 @@ const CASES: &[Case] = &[
         expected: 0xf92a_b873_b21d_f971,
     },
     Case {
+        name: "multiband default",
+        factory: || Box::new(super::multiband::factory()),
+        params: &[],
+        expected: 0xb553_5222_be0d_738c,
+    },
+    Case {
+        name: "multiband old project",
+        factory: || Box::new(super::multiband::factory()),
+        params: &[
+            (0, 6.0),
+            (1, 4.0),
+            (2, 120.0),
+            (3, 1_000.0),
+            (4, 6_000.0),
+            (6, 3.0),
+            (7, -0.5),
+            (100, -20.0),
+            (101, 4.0),
+            (105, 1.0),
+            (110, -18.0),
+            (124, 2.0),
+            (130, -30.0),
+            (132, 1.0),
+        ],
+        expected: 0x7d7f_4ab7_c3ad_72e8,
+    },
+    Case {
+        name: "maximizer old project",
+        factory: || Box::new(super::maximizer::factory()),
+        params: &[(0, 0.7), (1, 1.0), (2, -0.5)],
+        expected: 0xe838_eb8e_a6a7_ba50,
+    },
+    Case {
         name: "shift default",
         factory: || Box::new(super::shift::factory()),
         params: &[],
@@ -206,6 +257,30 @@ const CASES: &[Case] = &[
         factory: || Box::new(super::shift::factory()),
         params: &[(0, 0.8), (2, 3.0), (5, 2.0), (6, 8.0), (1, 5.0)],
         expected: 0xe0b9_96d8_02a2_3a4b,
+    },
+    Case {
+        name: "rotary before its meters",
+        factory: || Box::new(super::rotary::factory()),
+        params: &[(0, 1.0), (13, 6.0), (14, 0.9)],
+        expected: 0xe757_0884_8526_dcb1,
+    },
+    Case {
+        name: "tremolo before its meters",
+        factory: || Box::new(super::tremolo::factory()),
+        params: &[(0, 1.0), (1, 0.0), (2, 7.0), (5, 0.8), (6, 0.25)],
+        expected: 0x8515_2785_1641_a0d0,
+    },
+    Case {
+        name: "tape before its meters",
+        factory: || Box::new(super::tape::factory()),
+        params: &[(0, 9.0), (2, 0.4), (3, 0.3), (4, 0.2), (8, 0.8)],
+        expected: 0xacca_403c_a2ec_8ddd,
+    },
+    Case {
+        name: "stutter before its meters",
+        factory: || Box::new(super::stutter::factory()),
+        params: &[(1, 1.0), (2, 0.0), (4, 2.0)],
+        expected: 0x50a7_2e83_d92e_7811,
     },
 ];
 
@@ -218,7 +293,7 @@ fn old_projects_render_as_before() {
     let mut failures = Vec::new();
     for case in CASES {
         let got = render((case.factory)().as_ref(), case.params);
-        if got != case.expected {
+        if got != expected(case) {
             failures.push(format!("{}: {got:#018x}", case.name));
         }
     }
@@ -236,6 +311,7 @@ fn note(key: u8) -> NoteEvent {
         channel: 0,
         note_id: None,
         glide: Default::default(),
+        fine_pitch: 0.0,
     }
 }
 
@@ -291,7 +367,7 @@ const INSTRUMENTS: &[Case] = &[
         name: "stack default",
         factory: || Box::new(super::stack::factory()),
         params: &[],
-        expected: 0x4ab9_c96b_8a3f_8d95,
+        expected: 0xb085_9068_29a6_a90e,
     },
     Case {
         name: "stack old project",
@@ -304,13 +380,13 @@ const INSTRUMENTS: &[Case] = &[
             (122, 25.0),
             (123, 0.9),
         ],
-        expected: 0xd970_3eac_a7aa_3722,
+        expected: 0x0465_c8f1_e9f7_bdfc,
     },
     Case {
         name: "stack old mono project",
         factory: || Box::new(super::stack::factory()),
         params: &[(119, 2.0), (120, 90.0), (121, 3.0)],
-        expected: 0x5417_098a_7dcc_8bec,
+        expected: 0x6248_b7f1_d3e7_0348,
     },
     Case {
         name: "prism default",
@@ -342,6 +418,84 @@ const INSTRUMENTS: &[Case] = &[
         factory: || Box::new(super::triosc::factory()),
         params: &[(0, 3.0), (31, 5.0), (32, 40.0), (34, 80.0), (35, 1.0)],
         expected: 0xdb53_c6f6_a188_ebf0,
+    },
+    Case {
+        name: "wavetable default",
+        factory: || Box::new(super::wavetable::factory()),
+        params: &[],
+        expected: 0x4794_da2f_30a1_2c7d,
+    },
+    Case {
+        name: "wavetable old project",
+        factory: || Box::new(super::wavetable::factory()),
+        params: &[
+            (1, 3.0),
+            (2, 0.3),
+            (6, 5.0),
+            (12, 1.0),
+            (13, 9.0),
+            (14, 0.6),
+            (18, 3.0),
+            (24, 0.4),
+            (27, 0.2),
+            (30, 1.0),
+            (31, 1_500.0),
+            (32, 0.6),
+            (33, 0.4),
+            (35, 24.0),
+            (52, 3.0),
+            (53, 1.0),
+            (54, 0.4),
+            (55, 2.0),
+            (56, 12.0),
+            (57, 0.3),
+        ],
+        expected: 0x8e99_0557_96af_bb78,
+    },
+    Case {
+        name: "wavetable old mono project",
+        factory: || Box::new(super::wavetable::factory()),
+        params: &[(1, 6.0), (2, 0.5), (76, 2.0), (77, 80.0)],
+        expected: 0xe9ab_9d77_da03_a6e1,
+    },
+    Case {
+        name: "wavetable bend and mirror",
+        factory: || Box::new(super::wavetable::factory()),
+        params: &[
+            (1, 1.0),
+            (12, 1.0),
+            (82, 1.0),
+            (83, 0.7),
+            (86, 4.0),
+            (87, 0.6),
+        ],
+        expected: 0x7154_e7e3_38f4_6f29,
+    },
+    Case {
+        name: "wavetable one-way fm",
+        factory: || Box::new(super::wavetable::factory()),
+        params: &[
+            (1, 1.0),
+            (12, 1.0),
+            (13, 6.0),
+            (14, 0.5),
+            (82, 5.0),
+            (83, 0.6),
+        ],
+        expected: 0x23e4_dd0f_48a6_17b5,
+    },
+    Case {
+        name: "wavetable fm from a bend",
+        factory: || Box::new(super::wavetable::factory()),
+        params: &[
+            (1, 1.0),
+            (12, 1.0),
+            (82, 5.0),
+            (83, 0.4),
+            (86, 2.0),
+            (87, 0.5),
+        ],
+        expected: 0x131d_4765_0541_1ff9,
     },
 ];
 

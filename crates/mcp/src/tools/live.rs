@@ -37,7 +37,7 @@ const LIVE: &[VariantSpec] = &[
     (
         "show_panel",
         "show_panel",
-        "Open a panel (playlist, channel_rack, piano_roll, mixer, browser, audio_editor, performance) in front with the focus. An open panel stays open.",
+        "Open a panel (playlist, channel_rack, piano_roll, mixer, browser, audio_editor, pitch_editor, performance) in front with the focus. An open panel stays open.",
         Effect::Edit,
     ),
     (
@@ -57,13 +57,13 @@ const LIVE: &[VariantSpec] = &[
     (
         "open_piano_roll",
         "open_piano_roll",
-        "Show a channel's notes in the piano roll, optionally in another pattern first.",
+        "Show a channel's notes in the piano roll, optionally in another pattern. at scrolls to a pattern tick, centering key (default: the note there).",
         Effect::Edit,
     ),
     (
         "edit_pattern",
         "edit_pattern",
-        "Open a pattern like double-clicking its playlist clip: the piano roll when it has piano roll notes (on the selected channel if it has some, else the first channel that does), else the channel rack. alternate opens the other one.",
+        "Open a pattern like double-clicking its playlist clip: the piano roll if it has notes (selected channel first, else the first with notes), else the channel rack. alternate opens the other. at: clicked pattern tick.",
         Effect::Edit,
     ),
     (
@@ -72,7 +72,7 @@ const LIVE: &[VariantSpec] = &[
         "What the user sees in the app now: current pattern (id and name), selected channel ids \
          (the piano roll edits the first), open panels, play mode, whether it is playing, the \
          playhead in ticks, the tempo playing now, the record arm, the record filter and engine health (device, running, sample_rate, \
-         last_callback_ms, master_peak_db; running false or master_peak_db -160 while playing \
+         last_callback_ms, master_peak_db, xruns, missing_device; running false or master_peak_db -160 while playing \
          means nothing is heard) and the color theme. Read this before acting on \"this pattern\" \
          or \"the selected channel\". Keyboard focus is not reported.",
         Effect::Read,
@@ -88,6 +88,17 @@ const LIVE: &[VariantSpec] = &[
         Effect::Read,
     ),
     (
+        "read_effect_meters",
+        "read_effect_meters",
+        "What a built-in effect's meters in the running app show now, while audio plays through \
+         it: decaying input and output peaks per channel in dBFS, the gain reduction in dB (0 or \
+         more; compressor, limiter, gate, maximizer, multiband and other dynamics), the output \
+         correlation (1 mono, -1 out of phase) and width (side share, 0 to 1). Every built-in \
+         effect has meters except the Visualizer, Spectrum Analyzer, Tuner and Pitch Corrector \
+         (use read_visualizer for the first two). Play first; silence reads -160.",
+        Effect::Read,
+    ),
+    (
         "open_audio_editor",
         "open_audio_editor",
         "Open an audio file from a library folder in the app's audio editor panel and show it: \
@@ -98,25 +109,49 @@ const LIVE: &[VariantSpec] = &[
         Effect::Edit,
     ),
     (
+        "open_pitch_editor",
+        "open_pitch_editor",
+        "Show an audio clip, or a library file by path, in the pitch editor panel for the user to edit by hand. edit_pitch does the same work without it.",
+        Effect::Edit,
+    ),
+    (
         "dump_score_log",
         "dump_score_log",
-        "Write the notes played on the app's MIDI inputs into the current pattern for the selected          channel, like FL's Tools > Dump score log to selected pattern. The app keeps the last 30          minutes; minutes limits how far back to look. The first note lands on the pattern start,          timed at the song tempo. Returns the pattern, channel and note count (0 when nothing was          played).",
+        "Write the notes played on the app's MIDI inputs into the current pattern for the selected channel, like FL's Tools > Dump score log to selected pattern. The app keeps the last 30 minutes; minutes limits how far back to look. The first note lands on the pattern start, timed at the song tempo. Returns the pattern, channel and note count (0 when nothing was played).",
         Effect::Edit,
     ),
     (
         "set_edit_patterns_in",
         "set_edit_patterns_in",
-        "Choose where double-clicked pattern clips and edit_pattern open, like the playlist's Edit patterns in menu: automatic, channel_rack or piano_roll. Lasts until the app quits.",
+        "Choose where double-clicked pattern clips and edit_pattern open, like the playlist's Edit patterns in menu: automatic, channel_rack or piano_roll. scroll_to_position (default on) honors edit_pattern's at. Session only.",
+        Effect::Edit,
+    ),
+    (
+        "set_ghost_notes",
+        "set_ghost_notes",
+        "Show or hide the piano roll's ghost notes (Alt+V) and set the channels left out of \
+         them. describe_ui reports ghost_notes. Session only.",
         Effect::Edit,
     ),
     (
         "set_record_filter",
         "set_record_filter",
-        "Choose what the next recording captures, like FL's record filter: notes, audio, automation \
-         (control moves during song playback write automation clips, replacing the recorded range) \
-         and quantize; loop_takes keeps each pattern loop pass as a take (see select_take). Omitted \
-         fields keep their value; at least one of notes, audio or automation stays on. describe_ui \
-         reports the filter and the record arm. Lasts until the app quits.",
+        "Set the next recording: notes, audio, automation (song mode), quantize, loop_takes (a \
+         take per loop pass, see select_take; song mode loops the loop region), punch, count_in, \
+         count_in_bars (1-4), latency_offset_us (saved). Omitted fields keep; notes, audio or \
+         automation stays on.",
+        Effect::Edit,
+    ),
+    (
+        "reload_plugin",
+        "reload_plugin",
+        "Restart a hosted plugin from its last state, after a crash. describe_ui lists crashed ones under plugins.",
+        Effect::Edit,
+    ),
+    (
+        "set_sandbox_default",
+        "set_sandbox_default",
+        "Whether plugins without a set_plugin_sandbox choice run in their own process. Saved.",
         Effect::Edit,
     ),
     (

@@ -7,15 +7,16 @@ use std::path::{Path, PathBuf};
 use studio_core::{ChannelKind, Project};
 use studio_library::packs;
 use studio_plugin::builtin::{
-    ATLAS_ID, AtlasPatch, AtlasState, CONVOLVER_ID, ImpulseSettings, PADS_ID, PRISM_ID, PadKit,
-    PrismWavetables, SAMPLER_ID, SLICER_ID, SlicerLoop,
+    ATLAS_ID, AtlasPatch, AtlasState, CONVOLVER_ID, FILAMENT_ID, GRAIN_ID, ImpulseSettings,
+    PADS_ID, PRISM_ID, PadKit, PrismWavetables, SAMPLER_ID, SLICER_ID, SlicerLoop, WAVETABLE_ID,
 };
 use studio_plugin::{ProcessorConfig, StateBlob};
 
 /// What a referenced file is used for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum FileKind {
-    /// Audio played by a channel, clip, slicer or pad, or a wavetable source.
+    /// Audio played by a channel, clip, slicer or pad, a wavetable source or
+    /// a file Filament resynthesizes, which may be a picture.
     Audio,
     /// A convolver impulse response.
     Impulse,
@@ -55,10 +56,15 @@ pub(crate) fn map_file_refs(
 type Visit<'a> = dyn FnMut(&Path, FileKind) -> Option<PathBuf> + 'a;
 
 fn map_processor(processor: &mut ProcessorConfig, visit: &mut Visit<'_>) {
+    if let Some(chain) = &mut processor.state.chain {
+        for (_, node) in chain.processors_mut() {
+            map_processor(node, visit);
+        }
+    }
     let blob = &processor.state.blob;
     let rewritten = match processor.processor.as_str() {
-        SAMPLER_ID => map_text(blob, visit),
-        PRISM_ID => map_prism(blob, visit),
+        SAMPLER_ID | GRAIN_ID | FILAMENT_ID => map_text(blob, visit),
+        PRISM_ID | WAVETABLE_ID => map_wavetables(blob, visit),
         CONVOLVER_ID => map_impulse(blob, visit),
         ATLAS_ID => map_atlas(blob, visit),
         SLICER_ID => map_slicer(blob, visit),
@@ -80,7 +86,7 @@ fn map_text(blob: &StateBlob, visit: &mut Visit<'_>) -> Option<StateBlob> {
     Some(StateBlob(path_string(path).into_bytes()))
 }
 
-fn map_prism(blob: &StateBlob, visit: &mut Visit<'_>) -> Option<StateBlob> {
+fn map_wavetables(blob: &StateBlob, visit: &mut Visit<'_>) -> Option<StateBlob> {
     let mut tables = PrismWavetables::from_blob(blob).ok()?;
     let shared = tables.a == tables.b;
     let mut changed = false;

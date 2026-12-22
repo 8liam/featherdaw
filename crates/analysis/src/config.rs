@@ -35,31 +35,6 @@ pub const PITCH_CLASS_NAMES: [&str; 12] = [
     "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B",
 ];
 
-// Loudness (ITU-R BS.1770-4 K-weighting, coefficients as in libebur128).
-
-/// Stage 1 high shelf centre frequency in Hz.
-pub const K_SHELF_HZ: f64 = 1_681.974_450_955_533;
-/// Stage 1 high shelf gain in dB.
-pub const K_SHELF_GAIN_DB: f64 = 3.999_843_853_973_347;
-/// Stage 1 high shelf Q.
-pub const K_SHELF_Q: f64 = 0.707_175_236_955_419_6;
-/// Exponent that derives the shelf's band gain from its high gain.
-pub const K_SHELF_BAND_EXPONENT: f64 = 0.499_666_774_154_541_6;
-/// Stage 2 high-pass corner in Hz.
-pub const K_HIGHPASS_HZ: f64 = 38.135_470_876_024_44;
-/// Stage 2 high-pass Q.
-pub const K_HIGHPASS_Q: f64 = 0.500_327_037_323_877_3;
-/// Offset in the BS.1770 loudness formula.
-pub const LUFS_OFFSET: f64 = -0.691;
-/// Gating block length in seconds.
-pub const LUFS_BLOCK_SECS: f64 = 0.4;
-/// Gating block step in seconds (75 % overlap).
-pub const LUFS_STEP_SECS: f64 = 0.1;
-/// Absolute gate in LUFS.
-pub const LUFS_ABSOLUTE_GATE: f64 = -70.0;
-/// Relative gate below the absolutely gated loudness, in LU.
-pub const LUFS_RELATIVE_GATE: f64 = -10.0;
-
 // Spectrum.
 
 /// Target STFT window for onsets and spectral features, in seconds (rounded up to a power of two).
@@ -111,6 +86,8 @@ pub const EARLY_FRACTION: f32 = 0.25;
 pub const PITCH_DECIMATED_RATE: u32 = 11_025;
 /// Lowest root pitch found, in Hz.
 pub const PITCH_MIN_HZ: f32 = 27.5;
+/// Lowest pitch found in a part too short for `PITCH_MIN_HZ`, in Hz.
+pub const SEGMENT_PITCH_MIN_HZ: f32 = 70.0;
 /// Highest root pitch found, in Hz.
 pub const PITCH_MAX_HZ: f32 = 2_000.0;
 /// YIN frame length in seconds; stretched to cover the longest lag.
@@ -171,6 +148,9 @@ pub const BPM_SECOND_PERIOD_WEIGHT: f32 = 0.5;
 pub const TEMPO_MIN_SECS: f64 = 2.0;
 /// Fewest onsets for a tempo.
 pub const TEMPO_MIN_ONSETS: u32 = 4;
+/// How far a detected loop tempo may move, as a fraction, so the loop lasts
+/// a whole number of bars.
+pub const LOOP_BAR_SNAP: f64 = 0.04;
 /// Lowest confidence that still reports a tempo.
 pub const TEMPO_MIN_CONFIDENCE: f32 = 0.1;
 

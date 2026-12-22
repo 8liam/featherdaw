@@ -2,32 +2,67 @@
 
 use std::rc::Rc;
 use std::sync::Arc;
-use studio_ui::TooltipExt as _;
+use studio_ui::{ControlExt as _, TooltipExt as _};
 
 use gpui::component::{
     Sizable as _,
-    button::{Button, ButtonVariants as _},
+    button::ButtonVariants as _,
     input::{Input, InputState},
     menu::{DropdownMenu as _, PopupMenu, PopupMenuItem},
 };
 use gpui::{
-    AnyElement, App, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
-    StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div,
-    prelude::FluentBuilder as _, px,
+    AnyElement, App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
+    ParentElement as _, Render, Role, SharedString, StatefulInteractiveElement as _, Styled as _,
+    WeakEntity, Window, div, prelude::FluentBuilder as _, px,
 };
 use studio_core::{
-    Edit, EffectField, EffectSlot, EffectSlotId, MAX_EFFECT_SLOTS, MixerTrackIndex, ProcessorKey,
+    AutomationTarget, Edit, EffectField, EffectSlot, EffectSlotId, MAX_EFFECT_SLOTS,
+    MixerTrackIndex, ProcessorKey, SlotAutomation,
 };
 use studio_plugin::{ProcessorConfig, ProcessorId, ProcessorKind, Registry};
-use studio_state::AppState;
+use studio_state::{AppState, ProjectEvent, create_automation_clip};
 use studio_ui::{FlGlyph, FlIcon, Knob, KnobSize, ThemeColors, theme};
 
 use super::component::edits::apply_edit;
 use super::config::*;
 use super::strip::route_control;
-use super::types::{Mixer, SlotRename};
+use super::types::{Inspector, Mixer, SlotRename};
+use crate::automation_menu::{
+    CREATE_AUTOMATION, CREATE_ENABLED_AUTOMATION, automation_action, link_action,
+};
 use crate::param_editor::ParamEditor;
 use crate::plugin_menu::{OnPick, add_processors, missing_name};
+use crate::plugin_sandbox::{crash_badge, sandbox_items};
+
+impl Inspector {
+    pub(super) fn new(mixer: WeakEntity<Mixer>, cx: &mut Context<Self>) -> Self {
+        let app = AppState::global(cx);
+        let (project, engine) = (app.project.clone(), app.engine.clone());
+        Self {
+            index: MixerTrackIndex::MASTER,
+            mixer,
+            _subscriptions: [
+                cx.subscribe(&project, |_, _, _: &ProjectEvent, cx| cx.notify()),
+                // Notifies on transport and registry changes, not per frame.
+                cx.observe(&engine, |_, _, cx| cx.notify()),
+            ],
+        }
+    }
+
+    /// Shows `index`, re-rendering only when it changed.
+    pub(super) fn show(&mut self, index: MixerTrackIndex, cx: &mut Context<Self>) {
+        if self.index != index {
+            self.index = index;
+            cx.notify();
+        }
+    }
+}
+
+impl Render for Inspector {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        effect_column(self.index, None, self.mixer.clone(), cx)
+    }
+}
 
 /// Ten slots, then the output picker and the sends of `index`. `rename` is
 /// the slot whose name is being edited, if any.
@@ -69,7 +104,7 @@ pub(super) fn effect_column(
                         .filter(|rename| rename.slot == slot.id)
                         .map(|rename| rename.input.clone()),
                 };
-                effect_row(row, &registry, mixer.clone(), colors)
+                effect_row(row, &registry, mixer.clone(), cx)
             }
             None => empty_row(index, position, count, &registry, colors),
         })
@@ -84,7 +119,7 @@ pub(super) fn effect_column(
         .gap_1()
         .p_1()
         .overflow_y_scroll()
-        .border_l_1()
+        .border_t_1()
         .border_color(colors.border)
         .bg(colors.panel)
         .children(rows.into_iter().map(|row| div().flex_shrink_0().child(row)))
@@ -109,6 +144,7 @@ pub(super) fn effect_column(
                 ),
         )
         .child(super::sends::send_section(index, cx))
+        .child(super::inputs::input_section(index, mixer, cx))
         .into_any_element()
 }
 
@@ -136,7 +172,7 @@ fn slot_menu(
     colors: ThemeColors,
     menu: impl Fn(PopupMenu, &mut Window, &mut gpui::Context<PopupMenu>) -> PopupMenu + 'static,
 ) -> impl IntoElement {
-    Button::new(id)
+    studio_ui::button(id)
         .ghost()
         .xsmall()
         .size(px(SLOT_MENU_SIZE))
@@ -164,8 +200,9 @@ fn effect_row(
     row: SlotRow<'_>,
     registry: &Arc<Registry>,
     mixer: WeakEntity<Mixer>,
-    colors: ThemeColors,
+    cx: &App,
 ) -> AnyElement {
+    let colors = theme(cx).colors;
     let SlotRow {
         slot,
         name,
@@ -208,6 +245,18 @@ fn effect_row(
         } else {
             menu
         };
+        let menu = menu.item(PopupMenuItem::new(CREATE_ENABLED_AUTOMATION).on_click(
+            move |_, _, cx| {
+                create_automation_clip(
+                    AutomationTarget::EffectSlot {
+                        slot: id,
+                        param: SlotAutomation::Enabled,
+                    },
+                    cx,
+                );
+            },
+        ));
+        let menu = sandbox_items(menu, ProcessorKey::Effect(id), window, cx);
         let menu = move_item(menu, MOVE_UP_LABEL, position.checked_sub(1), id);
         let menu = move_item(
             menu,
@@ -227,25 +276,71 @@ fn effect_row(
             .min_w_0()
             .child(Input::new(&input).xsmall())
             .into_any_element(),
-        None => slot_name(id, name, title, enabled),
+        None => slot_name(id, name.clone(), title, enabled, cx),
     };
+    let dragged = DraggedSlot {
+        id,
+        name: name.into(),
+    };
+    let mix_text = (slot.mix < 1.0).then(|| format!("{:.0}%", slot.mix * PERCENT));
     slot_frame(colors)
         .id(("effect", id.0 as usize))
+        .drag_over::<DraggedSlot>(move |style, _, _, _| style.bg(colors.selected))
+        .on_drop(move |dragged: &DraggedSlot, _, cx| {
+            if dragged.id != id {
+                apply_edit(
+                    Edit::MoveEffect {
+                        id: dragged.id,
+                        to: position,
+                    },
+                    cx,
+                );
+            }
+        })
         .child(slot_menu("menu", colors, menu))
         .child(
-            FlGlyph::new(FlIcon::FxSlot)
-                .size(px(SLOT_GLYPH_SIZE))
-                .color(colors.text_muted),
+            div()
+                .id("grip")
+                .flex_none()
+                .cursor_grab()
+                .tip(DRAG_SLOT_HINT)
+                .on_drag(dragged, |dragged, _, _, cx| cx.new(|_| dragged.clone()))
+                .child(
+                    FlGlyph::new(FlIcon::FxSlot)
+                        .size(px(SLOT_GLYPH_SIZE))
+                        .color(colors.text_muted),
+                ),
         )
         .child(label)
+        .children(crash_badge(ProcessorKey::Effect(id), cx))
+        .children(mix_text.map(|text| {
+            div()
+                .flex_none()
+                .text_xs()
+                .text_color(colors.text_muted)
+                .child(text)
+        }))
         .child(
             Knob::new("mix", slot.mix)
                 .default_value(1.0)
                 .size(KnobSize::Compact)
                 .label(MIX_LABEL.into())
                 .on_commit(move |value, _, cx| {
-                    apply_edit(edit(EffectField::Mix(value.clamp(0.0, 1.0))), cx);
-                }),
+                    let mix = value.clamp(0.0, 1.0);
+                    capture(id, SlotAutomation::Mix, f64::from(mix), cx);
+                    apply_edit(edit(EffectField::Mix(mix)), cx);
+                })
+                .context_action(automation_action(
+                    CREATE_AUTOMATION,
+                    AutomationTarget::EffectSlot {
+                        slot: id,
+                        param: SlotAutomation::Mix,
+                    },
+                ))
+                .context_action(link_action(AutomationTarget::EffectSlot {
+                    slot: id,
+                    param: SlotAutomation::Mix,
+                })),
         )
         .child(
             div()
@@ -262,15 +357,28 @@ fn effect_row(
                 })
                 .cursor_pointer()
                 .tip(if enabled { ENABLED_HINT } else { BYPASSED_HINT })
+                .control(Role::Switch, cx)
+                .aria_toggled(enabled.into())
                 .on_click(move |_, _, cx| {
+                    let on = f64::from(u8::from(!enabled));
+                    capture(id, SlotAutomation::Enabled, on, cx);
                     apply_edit(bypass.clone(), cx);
                 }),
         )
         .into_any_element()
 }
 
+/// Keeps a slot change for automation recording and as the last tweaked
+/// control.
+fn capture(slot: EffectSlotId, param: SlotAutomation, plain: f64, cx: &mut App) {
+    let engine = AppState::global(cx).engine.clone();
+    engine.update(cx, |engine, _| {
+        engine.touch_automation(AutomationTarget::EffectSlot { slot, param }, plain);
+    });
+}
+
 /// The slot name: a click opens the effect's editor.
-fn slot_name(id: EffectSlotId, name: String, title: String, enabled: bool) -> AnyElement {
+fn slot_name(id: EffectSlotId, name: String, title: String, enabled: bool, cx: &App) -> AnyElement {
     div()
         .id("name")
         .flex_1()
@@ -280,11 +388,35 @@ fn slot_name(id: EffectSlotId, name: String, title: String, enabled: bool) -> An
         .cursor_pointer()
         .when(!enabled, |name| name.opacity(BYPASSED_OPACITY))
         .tip(title.clone())
+        .control(Role::Button, cx)
         .on_click(move |_, window, cx| {
             ParamEditor::open(ProcessorKey::Effect(id), title.clone(), window, cx);
         })
         .child(name)
         .into_any_element()
+}
+
+/// An effect slot being dragged to another place in the chain.
+#[derive(Clone)]
+pub(crate) struct DraggedSlot {
+    id: EffectSlotId,
+    name: SharedString,
+}
+
+impl Render for DraggedSlot {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let colors = theme(cx).colors;
+        div()
+            .px_2()
+            .py_1()
+            .rounded_sm()
+            .text_xs()
+            .bg(colors.panel_header)
+            .border_1()
+            .border_color(colors.accent)
+            .text_color(colors.text)
+            .child(self.name.clone())
+    }
 }
 
 /// Swaps the slot's processor for `processor`, starting from its defaults.
@@ -349,6 +481,13 @@ fn empty_row(
     };
     slot_frame(colors)
         .id(("empty-slot", position))
+        .drag_over::<DraggedSlot>(move |style, _, _, _| style.bg(colors.selected))
+        .on_drop(move |dragged: &DraggedSlot, _, cx| {
+            // The chain has no gaps: a drop past the end moves to the end.
+            if let Some(to) = count.checked_sub(1) {
+                apply_edit(Edit::MoveEffect { id: dragged.id, to }, cx);
+            }
+        })
         .child(slot_menu("menu", colors, menu))
         .child(
             div()

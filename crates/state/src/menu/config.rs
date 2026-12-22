@@ -124,6 +124,7 @@ const ADD: MenuSpec = MenuSpec {
         item("Channel", C::AddChannel),
         item("Playlist track", C::AddPlaylistTrack),
         SEP,
+        item("Plugin picker", C::PluginPicker),
         item("Manage plugins...", C::ManagePlugins),
     ],
 };
@@ -203,6 +204,9 @@ const TOOLS: MenuSpec = MenuSpec {
         item("Restart audio", C::RestartAudio),
         SEP,
         item("Dump score log to selected pattern", C::DumpScoreLog),
+        SEP,
+        item("Last tweaked: link to controller...", C::LinkLastTweaked),
+        item("Controller links...", C::ControllerLinks),
         SEP,
         item("Command palette", C::CommandPalette),
     ],

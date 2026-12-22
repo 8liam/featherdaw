@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use studio_core::{EditError, EditLabel, PatternId, Project};
+use studio_core::{EditError, EditLabel, PatternId, ProcessorKey, Project};
 use studio_plugin::Registry;
 use studio_project::midi::{MidiScope, save_midi};
 use studio_project::{History, ProjectError, load_project, save_project, user_templates_dir};
@@ -12,13 +12,17 @@ use studio_project::{History, ProjectError, load_project, save_project, user_tem
 use super::audio_edit::edit_audio_file;
 use super::config::DEFAULT_RENDER_SAMPLE_RATE;
 use super::files::{
-    export_package, list_templates, save_template, template_project, unpack_package,
+    edit_preset, export_package, import_flp, list_templates, save_template, save_user_preset,
+    template_project, unpack_package,
 };
-use super::types::{AudioEditSpec, BouncePatternSpec, ConsolidateSpec, Session, SessionCommand};
+use super::pitch_edit::PitchJob;
+use super::types::{
+    AudioEditSpec, BouncePatternSpec, ConsolidateSpec, PitchSpec, Session, SessionCommand,
+};
 use crate::apply::{Applied, apply, apply_batch};
-use crate::catalog::{check_processors, query_catalog};
+use crate::catalog::{check_processors, fill_current_points, query_catalog};
+use crate::chop::{analyze_audio, plan_chop};
 use crate::command::Command;
-use crate::config::{BOUNCE_PATTERN_LABEL, CONSOLIDATE_LABEL};
 use crate::error::{ControlError, Invalid};
 use crate::hints::explain;
 use crate::library::{Library, query_library};
@@ -27,8 +31,8 @@ use crate::protocol::RequestPayload;
 use crate::protocol::config::PROTOCOL_VERSION;
 use crate::query::query;
 use crate::render::{
-    Consolidation, plan_consolidation, plan_pattern_bounce, render_consolidation, render_stems,
-    render_wav,
+    Bounce, Rendered, plan_consolidation, plan_pattern_bounce, plan_resample, render_consolidation,
+    render_stems, render_wav,
 };
 use crate::view::{Response, SessionStatus};
 
@@ -85,7 +89,8 @@ impl Session {
         match payload {
             RequestPayload::Hello { protocol_version } => hello(protocol_version),
             RequestPayload::Status => Ok(Response::Status(self.status())),
-            RequestPayload::Command(command) => {
+            RequestPayload::Command(mut command) => {
+                fill_current_points(&self.registry, &self.project, &mut command);
                 check_processors(&self.registry, &self.project, &command)?;
                 let applied = apply(&mut self.project, command)?;
                 Ok(self.record(applied))
@@ -122,9 +127,10 @@ impl Session {
     fn batch(
         &mut self,
         label: Option<String>,
-        commands: Vec<Command>,
+        mut commands: Vec<Command>,
     ) -> Result<Response, ControlError> {
-        for command in &commands {
+        for command in &mut commands {
+            fill_current_points(&self.registry, &self.project, command);
             check_processors(&self.registry, &self.project, command)?;
         }
         let applied = apply_batch(&mut self.project, label, commands)?;
@@ -151,6 +157,10 @@ impl Session {
             | SessionCommand::NewFromTemplate {
                 discard_unsaved: false,
                 ..
+            }
+            | SessionCommand::ImportFlp {
+                discard_unsaved: false,
+                ..
             } if self.dirty => Err(ControlError::UnsavedNew),
             SessionCommand::New { name, .. } => {
                 self.replace(new_project(name), None);
@@ -162,6 +172,11 @@ impl Session {
                 let project = unpack_package(&path, dir.as_deref())?;
                 self.open(project)
             }
+            SessionCommand::ImportFlp { path, .. } => {
+                let (project, response) = import_flp(&path)?;
+                self.replace(project, None);
+                Ok(response)
+            }
             SessionCommand::NewFromTemplate { template, .. } => {
                 let project = template_project(&template, &self.templates_dir()?)?;
                 self.replace(project, None);
@@ -171,6 +186,15 @@ impl Session {
                 save_template(&self.project, &self.templates_dir()?, name)
             }
             SessionCommand::ListTemplates => Ok(list_templates(&self.templates_dir()?)),
+            SessionCommand::SavePreset { owner, name, tags } => {
+                let key = ProcessorKey::from(owner);
+                let config =
+                    self.project.processor(key).cloned().ok_or_else(|| {
+                        explain(&self.project, EditError::NoProcessor(key).into())
+                    })?;
+                save_user_preset(config, &name, &tags)
+            }
+            SessionCommand::EditPreset { preset, change } => edit_preset(&preset, &change),
             SessionCommand::Save { path } => self.save(path),
             SessionCommand::Render(spec) => {
                 let settings = spec.settings(DEFAULT_RENDER_SAMPLE_RATE)?;
@@ -187,7 +211,23 @@ impl Session {
             }
             SessionCommand::Consolidate(spec) => self.consolidate(&spec),
             SessionCommand::BouncePattern(spec) => self.bounce_pattern(&spec),
-            SessionCommand::EditAudioFile(spec) => self.edit_audio_file(&spec),
+            SessionCommand::Resample(spec) => {
+                let dir = spec.dir(self.path.as_deref())?;
+                let plan = plan_resample(&self.project, &spec, &dir)
+                    .map_err(|error| explain(&self.project, error))?;
+                self.render_and_place(&plan, &dir, spec.sample_rate, spec.tail())
+            }
+            SessionCommand::AnalyzeAudio(spec) => analyze_audio(&self.project, &spec)
+                .map(Response::AudioAnalyzed)
+                .map_err(|error| explain(&self.project, error)),
+            SessionCommand::ChopAudio(spec) => {
+                let applied = plan_chop(&self.project, &spec)
+                    .and_then(|plan| plan.apply(&mut self.project))
+                    .map_err(|error| explain(&self.project, error))?;
+                Ok(self.record(applied))
+            }
+            SessionCommand::EditAudioFile(spec) => self.edit_audio_file(spec),
+            SessionCommand::EditPitch { spec } => self.edit_pitch(spec),
             SessionCommand::Undo => self.step(History::undo),
             SessionCommand::Redo => self.step(History::redo),
         }
@@ -198,57 +238,58 @@ impl Session {
     fn consolidate(&mut self, spec: &ConsolidateSpec) -> Result<Response, ControlError> {
         let dir = spec.dir(self.path.as_deref())?;
         let plan = plan_consolidation(&self.project, &spec.clips, &dir)?;
-        self.render_and_place(plan, &dir, spec.sample_rate, spec.tail, CONSOLIDATE_LABEL)
+        self.render_and_place(&plan, &dir, spec.sample_rate, spec.tail.unwrap_or_default())
     }
 
     /// Renders the pattern, then places the audio as one undo step.
     fn bounce_pattern(&mut self, spec: &BouncePatternSpec) -> Result<Response, ControlError> {
         let dir = spec.dir(self.path.as_deref())?;
         let plan = plan_pattern_bounce(&self.project, spec.pattern, spec.track, spec.start, &dir)?;
-        self.render_and_place(
-            plan,
-            &dir,
-            spec.sample_rate,
-            spec.tail,
-            BOUNCE_PATTERN_LABEL,
-        )
+        self.render_and_place(&plan, &dir, spec.sample_rate, spec.tail.unwrap_or_default())
     }
 
-    /// Renders `plan`, then applies its edits as one undo step. The file is
-    /// removed again if the edits fail.
+    /// Renders `plan`, then applies it as one undo step. The file is removed
+    /// again if that fails.
     fn render_and_place(
         &mut self,
-        plan: Consolidation,
+        plan: &impl Bounce,
         dir: &Path,
         sample_rate: Option<u32>,
-        tail: Option<TailSpec>,
-        label: &str,
+        tail: TailSpec,
     ) -> Result<Response, ControlError> {
-        let (plan, _) = render_consolidation(
-            plan,
+        let report = render_consolidation(
+            plan.song(),
             Arc::clone(&self.registry),
             dir,
             sample_rate.unwrap_or(DEFAULT_RENDER_SAMPLE_RATE),
-            tail.unwrap_or_default(),
+            tail,
         )?;
-        let label = Some(label.to_owned());
-        match apply_batch(&mut self.project, label, plan.commands()) {
-            Ok(applied) => Ok(plan.response(self.record(applied))),
+        let rendered = Rendered {
+            frames: report.frames,
+            peak: report.peak,
+            sample_rate: report.sample_rate,
+        };
+        match plan.apply(&mut self.project, rendered) {
+            Ok(applied) => Ok(self.record(applied)),
             Err(error) => {
-                let _ = std::fs::remove_file(&plan.path);
+                let _ = std::fs::remove_file(&plan.song().path);
                 Err(error)
             }
         }
     }
 
-    /// Writes the edited file, then places it as one undo step when asked.
-    /// A new file is removed again if the placement fails.
-    fn edit_audio_file(&mut self, spec: &AudioEditSpec) -> Result<Response, ControlError> {
-        let edit = edit_audio_file(spec)?;
-        let Some(place) = edit.place.clone() else {
+    /// Writes the edited file, then places it or points a clip or channel at
+    /// it as one undo step when asked. A new file is removed again if that
+    /// fails.
+    fn edit_audio_file(&mut self, spec: AudioEditSpec) -> Result<Response, ControlError> {
+        let edit = spec
+            .resolve(&self.project, self.path.as_deref())
+            .and_then(|job| edit_audio_file(&job))
+            .map_err(|error| explain(&self.project, error))?;
+        let Some(follow_up) = edit.follow_up.clone() else {
             return Ok(edit.response(None));
         };
-        match apply(&mut self.project, place) {
+        match apply(&mut self.project, follow_up) {
             Ok(applied) => {
                 let placed = self.record(applied);
                 Ok(edit.response(Some(&placed)))
@@ -256,6 +297,19 @@ impl Session {
             Err(error) => {
                 edit.discard();
                 Err(explain(&self.project, error))
+            }
+        }
+    }
+
+    /// Runs a pitch request, then applies it as one undo step. The render is
+    /// removed again if that fails.
+    fn edit_pitch(&mut self, spec: PitchSpec) -> Result<Response, ControlError> {
+        let result = PitchJob::plan(&self.project, self.path.as_deref(), spec)?.run()?;
+        match result.finish(&mut self.project) {
+            Ok(applied) => Ok(self.record(applied)),
+            Err(error) => {
+                result.discard();
+                Err(error)
             }
         }
     }

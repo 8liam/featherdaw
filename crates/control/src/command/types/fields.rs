@@ -8,7 +8,9 @@ use studio_core::{
     ChannelId, ClipId, MixerTrackIndex, NoteId, PatternId, PlaylistTrackId, Rgb, Tick,
 };
 
-use crate::model::{ArpSpec, AutomationTargetSpec, CurveSpec, GlideSpec, TrackModeSpec};
+use crate::model::{
+    ArpSpec, AutomationTargetSpec, ChannelIconSpec, CurveSpec, GlideSpec, TrackModeSpec,
+};
 
 /// One channel setting and its value.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -33,7 +35,7 @@ pub enum ChannelSetting {
     RootKey(u8),
     /// Patch of one layer of an Atlas (`openstudio.atlas`) instrument channel.
     AtlasLayer(AtlasLayerSpec),
-    /// Wavetable file of a Prism (`openstudio.prism`) oscillator.
+    /// Wavetable file of a Prism or Wavetable oscillator.
     PrismWavetable(PrismWavetableSpec),
     /// Cut group, 0 to 99, this channel's notes silence: every channel whose
     /// cut_by is the same group stops. 0 is none.
@@ -57,11 +59,33 @@ pub enum ChannelSetting {
     /// Share of the global swing this channel follows, 0 (straight) to 1
     /// (FL's channel Swing mix). New channels have 1.
     SwingMix(f32),
+    /// How late the notes play, 0 to 1 step.
+    TimeShift(f32),
     /// Arpeggiator settings; fields left out keep their value.
     Arp(ArpSpec),
+    /// Mixer track (0 is master, inserts 1 to 32) whose note-reading
+    /// effects also get this instrument channel's notes, scheduled and live,
+    /// like FL's channel MIDI out into Pitcher: a pitch corrector there in
+    /// MIDI target mode pulls the voice to the held note. The channel's own
+    /// instrument still plays them (mute it to hear only the voice). Null
+    /// stops forwarding. Instrument channels only.
+    NoteTarget(#[schemars(with = "Option<u16>")] Option<MixerTrackIndex>),
     /// Children of a layer channel, in order; each must be an existing
     /// channel that is not a layer.
     LayerChildren(#[schemars(with = "Vec<u32>")] Vec<ChannelId>),
+    /// Button icon.
+    Icon(ChannelIconSpec),
+    /// Mute lock: solos skip it.
+    MuteLocked(bool),
+    /// Steps the channel loops over in every pattern, 1 to 512, so lanes of
+    /// different lengths play against each other; null follows the pattern.
+    LoopSteps(Option<u32>),
+    /// loop_steps in bars of the time signature.
+    LoopBars(u32),
+    /// loop_steps in beats of the time signature.
+    LoopBeats(u32),
+    /// Rack filter group name, up to 32 characters; null is unsorted.
+    Group(Option<String>),
 }
 
 /// The patch one Atlas layer plays.
@@ -74,11 +98,11 @@ pub struct AtlasLayerSpec {
     pub patch: Option<AtlasPatchSpec>,
 }
 
-/// The wavetable file one or both Prism oscillators import.
+/// The wavetable file one or both oscillators of a Prism or Wavetable import.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PrismWavetableSpec {
-    /// Oscillator: a, b or both.
+    /// Oscillator: a (Wavetable: 1), b (2) or both.
     pub oscillator: PrismOscillator,
     /// Audio file inside a library folder (frames of 2048 samples, or one
     /// cycle), which also selects the oscillator's Imported table; null
@@ -147,6 +171,43 @@ pub enum PresetSpec {
     File {
         /// Absolute path.
         path: PathBuf,
+    },
+}
+
+/// How far randomize_processor moves the parameters.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum RandomAmountSpec {
+    /// Nudge continuous knobs a little; choices and switches stay.
+    Subtle,
+    /// Any value in each range; feedback and resonance stay below the top.
+    Wild,
+}
+
+impl From<RandomAmountSpec> for studio_plugin::RandomAmount {
+    fn from(amount: RandomAmountSpec) -> Self {
+        match amount {
+            RandomAmountSpec::Subtle => Self::Subtle,
+            RandomAmountSpec::Wild => Self::Wild,
+        }
+    }
+}
+
+/// A change to a saved preset.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
+pub enum PresetChange {
+    /// Rename a user preset: the name inside and the file name.
+    Rename {
+        /// New name, 1 to 64 characters.
+        name: String,
+    },
+    /// Delete a user preset file.
+    Delete,
+    /// Star or unstar a factory or user preset.
+    Favourite {
+        /// True stars it, false unstars it.
+        favourite: bool,
     },
 }
 
@@ -227,6 +288,12 @@ pub enum PlaylistTrackSetting {
     Muted(bool),
     /// Track mode: normal, audio or instrument.
     Mode(TrackModeSpec),
+    /// Mute lock: solos skip it.
+    MuteLocked(bool),
+    /// Header icon.
+    Icon(ChannelIconSpec),
+    /// Sub-track of the track above.
+    Grouped(bool),
 }
 
 /// One peak controller setting and its value.
@@ -267,8 +334,7 @@ pub enum MixerSetting {
     Muted(bool),
     /// Soloed or not.
     Solo(bool),
-    /// Mixer track index this one outputs to; not itself, and the routing
-    /// must not loop. Inserts output to 0 (master) by default.
+    /// Track this one outputs to; must not loop. Default 0 (master).
     RouteTo(#[schemars(with = "u16")] MixerTrackIndex),
     /// Polarity of both sides flipped or not.
     PhaseInverted(bool),
@@ -276,18 +342,19 @@ pub enum MixerSetting {
     SwapStereo(bool),
     /// Stereo width, -1 (mono) to 1 (side doubled); 0 leaves it unchanged.
     StereoSeparation(f32),
-    /// FX master switch: true skips the whole effect chain, keeping each
-    /// slot's own enabled state.
+    /// FX master switch: true skips the effect chain.
     EffectsBypassed(bool),
-    /// Armed for recording. Inserts only. Recording audio takes the input
-    /// of the first armed insert that has one, and its clip plays through it.
+    /// Armed for recording. Inserts only; audio records the input of the
+    /// first armed insert with one.
     Armed(bool),
-    /// Stereo input pair of the audio input device, 0 (inputs 1 and 2) to
-    /// 15, or null for none. Inserts only.
+    /// Input pair, 0 (inputs 1 and 2) to 15, or null. Inserts only.
     Input(Option<u8>),
-    /// When the input plays live through the track's effects: off, on, or
-    /// auto (while armed). Inserts only. Needs an input.
+    /// Input monitoring: off, on or auto (while armed). Inserts only.
     Monitor(MonitorModeSpec),
+    /// True prints effects into takes. Inserts only.
+    RecordWet(bool),
+    /// Name icon.
+    Icon(ChannelIconSpec),
 }
 
 /// When a mixer track plays its live input.
@@ -336,7 +403,7 @@ pub enum EffectSetting {
 }
 
 /// A note to write.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct NoteSpec {
     /// Start in ticks from the pattern start (not the song start).
@@ -368,6 +435,53 @@ pub struct NoteSpec {
     /// Color group, 0 to 15; defaults to 0.
     #[serde(default)]
     pub color: Option<u8>,
+    /// Detune in cents, -120 to 120; defaults to 0. Samplers and built-in
+    /// instruments play it; hosted plugins play the key.
+    #[serde(default)]
+    pub fine_pitch: Option<f32>,
+    /// Note group: notes sharing it select together.
+    #[serde(default)]
+    pub group: Option<u32>,
+    /// Accent: plays 0.25 louder.
+    #[serde(default)]
+    pub accent: bool,
+    /// Pitch curve while the note sounds: [ticks after its start,
+    /// semitones -96 to 96] points in time order, joined by lines.
+    #[serde(default)]
+    #[schemars(with = "Vec<[f32; 2]>")]
+    pub bend: Vec<(u64, f32)>,
+    /// Pressure curve like bend, 0 to 1.
+    #[serde(default)]
+    #[schemars(with = "Vec<[f32; 2]>")]
+    pub pressure: Vec<(u64, f32)>,
+    /// Brightness curve like bend, 0 to 1; 0.5 is neutral.
+    #[serde(default)]
+    #[schemars(with = "Vec<[f32; 2]>")]
+    pub timbre: Vec<(u64, f32)>,
+}
+
+/// What transform_steps does.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum StepOpSpec {
+    /// Move every step by `by` steps (negative is left), wrapping.
+    Shift {
+        /// Steps to move.
+        by: i64,
+    },
+    /// Play the steps back to front.
+    Reverse,
+    /// Replace the steps with random ones; the same seed gives the same steps.
+    Randomize {
+        /// Random seed.
+        seed: u64,
+        /// Share of steps on, 0 to 1; default 0.5.
+        #[serde(default)]
+        density: Option<f32>,
+        /// Velocity, 0 to 1; default 0.8.
+        #[serde(default)]
+        velocity: Option<f32>,
+    },
 }
 
 /// How written notes combine with a lane's existing notes.
@@ -412,7 +526,7 @@ pub struct PatternClipSpec {
     /// Playlist track id from project_snapshot.
     #[schemars(with = "u32")]
     pub track: PlaylistTrackId,
-    /// Pattern id, from project_snapshot or the create_pattern result.
+    /// Pattern id, from project_snapshot or create_pattern.
     #[schemars(with = "u32")]
     pub pattern: PatternId,
     /// Start in ticks from the song start.
@@ -481,18 +595,133 @@ pub struct ClipPlacement {
     pub start: Tick,
 }
 
-/// How load_slicer_loop cuts a loop.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+/// Where audio is cut into slices.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "mode", rename_all = "snake_case", deny_unknown_fields)]
 pub enum SliceSpec {
     /// One slice per detected transient (default).
-    #[default]
-    Onsets,
+    Onsets {
+        /// 0 (strongest hits only) to 1; defaults to 0.5.
+        #[serde(default)]
+        sensitivity: Option<f32>,
+        /// Shortest slice, 20 (default) to 5000 ms.
+        #[serde(default)]
+        min_length_ms: Option<f64>,
+    },
     /// Equal parts.
     Grid {
         /// Number of parts, 1 to 64.
         slices: u32,
     },
+    /// One slice every so many beats.
+    Beats {
+        /// Beats per slice, 0.0625 to 64.
+        beats: f64,
+        /// Loop tempo; defaults to the detected one, else the project's.
+        #[serde(default)]
+        bpm: Option<f64>,
+    },
+    /// Exactly these slices: add, move or delete markers.
+    Markers {
+        /// 1 to 64 slice starts in seconds.
+        starts_secs: Vec<f64>,
+    },
+    /// One slice per syllable or sung note, without the pauses.
+    Syllables {
+        /// As for onsets.
+        #[serde(default)]
+        sensitivity: Option<f32>,
+        /// As for onsets; at least 80.
+        #[serde(default)]
+        min_length_ms: Option<f64>,
+    },
+    /// Exactly these parts, which may leave gaps or overlap.
+    Ranges {
+        /// 1 to 64 [start, end] pairs in seconds.
+        ranges_secs: Vec<(f64, f64)>,
+    },
+}
+
+/// Which slice each hit of a chop pattern plays, counted from 0.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "mode", rename_all = "snake_case", deny_unknown_fields)]
+pub enum ChopOrderSpec {
+    /// The loop's own order, repeated.
+    #[default]
+    Original,
+    /// These slices, repeated.
+    Sequence {
+        /// Slice indices.
+        slices: Vec<usize>,
+    },
+    /// Random slices, never one twice in a row.
+    Random {
+        /// The same seed gives the same slices.
+        seed: u64,
+        /// Share of hits turned into 1/32 rolls, 0 (default) to 1.
+        #[serde(default)]
+        roll_chance: Option<f32>,
+    },
+}
+
+/// A stutter: one hit repeated until the next hit at most.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ChopRollSpec {
+    /// Hit index from 0.
+    pub hit: usize,
+    /// 2 to 64.
+    pub repeats: u32,
+    /// Ticks between repeats: 24 (default) is 1/16, 12 is 1/32.
+    #[serde(default)]
+    #[schemars(with = "Option<u64>")]
+    pub step: Option<Tick>,
+    /// Pitch ramp: semitones added per repeat.
+    #[serde(default)]
+    pub semitones: Option<f64>,
+}
+
+/// A chop pattern request.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ChopPatternSpec {
+    /// Loop Slicer channel, as from chop_audio.
+    #[schemars(with = "u32")]
+    pub channel: ChannelId,
+    /// Pattern whose notes for this channel are replaced; omitted adds one.
+    #[serde(default)]
+    #[schemars(with = "Option<u32>")]
+    pub pattern: Option<PatternId>,
+    /// Default original.
+    #[serde(default)]
+    pub order: ChopOrderSpec,
+    /// Ticks between hits, default 48 (1/8).
+    #[serde(default)]
+    #[schemars(with = "Option<u64>")]
+    pub grid: Option<Tick>,
+    /// Hit starts in ticks instead of a grid.
+    #[serde(default)]
+    #[schemars(with = "Vec<u64>")]
+    pub rhythm: Vec<Tick>,
+    /// Ticks to fill; default one pass of the order, or whole bars.
+    #[serde(default)]
+    #[schemars(with = "Option<u64>")]
+    pub length: Option<Tick>,
+    /// Semitones per hit, -24 to 24, repeated.
+    #[serde(default)]
+    pub pitches: Vec<f64>,
+    /// Stutters.
+    #[serde(default)]
+    pub rolls: Vec<ChopRollSpec>,
+}
+
+impl Default for SliceSpec {
+    fn default() -> Self {
+        Self::Onsets {
+            sensitivity: None,
+            min_length_ms: None,
+        }
+    }
 }
 
 /// Kind of internal controller to create, with what it reads.
@@ -540,6 +769,35 @@ pub enum LfoShapeSpec {
     Saw,
     /// Square.
     Square,
+}
+
+/// An LFO fill.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct LfoFillSpec {
+    /// From the envelope start.
+    #[schemars(with = "u64")]
+    pub start: Tick,
+    /// After start.
+    #[schemars(with = "u64")]
+    pub end: Tick,
+    /// Wave.
+    #[serde(default)]
+    pub shape: LfoShapeSpec,
+    /// Beats per cycle.
+    pub rate: f64,
+    /// 0 to 1, default 1.
+    #[serde(default)]
+    pub amplitude: Option<f32>,
+    /// Default 0.5.
+    #[serde(default)]
+    pub center: Option<f32>,
+    /// Cycles, 0 to 1.
+    #[serde(default)]
+    pub phase: Option<f64>,
+    /// -1 to 1.
+    #[serde(default)]
+    pub tension: Option<f32>,
 }
 
 /// A controller LFO, replaced as a whole.

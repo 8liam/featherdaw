@@ -7,15 +7,17 @@ use gpui::{
 };
 use studio_core::ProcessorKey;
 use studio_plugin::builtin::{PRISM_ID, editor_layout, layout_spec};
-use studio_plugin::layout::{LayoutWidth, ParamLayout};
-use studio_plugin::{ParamDescriptor, PluginError};
+use studio_plugin::layout::{EditorAccent, LayoutWidth, ParamLayout};
+use studio_plugin::{ParamDescriptor, PluginError, Readout};
 use studio_state::{AppState, ProjectEvent};
 use studio_ui::ThemeColors;
 
 use super::config::*;
-use super::layout_view::has_analyzer;
+use super::layout_view::{dialog_width, is_live};
+use super::live::LiveParams;
 use super::prism::{self, PrismState};
 use super::types::ParamEditor;
+use crate::plugin_sandbox::crash_badge;
 
 impl ParamEditor {
     /// Opens a dialog with the parameters of `key`.
@@ -26,14 +28,7 @@ impl ParamEditor {
             .project()
             .processor(key)
             .map(|config| config.processor.clone());
-        let width = match processor.as_ref().map(|processor| processor.as_str()) {
-            Some(PRISM_ID) => prism::DIALOG_WIDTH,
-            processor => dialog_width(
-                processor
-                    .and_then(layout_spec)
-                    .map_or(LayoutWidth::Medium, |spec| spec.width),
-            ),
-        };
+        let width = Self::dialog_width(processor.as_ref().map(|processor| processor.as_str()));
         let editor = cx.new(|cx| {
             let mut editor = Self::new(key, cx);
             editor.title = title.into();
@@ -47,27 +42,56 @@ impl ParamEditor {
         });
     }
 
-    pub(crate) fn new(key: ProcessorKey, cx: &mut Context<Self>) -> Self {
+    /// Width of the dialog that shows the editor of `processor`.
+    pub fn dialog_width(processor: Option<&str>) -> f32 {
+        match processor {
+            Some(PRISM_ID) => prism::DIALOG_WIDTH,
+            processor => dialog_width(
+                processor
+                    .and_then(layout_spec)
+                    .map_or(LayoutWidth::Medium, |spec| spec.width),
+            ),
+        }
+    }
+
+    /// Opens tab `tab` of the layout.
+    pub fn show_tab(&mut self, tab: usize) {
+        self.tab = tab;
+    }
+
+    /// The editor of `key`, showing its first tab.
+    pub fn new(key: ProcessorKey, cx: &mut Context<Self>) -> Self {
         let app = AppState::global(cx);
         let (project, engine) = (app.project.clone(), app.engine.clone());
         Self {
             key,
             title: SharedString::default(),
             current: None,
+            browser: None,
+            ab: Default::default(),
             tab: 0,
             layout: None,
             visual: None,
             prism: PrismState::default(),
+            slicer: Default::default(),
+            slackline: Default::default(),
+            weave: Default::default(),
             refresh: None,
             analyzer_refresh: None,
             _subscriptions: [
-                cx.subscribe(&project, |_, _, event, cx| {
+                cx.subscribe(&project, |this, _, event, cx| {
                     if !matches!(event, ProjectEvent::Saved) {
+                        // A drag that ends where it began commits nothing;
+                        // its value must not hide a later change, such as
+                        // an undo.
+                        LiveParams::clear_owner(this.key, cx);
                         cx.notify();
                     }
                 }),
                 // Instances, and so parameter lists, appear on the bridge's next tick.
                 cx.observe(&engine, |_, _, cx| cx.notify()),
+                // Pictures follow a control while it is dragged.
+                cx.observe_global::<LiveParams>(|_, cx| cx.notify()),
             ],
         }
     }
@@ -88,7 +112,7 @@ impl ParamEditor {
 }
 
 impl ParamEditor {
-    /// Starts or stops the repaint timer a live analyzer needs.
+    /// Starts or stops the repaint timer a live display needs.
     fn keep_refreshing(&mut self, analyzer: bool, cx: &mut Context<Self>) {
         if !analyzer {
             self.analyzer_refresh = None;
@@ -105,14 +129,6 @@ impl ParamEditor {
                 }
             }
         }));
-    }
-}
-
-fn dialog_width(width: LayoutWidth) -> f32 {
-    match width {
-        LayoutWidth::Narrow => NARROW_WIDTH,
-        LayoutWidth::Medium => MEDIUM_WIDTH,
-        LayoutWidth::Wide => WIDE_WIDTH,
     }
 }
 
@@ -136,23 +152,43 @@ impl Render for ParamEditor {
             PluginError::UnknownProcessor(_) => NOT_INSTALLED.to_owned(),
             error => error.to_string(),
         });
+        // A layout that shows the gain meters itself takes the place of the
+        // row over it.
+        let own_meters = loaded.as_ref().is_some_and(|(params, _)| {
+            self.layout(config.processor.as_str(), params)
+                .has_gain_meters()
+        });
+        let readout =
+            readout.filter(|readout| !(own_meters && matches!(readout, Readout::Gain(_))));
         let window_state = loaded.as_ref().and_then(|(_, window)| *window);
         let bar = self.wrapper_bar(&config, window_state, colors, cx);
+        let browser = self.browser_panel(colors, cx);
         let sampler = self.sampler_row(&config, colors, cx);
-        let slicer = self.slicer_row(&config, colors, cx);
+        let slicer = self.slicer_rows(&config, colors, cx);
+        let slackline = self.slackline_rows(&config, colors, cx);
         let pads = self.pads_row(&config, cx);
+        let weave = self.weave_rows(&config, colors, cx);
         let atlas = self.atlas_rows(&config, cx);
+        // Prism shows its files on a page of its own editor.
+        let wavetables = (config.processor.as_str() != PRISM_ID)
+            .then(|| self.wavetable_rows(&config, colors, cx))
+            .flatten();
         let visual = self.visual_row(&config, colors, window, cx);
-        let readout = readout.map(|readout| self.readout_row(readout, colors, cx));
+        let readout = readout.map(|readout| self.readout_row(&config, readout, colors, cx));
         let column = div()
             .flex()
             .flex_col()
             .gap(px(GAP))
             .child(bar)
+            .children(crash_badge(key, cx))
+            .children(browser)
             .children(sampler)
             .children(slicer)
+            .children(slackline)
             .children(pads)
+            .children(weave)
             .children(atlas)
+            .children(wavetables)
             .children(visual)
             .children(readout);
         let Some((params, _)) = loaded else {
@@ -164,13 +200,17 @@ impl Render for ParamEditor {
                 .child(message(NO_PARAMS.to_owned(), colors))
                 .into_any_element();
         }
+        // The page takes the editor's accent; the bar over it is the app's.
+        let accent = self.layout(config.processor.as_str(), &params).accent;
+        let colors = accented(colors, accent);
         if config.processor.as_str() == PRISM_ID {
             self.keep_refreshing(false, cx);
-            let body = self.prism_body(&config, &params, cx);
+            let body = self.prism_body(&config, &params, colors, cx);
             return column.child(body).into_any_element();
         }
         let selected = self.tab;
         let layout = self.layout(config.processor.as_str(), &params);
+        let width = layout.width;
         let titles: Vec<SharedString> = layout
             .tabs
             .iter()
@@ -180,9 +220,21 @@ impl Render for ParamEditor {
         let Some(page) = layout.tabs.get(tab).cloned() else {
             return column.into_any_element();
         };
-        self.keep_refreshing(has_analyzer(&page), cx);
-        let body = self.layout_body(&config, &params, titles, tab, &page, colors, cx);
+        self.keep_refreshing(is_live(&page), cx);
+        let height = (f32::from(window.viewport_size().height) - BODY_MARGIN)
+            .clamp(BODY_MIN_HEIGHT, BODY_MAX_HEIGHT);
+        let body = self.layout_body(
+            &config, &params, titles, tab, &page, width, height, colors, cx,
+        );
         column.child(body).into_any_element()
+    }
+}
+
+/// `colors` in the accent an editor declares, as the theme shows it.
+fn accented(colors: ThemeColors, accent: Option<EditorAccent>) -> ThemeColors {
+    match accent {
+        Some(EditorAccent::Aqua) => colors.with_accent(colors.aqua),
+        None => colors,
     }
 }
 

@@ -6,6 +6,7 @@ use crate::error::EditError;
 use crate::ids::PatternId;
 use crate::project::{ClipSource, LaunchContent, Pattern, Project};
 
+use super::automation;
 use super::notes::normalize_lanes;
 use super::performance::take_slots;
 use super::util::{check_insert_index, compound};
@@ -25,6 +26,13 @@ pub(super) fn add(
     let id = pattern.id;
     if project.pattern(id).is_some() {
         return Err(EditError::DuplicateId(u64::from(id.0)));
+    }
+    if let Some(lane) = pattern
+        .lanes
+        .iter()
+        .find(|lane| project.channel(lane.channel).is_none())
+    {
+        return Err(EditError::ChannelNotFound(lane.channel));
     }
     normalize_lanes(&mut pattern);
     project.patterns.insert(index, pattern);
@@ -56,6 +64,21 @@ pub(super) fn remove(project: &mut Project, id: PatternId) -> Result<Edit, EditE
         },
         &mut restore,
     );
+
+    // Its envelopes go with it, last first, so undo puts each back in place.
+    let owned: Vec<_> = project
+        .automation
+        .iter()
+        .filter(|envelope| envelope.pattern == Some(id))
+        .map(|envelope| envelope.id)
+        .collect();
+    let mut envelopes = owned
+        .into_iter()
+        .rev()
+        .map(|envelope| automation::remove(project, envelope))
+        .collect::<Result<Vec<_>, _>>()?;
+    envelopes.reverse();
+    restore.extend(envelopes);
 
     Ok(compound(labels::REMOVE_PATTERN, restore))
 }

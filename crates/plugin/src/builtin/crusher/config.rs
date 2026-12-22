@@ -47,3 +47,9 @@ pub(super) const SMOOTH_Q: f64 = 0.707;
 pub(super) const JITTER_SPAN: f64 = 0.9;
 /// Seed of the dither and jitter noise.
 pub(super) const NOISE_SEED: u32 = 0x5eed_c0de;
+
+/// Editor picture: the test tone's frequency, the cycles shown, and the
+/// points drawn, enough to show each held step.
+pub(super) const PICTURE_TONE_HZ: f64 = 440.0;
+pub(super) const PICTURE_CYCLES: f64 = 2.0;
+pub(super) const PICTURE_POINTS: usize = 480;

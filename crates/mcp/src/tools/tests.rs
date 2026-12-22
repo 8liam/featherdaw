@@ -4,7 +4,7 @@ use serde_json::Value;
 use studio_control::{Command, NoteSpec};
 
 use super::all_tools;
-use super::registry::prune_defs;
+use super::registry::{compact_schema, prune_defs, strip_def_descriptions};
 use super::variant::tagged;
 use crate::config::{SHARED_CONVENTION_PHRASES, TOOL_LIST_BUDGET_BYTES};
 
@@ -98,12 +98,21 @@ fn tool_names_are_unique_and_cover_the_design() {
         "edit_pattern",
         "describe_ui",
         "set_edit_patterns_in",
+        "set_ghost_notes",
         "clone_playlist_track",
         "delete_playlist_track",
         "make_clips_unique",
+        "chop_clips",
+        "solo_playlist_track",
+        "transpose_pattern",
+        "transform_notes",
+        "auto_name_playlist_track",
         "set_clip_source",
         "set_audio_clip_fades",
         "set_audio_clip_stretch",
+        "set_audio_clip_gain",
+        "set_clips_muted",
+        "fit_audio_clip_to_tempo",
         "add_time_marker",
         "set_time_marker",
         "delete_time_marker",
@@ -119,10 +128,13 @@ fn tool_names_are_unique_and_cover_the_design() {
         "set_build",
         "set_render",
         "set_swing",
+        "set_mpe",
         "clone_channel",
         "move_channel",
         "fill_steps",
+        "transform_steps",
         "assign_free_mixer_track",
+        "rename_channel_group",
         "export_midi",
         "import_midi",
         "link_controller",
@@ -130,23 +142,40 @@ fn tool_names_are_unique_and_cover_the_design() {
         "list_controller_links",
         "dump_score_log",
         "set_effect_impulse",
+        "set_stutter_pattern",
+        "edit_chain",
         "load_slicer_loop",
         "load_drum_pad",
         "load_grain_sample",
         "load_preset",
         "list_presets",
+        "randomize_processor",
+        "save_preset",
+        "edit_preset",
         "dump_slices",
+        "analyze_audio",
+        "chop_audio",
+        "chop_pattern",
+        "resample",
         "export_package",
         "edit_audio_file",
         "open_audio_editor",
+        "edit_pitch",
+        "open_pitch_editor",
         "read_visualizer",
+        "read_effect_meters",
         "open_package",
+        "import_flp",
         "new_from_template",
         "save_template",
         "list_templates",
         "select_take",
         "set_record_filter",
         "set_theme",
+        "set_plugin_sandbox",
+        "reload_plugin",
+        "set_sandbox_default",
+        "set_pitch_correction",
     ] {
         assert!(names.contains(&expected), "missing {expected}");
     }
@@ -534,4 +563,120 @@ fn documented_formula_examples_parse_and_evaluate() {
     for (text, _) in FORMULA_EXAMPLES {
         assert!(docs.contains(text), "docs/mcp.md lacks {text}");
     }
+}
+
+/// Every string `description` under `value`, outside data keywords.
+fn descriptions(value: &Value) -> usize {
+    match value {
+        Value::Object(object) => {
+            usize::from(object.get("description").is_some_and(Value::is_string))
+                + object
+                    .iter()
+                    .filter(|(key, _)| key.as_str() != "default")
+                    .map(|(_, child)| descriptions(child))
+                    .sum::<usize>()
+        }
+        Value::Array(items) => items.iter().map(descriptions).sum(),
+        _ => 0,
+    }
+}
+
+#[test]
+fn batch_tools_keep_their_own_descriptions_and_drop_the_commands() {
+    let tools = all_tools().tools();
+    for name in ["apply_batch", "mix_apply_suggestions"] {
+        let tool = tools.iter().find(|tool| tool.name == name).unwrap();
+        let schema = tool.input_schema.as_ref();
+        let defs = schema.get("$defs").expect("command definitions");
+        assert!(
+            defs.as_object().is_some_and(|defs| !defs.is_empty()),
+            "{name}"
+        );
+        assert_eq!(descriptions(defs), 0, "{name}");
+        let properties = schema.get("properties").expect("properties");
+        assert!(descriptions(properties) > 0, "{name}");
+    }
+}
+
+#[test]
+fn stripping_descriptions_keeps_fields_named_description_and_data() {
+    let mut schema = serde_json::json!({
+        "$defs": {
+            "Clip": {
+                "description": "A clip.",
+                "properties": {
+                    "description": {"type": "string", "description": "Its text."},
+                    "mode": {"default": {"description": "kept"}, "type": "object"}
+                }
+            }
+        }
+    })
+    .as_object()
+    .unwrap()
+    .clone();
+    strip_def_descriptions(&mut schema);
+    assert_eq!(
+        Value::Object(schema),
+        serde_json::json!({
+            "$defs": {
+                "Clip": {
+                    "properties": {
+                        "description": {"type": "string"},
+                        "mode": {"default": {"description": "kept"}, "type": "object"}
+                    }
+                }
+            }
+        })
+    );
+}
+
+#[test]
+fn compacting_drops_only_what_adds_nothing() {
+    let mut schema = serde_json::json!({
+        "properties": {
+            "format": {"type": "integer", "format": "uint8", "minimum": 0, "maximum": 255},
+            "name": {"type": ["string", "null"], "default": null, "description": "Its name."},
+            "gain": {"type": "number", "format": "float", "default": 1.0},
+            "bare": {"oneOf": [
+                {"type": "string", "const": "a"},
+                {"type": "string", "const": "b"}
+            ]},
+            "documented": {"oneOf": [
+                {"type": "string", "const": "a", "description": "First."},
+                {"type": "string", "const": "b"}
+            ]}
+        }
+    });
+    compact_schema(&mut schema);
+    assert_eq!(
+        schema,
+        serde_json::json!({
+            "properties": {
+                "format": {"type": "integer", "minimum": 0, "maximum": 255},
+                "name": {"type": ["string", "null"], "description": "Its name."},
+                "gain": {"type": "number", "default": 1.0},
+                "bare": {"type": "string", "enum": ["a", "b"]},
+                "documented": {"oneOf": [
+                    {"type": "string", "const": "a", "description": "First."},
+                    {"type": "string", "const": "b"}
+                ]}
+            }
+        })
+    );
+}
+
+#[test]
+fn planned_commands_need_only_an_op() {
+    let tools = all_tools().tools();
+    let command = |name: &str| {
+        let tool = tools.iter().find(|tool| tool.name == name).unwrap();
+        tool.input_schema["$defs"]["Command"].clone()
+    };
+    assert_eq!(
+        command("mix_apply_suggestions")["required"],
+        serde_json::json!(["op"])
+    );
+    // apply_batch still spells out every command.
+    let spelled_out = command("apply_batch");
+    assert!(spelled_out["oneOf"].as_array().unwrap().len() > 50);
 }

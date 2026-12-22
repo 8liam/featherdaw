@@ -6,6 +6,8 @@ use studio_core::{PanelKind, Snap};
 use studio_ui::FlIcon;
 
 pub(crate) const KEY_CONTEXT: &str = "Toolbar";
+/// Name a screen reader speaks for the panel.
+pub(crate) const PANEL_LABEL: &str = "Toolbar";
 
 // Layout. Two rows like FL's default toolbar.
 pub(crate) const ROW_HEIGHT: f32 = 28.0;
@@ -44,6 +46,11 @@ pub(crate) const SAVE: ButtonSpec = ("save", FlIcon::Save, "Save");
 pub(crate) const RENDER: ButtonSpec = ("render", FlIcon::Render, "Export WAV");
 
 // Transport.
+/// What a screen reader says for the play mode and the tempo digits.
+pub(crate) const PATTERN_MODE_VALUE: &str = "Pattern mode";
+pub(crate) const SONG_MODE_VALUE: &str = "Song mode";
+pub(crate) const TEMPO_LABEL: &str = "Tempo";
+pub(crate) const TEMPO_FRACTION_LABEL: &str = "Tempo thousandths";
 pub(crate) const PLAY_MODE_HINT: &str = "Pattern / song mode";
 pub(crate) const PLAY_MODE_WIDTH: f32 = 30.0;
 /// Square size of the PAT and SONG glyphs, one per half of the switch.
@@ -78,6 +85,13 @@ pub(crate) const MONITOR_BAR_LENGTH: f32 = 108.0;
 pub(crate) const CPU_REFRESH: Duration = Duration::from_millis(250);
 pub(crate) const CPU_WIDTH: f32 = 96.0;
 pub(crate) const CPU_HINT: &str = "Audio CPU load";
+/// Follows the underrun count in the CPU panel.
+pub(crate) const XRUN_LABEL: &str = "xr";
+/// Follows the underrun count in the CPU panel's tooltip.
+pub(crate) const XRUN_HINT: &str =
+    "underruns since start. A larger audio buffer in the settings helps.";
+/// Highest underrun count the CPU panel has room for.
+pub(crate) const XRUN_SHOWN_MAX: u32 = 99;
 pub(crate) const CPU_BAR_HEIGHT: f32 = 3.0;
 /// Samples kept for the scrolling CPU graph.
 pub(crate) const CPU_HISTORY: usize = 24;

@@ -2,7 +2,7 @@
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use studio_core::{ChannelId, EffectSlotId, MixerTrackIndex};
+use studio_core::{ChannelId, ClipId, EffectSlotId, MixerTrackIndex};
 
 /// The project item that owns a processor.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -10,52 +10,82 @@ use studio_core::{ChannelId, EffectSlotId, MixerTrackIndex};
 pub enum ProcessorOwner {
     /// An instrument channel.
     Channel {
-        /// Channel id, from project_snapshot or the add_*_channel result.
+        /// Channel id.
         #[schemars(with = "u32")]
         channel: ChannelId,
     },
     /// An effect slot on a mixer track.
     Effect {
-        /// Effect slot id, from add_effect, get_mixer_track or project_snapshot.
+        /// Effect slot id.
         #[schemars(with = "u64")]
         slot: EffectSlotId,
     },
 }
 
-/// What an automation envelope drives. Envelope values are knob positions
-/// from 0 to 1, mapped onto the target's range.
+/// What plays an audio file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum SampleTargetSpec {
+    /// Audio clip id; only this clip changes.
+    Clip(#[schemars(with = "u64")] ClipId),
+    /// Id of a channel that plays an audio file.
+    Channel(#[schemars(with = "u32")] ChannelId),
+}
+
+/// What an envelope drives; values are knob positions 0 to 1.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "target", rename_all = "snake_case")]
 pub enum AutomationTargetSpec {
     /// Channel volume.
     ChannelVolume {
-        /// Channel id, from project_snapshot or the add_*_channel result.
+        /// Channel id.
         #[schemars(with = "u32")]
         channel: ChannelId,
     },
     /// Channel pan.
     ChannelPan {
-        /// Channel id, from project_snapshot or the add_*_channel result.
+        /// Channel id.
         #[schemars(with = "u32")]
         channel: ChannelId,
     },
     /// Channel pitch.
     ChannelPitch {
-        /// Channel id, from project_snapshot or the add_*_channel result.
+        /// Channel id.
         #[schemars(with = "u32")]
         channel: ChannelId,
     },
     /// Mixer track volume.
     MixerVolume {
-        /// Mixer track index: 0 is master, inserts are 1 to 32.
+        /// Mixer track; 0 is master.
         #[schemars(with = "u16")]
         track: MixerTrackIndex,
     },
     /// Mixer track pan.
     MixerPan {
-        /// Mixer track index: 0 is master, inserts are 1 to 32.
+        /// Mixer track; 0 is master.
         #[schemars(with = "u16")]
         track: MixerTrackIndex,
+    },
+    /// Level of an existing send, 0 to 2 gain.
+    SendLevel {
+        /// Sending track.
+        #[schemars(with = "u16")]
+        track: MixerTrackIndex,
+        /// Receiving track.
+        #[schemars(with = "u16")]
+        to: MixerTrackIndex,
+    },
+    /// Effect slot wet mix.
+    EffectMix {
+        /// Slot id.
+        #[schemars(with = "u64")]
+        slot: EffectSlotId,
+    },
+    /// Effect slot on (from 0.5) or off; fades.
+    EffectEnabled {
+        /// Slot id.
+        #[schemars(with = "u64")]
+        slot: EffectSlotId,
     },
     /// A parameter of an instrument or effect.
     ProcessorParam {
@@ -64,7 +94,7 @@ pub enum AutomationTargetSpec {
         /// Parameter id from get_processor_params.
         param: u32,
     },
-    /// Song tempo.
+    /// Song tempo: knob 0 is 60 bpm, 1 is 180 bpm.
     Tempo,
 }
 
@@ -81,6 +111,10 @@ pub enum CurveSpec {
     Smooth,
     /// Equal steps; tension sets how many.
     Stairs,
+    /// S-curve; tension bends it.
+    Double,
+    /// Square wave; tension sets pulses.
+    Pulse,
 }
 
 /// How a note glides in pitch (FL's Slide and Porta flags).
@@ -96,6 +130,34 @@ pub enum GlideSpec {
     /// Glides from the channel's previous key over its slide_ms (samplers,
     /// Thump and Synth).
     Portamento,
+}
+
+/// How MIDI input finds the channels that carry one note each (MPE).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum MpeModeSpec {
+    /// Zones the controller announces.
+    Auto,
+    /// Never.
+    Off,
+    /// Master channel 1, members up from 2.
+    Lower,
+    /// Master channel 16, members down from 15.
+    Upper,
+}
+
+/// What a time marker does when song playback reaches it (FL's marker
+/// menu).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum MarkerActionSpec {
+    /// Only names a point.
+    #[default]
+    None,
+    /// Song playback jumps to the next marker.
+    Skip,
+    /// Song playback stops on the marker.
+    Pause,
 }
 
 /// Transport play mode.
@@ -126,6 +188,8 @@ pub enum PanelSpec {
     AudioEditor,
     /// Launch grid of performance mode.
     Performance,
+    /// Pitch editor: the notes of one voice, moved and tuned by hand.
+    PitchEditor,
 }
 
 /// The app's color theme.
@@ -171,6 +235,32 @@ pub enum TrackModeSpec {
     Instrument,
 }
 
+/// Chop grid.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+#[allow(missing_docs, reason = "the names are the documentation")]
+pub enum ChopGridSpec {
+    Bar,
+    Beat,
+    Step,
+}
+
+/// Channel button icon.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+#[allow(missing_docs, reason = "the names are the documentation")]
+pub enum ChannelIconSpec {
+    Keys,
+    Sample,
+    Drums,
+    Synth,
+    Voice,
+    Fx,
+    Steps,
+    Star,
+    None,
+}
+
 /// Shape of an audio clip fade, as FL Studio's fade curve options.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -207,6 +297,17 @@ pub enum ClipStretchSpec {
     },
 }
 
+/// How an audio clip's stretch changes its sound.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum StretchModeSpec {
+    /// Time stretch that keeps the pitch.
+    #[default]
+    KeepPitch,
+    /// Resampling: a longer clip plays slower and lower, like tape.
+    Resample,
+}
+
 /// WAV sample format.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -220,50 +321,76 @@ pub enum BitDepthSpec {
     Float32,
 }
 
-/// Audio file format of a render.
+/// Render file format.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum AudioFormatSpec {
     /// Uncompressed WAV.
     #[default]
     Wav,
-    /// Lossless FLAC, 16 or 24 bits.
+    /// FLAC, pcm16 or pcm24.
     Flac,
-    /// MP3, constant bitrate, up to 48 kHz.
+    /// MP3, CBR, up to 48 kHz.
     Mp3,
-    /// Ogg Vorbis, variable bitrate.
+    /// Ogg Vorbis.
     Ogg,
 }
 
-/// What happens to sound that rings on past the end of a render.
+/// Sound past the end of a render.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum TailSpec {
-    /// Keep a one second tail after the end.
+    /// One second tail.
     #[default]
     Leave,
     /// Stop exactly at the end.
     Cut,
-    /// Mix the tail onto the start so the file loops; the file is as long
-    /// as the rendered stretch.
+    /// Tail mixed onto the start, for loops.
     Wrap,
 }
 
-/// Which stretch of the song to render.
+/// Level after rendering.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum LevelSpec {
+    /// As rendered.
+    #[default]
+    Off,
+    /// Sample peak to `ceiling_dbfs`.
+    Normalize {
+        /// dBFS, -60 to 0.
+        #[serde(default)]
+        ceiling_dbfs: f32,
+    },
+    /// Gain toward BS.1770 loudness, capped by the true-peak ceiling.
+    Loudness {
+        /// LUFS, -70 to 0.
+        lufs: f32,
+        /// dBTP, -20 to 0.
+        #[serde(default = "default_true_peak_ceiling")]
+        true_peak_dbtp: f32,
+    },
+}
+
+fn default_true_peak_ceiling() -> f32 {
+    crate::config::DEFAULT_TRUE_PEAK_CEILING_DBTP
+}
+
+/// Stretch of the song to render.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum RangeSpec {
-    /// The whole song, from the start to the end of the last clip.
+    /// The whole song.
     #[default]
     Song,
-    /// The playlist's loop region (the ruler time selection).
+    /// The playlist loop region.
     LoopRegion,
     /// A stretch given in ticks (96 per quarter note).
     Ticks {
         /// First tick rendered.
         #[schemars(with = "u64")]
         start: studio_core::Tick,
-        /// First tick after the render; after `start`.
+        /// First tick after the render.
         #[schemars(with = "u64")]
         end: studio_core::Tick,
     },

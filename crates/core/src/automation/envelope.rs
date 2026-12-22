@@ -3,7 +3,10 @@
 use std::f64::consts::PI;
 
 use super::types::{AutomationPoint, CurveShape};
-use crate::config::{AUTOMATION_STAIRS_MAX, AUTOMATION_STAIRS_MIN, AUTOMATION_TENSION_EXPONENT};
+use crate::config::{
+    AUTOMATION_EDGE_EPSILON, AUTOMATION_STAIRS_MAX, AUTOMATION_STAIRS_MIN,
+    AUTOMATION_TENSION_EXPONENT,
+};
 
 /// Fraction 0.0 to 1.0 of the way from a segment's start value to its end
 /// value, at `x` (0.0 to 1.0) of the way through it.
@@ -11,14 +14,63 @@ pub fn curve(shape: CurveShape, tension: f32, x: f64) -> f64 {
     let x = x.clamp(0.0, 1.0);
     let tension = f64::from(tension.clamp(-1.0, 1.0));
     match shape {
-        CurveShape::Single => x.powf(AUTOMATION_TENSION_EXPONENT.powf(tension)),
+        CurveShape::Single => bend(tension, x),
         CurveShape::Hold => 0.0,
         CurveShape::Smooth => (1.0 - (PI * x).cos()) * 0.5,
         CurveShape::Stairs => {
             let steps = stairs(tension);
-            (x * steps).floor().min(steps - 1.0) / (steps - 1.0).max(1.0)
+            step_of(x, steps).min(steps - 1.0) / (steps - 1.0).max(1.0)
+        }
+        CurveShape::DoubleCurve if x < 0.5 => bend(tension, x * 2.0) * 0.5,
+        CurveShape::DoubleCurve => 1.0 - bend(tension, (1.0 - x) * 2.0) * 0.5,
+        CurveShape::Pulse if x >= 1.0 => 1.0,
+        CurveShape::Pulse => {
+            let halves = step_of(x, stairs(tension) * 2.0);
+            if halves % 2.0 < 1.0 { 0.0 } else { 1.0 }
         }
     }
+}
+
+/// A single curve: `x` raised to a power set by `tension`.
+fn bend(tension: f64, x: f64) -> f64 {
+    x.powf(AUTOMATION_TENSION_EXPONENT.powf(tension))
+}
+
+/// Which of `steps` equal steps `x` (0.0 to 1.0) falls in, counted from 0.
+fn step_of(x: f64, steps: f64) -> f64 {
+    (x * steps + AUTOMATION_EDGE_EPSILON).floor()
+}
+
+/// The first jump strictly after `x` inside a segment, as a share of it:
+/// the next stairs step or pulse edge. `None` for shapes that never jump
+/// before their end.
+pub fn next_edge(shape: CurveShape, tension: f32, x: f64) -> Option<f64> {
+    let tension = f64::from(tension.clamp(-1.0, 1.0));
+    let steps = match shape {
+        CurveShape::Stairs => stairs(tension),
+        CurveShape::Pulse => stairs(tension) * 2.0,
+        CurveShape::Single | CurveShape::Hold | CurveShape::Smooth | CurveShape::DoubleCurve => {
+            return None;
+        }
+    };
+    let next = step_of(x.max(0.0), steps) + 1.0;
+    (next < steps).then(|| next / steps)
+}
+
+/// The first envelope time strictly after `time` where the value may jump:
+/// a step or pulse edge inside the current segment, or the next point.
+/// `None` after the last point. Allocation free.
+pub fn next_change(points: &[AutomationPoint], time: f64) -> Option<f64> {
+    let next = points.partition_point(|point| point.time.0 as f64 <= time);
+    let to = points.get(next)?;
+    let Some(from) = next.checked_sub(1).map(|at| points[at]) else {
+        return Some(to.time.0 as f64);
+    };
+    let start = from.time.0 as f64;
+    let span = to.time.0 as f64 - start;
+    let inner = next_edge(from.shape, from.tension, (time - start) / span)
+        .map(|share| start + share * span);
+    Some(inner.unwrap_or(to.time.0 as f64))
 }
 
 /// A peak controller's knob position, 0.0 to 1.0: `base` plus `volume`

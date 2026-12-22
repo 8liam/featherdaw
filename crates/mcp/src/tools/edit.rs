@@ -58,18 +58,23 @@ const BUILD: &[VariantSpec] = &[
          mixer_track (0 is master, inserts 1 to 32), sample (absolute library path, samplers only), \
          root_key (0 to 127), atlas_layer (Atlas channels only: {layer: 0-3, patch: {kind: \
          builtin, name} | {kind: file, path: .sfz/.sf2 from browse_library, preset} | null}), \
-         prism_wavetable (Prism channels only: {oscillator: a|b|both, file: absolute library \
-         audio path, 2048-sample frames or one cycle, also selects the Imported table | null}), \
+         prism_wavetable (Prism or Wavetable: {oscillator: a|b|both, file: absolute library \
+         audio path, 2048-sample frames or one cycle, also plays it | null}), \
          cut and cut_by (cut groups 0-99, 0 is none: a note on a channel with cut N releases \
          every channel with cut_by N, e.g. open and closed hats both cut 1, cut_by 1), cut_itself (FL's Cut itself: \
          true puts cut and cut_by on a free shared group so each note silences the channel's \
          earlier notes; false clears them), mono, \
          porta and slide_ms (0-5000; glide on samplers, Thump and Synth), swing_mix (0-1, share of the \
-         global swing), arp ({direction: \
+         global swing), time_shift (0-1 step late), arp ({direction: \
          off|up|down|up_down|sticky|random, range: 1-4 octaves, time_ticks: 3-384 (24 is a \
          sixteenth), gate: 0.05-1, repeat: 1-16, chord: off|major|minor|major7|minor7|power}; \
-         fields left out keep their value) or layer_children (layer channels only). \
-         project_snapshot lists each Atlas layer's patch, each Prism oscillator's wavetable and each channel's voice rules.",
+         fields left out keep their value), note_target (instrument channels only: a mixer track \
+         whose note-reading effects, such as a pitch corrector with target midi, also get the \
+         channel's notes; null stops; mute the channel to hear only the corrected voice), \
+         layer_children (layer channels only), loop_steps (1-512 steps looped in every pattern, \
+         for polyrhythms; null follows the pattern), loop_bars or loop_beats (the same in \
+         bars or beats) or group (rack filter group; null unsorted). \
+         project_snapshot lists each Atlas layer's patch, each oscillator's wavetable and each channel's voice rules.",
         Effect::Edit,
     ),
     (
@@ -96,6 +101,12 @@ const BUILD: &[VariantSpec] = &[
         "set_pattern",
         "Rename, recolor or set length_steps of a pattern (16 steps per 4/4 bar; null makes the \
          length follow the notes).",
+        Effect::Edit,
+    ),
+    (
+        "transpose_pattern",
+        "transpose_pattern",
+        "Move every note of a pattern by semitones, clamped to 0-127.",
         Effect::Edit,
     ),
     (
@@ -127,6 +138,21 @@ const BUILD: &[VariantSpec] = &[
         "Delete all notes of a channel in a pattern, the notes starting in a tick range (from the \
          pattern start), or notes by id (from get_pattern).",
         Effect::Destructive,
+    ),
+    (
+        "transform_notes",
+        "transform_notes",
+        "Run a piano roll tool on a lane's notes as one undo step. Times in ticks (24 per step). \
+         selection picks notes; where narrows them: keys and velocity as [low, high], parity odd \
+         or even starts. tool.kind: quantize (grid, parts start|end|length|start_end, strength \
+         and swing percent); humanize (largest random timing, velocity 0-1, pan 0-1, fine_pitch \
+         cents, seed); chop (lengths cycled: [24] chops to steps, [72,72,48] is 3-3-2); glue \
+         (merge touching notes per key); strum (each chord's last note starts time later; \
+         tension -1 to 1 curves it, velocity -1 to 1 scales the last note); arpeggiate (chord \
+         keys in turn every step until the chord ends; gate percent, octaves 1-4); legato; flip \
+         (axis time or pitch); snap_to_scale (root 0-11, scale); limit (fold keys into keys by \
+         octaves, clamp velocity). Direction: up, down, up_down, down_up.",
+        Effect::Edit,
     ),
     (
         "add_playlist_track",
@@ -190,6 +216,24 @@ const BUILD: &[VariantSpec] = &[
         Effect::Destructive,
     ),
     (
+        "solo_playlist_track",
+        "solo_playlist_track",
+        "Mute every other unlocked track; again unmutes them all.",
+        Effect::Edit,
+    ),
+    (
+        "auto_name_playlist_track",
+        "auto_name_playlist_track",
+        "Name and color a track after its first clip.",
+        Effect::Edit,
+    ),
+    (
+        "chop_clips",
+        "chop_clips",
+        "Chop clips on each bar, beat or step line; returns the pieces.",
+        Effect::Edit,
+    ),
+    (
         "make_clips_unique",
         "make_clips_unique",
         "Give clips their own copy of the pattern, audio channel or automation envelope they play \
@@ -220,8 +264,22 @@ const BUILD: &[VariantSpec] = &[
          {mode: ratio, ratio: 0.25-4} (2 doubles the length) or {mode: tempo, source_bpm} to fit \
          a loop recorded at source_bpm to the song tempo. semitones (-12 to 12) and cents (-100 \
          to 100) shift the pitch without changing the length, unless varispeed is true (tape \
-         style: +12 plays twice as fast). reverse plays the sample backwards. The clip length \
-         follows the stretch unless resize is false. Omitted fields keep their value.",
+         style: +12 plays twice as fast). stretch_mode resample makes a longer clip also lower. \
+         reverse plays the sample backwards. source_bpm declares the clip's own tempo; \
+         follow_tempo switches following the song tempo from it. The clip length follows the \
+         stretch unless resize is false. Omitted fields keep their value.",
+        Effect::Edit,
+    ),
+    (
+        "set_audio_clip_gain",
+        "set_audio_clip_gain",
+        "Set an audio clip's own gain in dB, -60 to 24. Returns the clip.",
+        Effect::Edit,
+    ),
+    (
+        "set_clips_muted",
+        "set_clips_muted",
+        "Mute or unmute playlist clips of any kind.",
         Effect::Edit,
     ),
     (
@@ -233,7 +291,7 @@ const BUILD: &[VariantSpec] = &[
     (
         "set_time_marker",
         "set_time_marker",
-        "Rename or move a playlist time marker.",
+        "Rename, move or set the action or time signature of a playlist time marker.",
         Effect::Edit,
     ),
     (
@@ -245,7 +303,7 @@ const BUILD: &[VariantSpec] = &[
     (
         "set_loop_region",
         "set_loop_region",
-        "Set the playlist timeline selection (Ctrl+drag on the ruler) from start to end ticks.",
+        "Set the playlist time selection (ruler Ctrl+drag) in ticks; song play loops it.",
         Effect::Edit,
     ),
     (
@@ -277,9 +335,10 @@ const MIX: &[VariantSpec] = &[
         "Change one mixer track setting: name, color, volume (0 to 2), pan (-1 to 1), muted, solo, \
          route_to (another mixer track index; routing must not loop), phase_inverted, swap_stereo, \
          stereo_separation (-1 mono to 1 wide), effects_bypassed (FX master switch), armed (record \
-         arm), input (stereo input pair 0 to 15, 0 is inputs 1 and 2, or null) or monitor (off, on, \
-         auto: hear the input through the track's effects, auto only while armed). Track 0 is \
-         master, inserts are 1 to 32; armed, input and monitor are inserts only.",
+         arm), input (stereo input pair 0 to 15, 0 is inputs 1 and 2, or null), monitor (off, on, \
+         auto: only while armed), record_wet (true prints effects into takes; needs monitoring) \
+         or icon. Track 0 is master, \
+         inserts are 1 to 32; armed, input, monitor and record_wet are inserts only.",
         Effect::Edit,
     ),
     (
@@ -288,7 +347,8 @@ const MIX: &[VariantSpec] = &[
         "Set a post-fader send from an insert (not master) to another mixer track; level is linear \
          gain 0 to 2, and 0 removes the send. sidechain true makes it FL's \"Sidechain to this \
          track\": it feeds the destination's sidechain input (compressor or gate with Sidechain set \
-         to External) and carries no audio there; omit it to keep the send's current kind.",
+         to External, ducker with Trigger set to Sidechain) and carries no audio there; omit it \
+         to keep the send's current kind.",
         Effect::Edit,
     ),
     (
@@ -425,17 +485,31 @@ const MIX: &[VariantSpec] = &[
         Effect::Edit,
     ),
     (
+        "set_stutter_pattern",
+        "set_stutter_pattern",
+        "Draw pattern 1-16 of an openstudio.stutter (Reelcut) slot: volume (gain) and/or time \
+         (read position: diagonal plays straight, flatter slows, falling reverses, a step down \
+         repeats), each 2-64 [x, y] points 0 to 1, x never falling. Pattern param picks it. On \
+         openstudio.slackline: slot 1-36 of each bank (Time slot, Volume slot params), points may \
+         add a tension (-1 to 1) for the segment ending there, and time y is how live playback is: \
+         1 is live, 0 a cycle late, flat plays normally, falling 1 per cycle stops, faster \
+         reverses.",
+        Effect::Edit,
+    ),
+    (
         "create_automation",
         "create_automation",
         "Create an automation envelope (values are knob positions 0 to 1) for a channel, mixer \
-         track, processor parameter or the tempo, and optionally place its clip.",
+         track, mixer send level (send_level, the send must exist; 0 to 2 gain), effect slot mix \
+         (effect_mix) or on/off (effect_enabled, on from 0.5), processor parameter or the tempo, \
+         and optionally place its clip.",
         Effect::Edit,
     ),
     (
         "set_automation_points",
         "set_automation_points",
-        "Replace all points of an automation envelope: times in ticks from the envelope start, values \
-         0 to 1, at least two points with the last after tick 0.",
+        "Replace the points of an automation envelope (ticks from its start, values 0 to 1, at least \
+         two, the last after tick 0) and/or draw an LFO over a stretch of it.",
         Effect::Edit,
     ),
     (
@@ -452,6 +526,12 @@ const RACK: &[VariantSpec] = &[
         "set_swing",
         "set_swing",
         "Set the global channel rack swing from 0 (straight) to 1 (off-beat steps half a step late).",
+        Effect::Edit,
+    ),
+    (
+        "set_mpe",
+        "set_mpe",
+        "Set how MIDI input reads MPE controllers: mode, members, bend_range.",
         Effect::Edit,
     ),
     (
@@ -476,6 +556,20 @@ const RACK: &[VariantSpec] = &[
         Effect::Edit,
     ),
     (
+        "transform_steps",
+        "transform_steps",
+        "Shift, reverse or randomize (seeded) a channel's steps in a pattern, within its loop_steps \
+         or the pattern. Piano roll notes stay.",
+        Effect::Edit,
+    ),
+    (
+        "rename_channel_group",
+        "rename_channel_group",
+        "Rename a rack filter group on all its channels (an existing name merges); name null \
+         deletes the group and keeps the channels.",
+        Effect::Edit,
+    ),
+    (
         "assign_free_mixer_track",
         "assign_free_mixer_track",
         "Route a channel to the lowest mixer insert no channel feeds yet. Returns the insert.",
@@ -491,7 +585,9 @@ const KITS: &[VariantSpec] = &[
         "load_slicer_loop",
         "Load an audio file into a Loop Slicer channel (add_instrument_channel with processor \
          openstudio.slicer) and cut it into slices: one per transient (slicing {mode: onsets}, the \
-         default) or equal parts ({mode: grid, slices: 1 to 64}). Slice n plays on the base key \
+         default), equal parts ({mode: grid, slices: 1 to 64}), every n beats ({mode: beats, beats}) \
+         at your own markers ({mode: markers, starts_secs}), or as chop_audio does (syllables, ranges). Omit sample to cut the loaded loop \
+         again; its markers are slices_secs in project_snapshot. Slice n plays on the base key \
          (parameter 0, default 60) + n. Returns each slice start in seconds.",
         Effect::Edit,
     ),
@@ -509,7 +605,9 @@ const KITS: &[VariantSpec] = &[
         "Set the sample a Grain Cloud channel (add_instrument_channel with processor \
          openstudio.grain) sprays grains from. Its parameters stay: Root Key (MIDI) is the key that \
          plays the sample at its own pitch; grain size, density, position, spread, spray, pitch, \
-         reverse and window are parameters (get_processor_params).",
+         reverse and window are parameters (get_processor_params). On a Filament channel \
+         (openstudio.filament) it is the audio, or .png picture, to resynthesize: Source becomes \
+         File; Scan Speed, Freeze, Formant Keep and Noise Balance shape it.",
         Effect::Edit,
     ),
     (
@@ -524,10 +622,33 @@ const KITS: &[VariantSpec] = &[
         Effect::Edit,
     ),
     (
+        "randomize_processor",
+        "randomize_processor",
+        "Randomize a built-in instrument's or effect's parameters inside their ranges: amount \
+         subtle nudges knobs, wild picks any value. Gain, output and level parameters stay put. \
+         One undo step; reads back the owner's parameters.",
+        Effect::Edit,
+    ),
+    (
+        "set_plugin_sandbox",
+        "set_plugin_sandbox",
+        "Run a clap:, vst3: or au: plugin in its own process, so its crash only silences it (macOS and Linux).",
+        Effect::Edit,
+    ),
+    (
+        "chop_pattern",
+        "chop_pattern",
+        "Replace a sliced channel's notes with chops: slices in order, in a given sequence or \
+         from a seed, every grid ticks or on the hits of rhythm, with rolls and pitches in \
+         semitones cycling over the hits. No pattern makes a new one.",
+        Effect::Edit,
+    ),
+    (
         "dump_slices",
         "dump_slices",
         "Replace a Loop Slicer channel's notes in a pattern with one note per slice, at the slice \
-         starts converted to ticks at the current tempo, so the pattern replays the loop.",
+         starts converted to ticks at the current tempo, so the pattern replays the loop. shuffle \
+         (a seed) plays the slices in a random order.",
         Effect::Edit,
     ),
     (

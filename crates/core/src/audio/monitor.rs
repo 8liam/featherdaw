@@ -47,3 +47,35 @@ pub struct MonitorRoute {
 
 /// Every monitored track, packed at the front.
 pub type MonitorRoutes = [Option<MonitorRoute>; MAX_MONITOR_ROUTES];
+
+/// Where the audio thread writes a track it prints while recording. Every
+/// method must run without blocking or allocating.
+pub trait PrintSink: Send {
+    /// Queues interleaved stereo samples; returns how many fit.
+    fn push(&mut self, samples: &[f32]) -> usize;
+}
+
+/// A mixer track's sound after its effects, captured while recording so a
+/// take can keep the effects ("print wet"). Compares by identity.
+pub struct PrintCapture {
+    /// Mixer track index whose post-effects, pre-fader signal is captured.
+    pub track: u16,
+    /// Where the samples go.
+    pub sink: Box<dyn PrintSink>,
+}
+
+impl fmt::Debug for PrintCapture {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("PrintCapture")
+            .field("track", &self.track)
+            .field("sink", &std::ptr::addr_of!(*self.sink).cast::<()>())
+            .finish()
+    }
+}
+
+impl PartialEq for PrintCapture {
+    /// The same instance.
+    fn eq(&self, other: &Self) -> bool {
+        self.track == other.track && std::ptr::addr_eq(&*self.sink, &*other.sink)
+    }
+}

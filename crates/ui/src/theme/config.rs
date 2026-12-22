@@ -1,6 +1,24 @@
 //! The palettes of every theme and the default sizes. The only place with hex colors.
 
-use super::types::Palette;
+use super::types::{AccentPalette, Palette};
+
+/// Aqua on the dark themes' surfaces.
+const AQUA_ON_DARK: AccentPalette = AccentPalette {
+    accent: 0x37e6c7,
+    hover: 0x66eed6,
+    active: 0x26c9ac,
+    ink: 0x0c111d,
+    tint: 0x456094,
+};
+
+/// Aqua on the light theme's surfaces.
+const AQUA_ON_LIGHT: AccentPalette = AccentPalette {
+    accent: 0x0e7d6f,
+    hover: 0x129484,
+    active: 0x0a675b,
+    ink: 0xffffff,
+    tint: 0x5274b3,
+};
 
 /// Dark.
 pub(super) const DARK: Palette = Palette {
@@ -34,8 +52,8 @@ pub(super) const DARK: Palette = Palette {
     ruler: 0x1b1c20,
     note: 0x79dcc2,
     note_selected: 0xf2847a,
-    clip_pattern: 0x6c7aa0,
-    clip_audio: 0x8a6a86,
+    clip_pattern: 0x647194,
+    clip_audio: 0x886884,
     clip_ink: 0xf8f8ff,
     clip_ink_inverse: 0x17151a,
     selection: 0xffa453,
@@ -57,6 +75,7 @@ pub(super) const DARK: Palette = Palette {
     white_key: 0xe6e7ef,
     black_key: 0x373840,
     success: 0x71c6ac,
+    aqua: AQUA_ON_DARK,
 };
 
 /// Light.
@@ -114,6 +133,7 @@ pub(super) const LIGHT: Palette = Palette {
     white_key: 0xfbfcfd,
     black_key: 0x435065,
     success: 0x5e9a2c,
+    aqua: AQUA_ON_LIGHT,
 };
 
 /// Classic.
@@ -171,6 +191,7 @@ pub(super) const CLASSIC: Palette = Palette {
     white_key: 0xdfe6eb,
     black_key: 0x3f474c,
     success: 0x7cb04c,
+    aqua: AQUA_ON_DARK,
 };
 
 /// Lagoon.
@@ -228,6 +249,7 @@ pub(super) const LAGOON: Palette = Palette {
     white_key: 0xe4f1e9,
     black_key: 0x234044,
     success: 0x71c6ac,
+    aqua: AQUA_ON_DARK,
 };
 
 pub(crate) mod sizes {
@@ -260,6 +282,13 @@ pub(crate) const TIMELINE_SELECTION_ALPHA: f32 = 0.25;
 pub(super) const LUMINANCE_WEIGHTS: [f32; 3] = [0.2126, 0.7152, 0.0722];
 /// WCAG contrast adds this to both luminances.
 pub(super) const CONTRAST_FLARE: f32 = 0.05;
+/// WCAG AA for lines and shapes, which pictures keep against their
+/// background.
+pub(super) const GRAPHIC_CONTRAST: f32 = 3.0;
+/// Lightness step, and most steps, when an ink is darkened or lightened
+/// until it reads.
+pub(super) const LIGHTNESS_STEP: f32 = 0.02;
+pub(super) const LIGHTNESS_STEPS: usize = 50;
 /// sRGB decoding: the linear part ends here.
 pub(super) const SRGB_LINEAR_MAX: f32 = 0.04045;
 /// sRGB decoding: divisor of the linear part.

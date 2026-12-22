@@ -24,7 +24,7 @@ pub(crate) const LABELS: [&str; 10] = [
 ];
 
 /// The note's fields as dialog text, in `LABELS` order. Color groups show 1 to 16.
-pub(crate) fn format(note: Note) -> [String; 10] {
+pub(crate) fn format(note: &Note) -> [String; 10] {
     [
         note.start.0.to_string(),
         note.length.0.to_string(),
@@ -116,8 +116,8 @@ pub(crate) fn parse(note: Note, values: &[impl AsRef<str>]) -> Option<Note> {
 /// Applies the fields that changed between `original` and `edited` to
 /// another selected note. Start and key move by the same amount; the rest
 /// take the edited value.
-pub(crate) fn apply(original: Note, edited: Note, other: Note) -> Note {
-    let mut note = other;
+pub(crate) fn apply(original: &Note, edited: &Note, other: &Note) -> Note {
+    let mut note = other.clone();
     let start_shift = i128::from(edited.start.0) - i128::from(original.start.0);
     note.start =
         Tick((i128::from(other.start.0) + start_shift).clamp(0, i128::from(u64::MAX)) as u64);
@@ -132,7 +132,7 @@ pub(crate) fn apply(original: Note, edited: Note, other: Note) -> Note {
     if edited.pan != original.pan {
         note.pan = edited.pan;
     }
-    let (from, to) = (original.expr, edited.expr);
+    let (from, to) = (&original.expr, &edited.expr);
     if to.release != from.release {
         note.expr.release = to.release;
     }
@@ -174,8 +174,8 @@ mod tests {
         let mut original = note(1, 48, 64);
         original.expr.glide = Glide::Portamento;
         original.expr.color = NoteColor::new(15);
-        let values = format(original).map(String::from);
-        assert_eq!(parse(original, &values), Some(original));
+        let values = format(&original).map(String::from);
+        assert_eq!(parse(original.clone(), &values), Some(original));
     }
 
     #[test]
@@ -189,22 +189,26 @@ mod tests {
             (8, "bend"),
             (9, "17"),
         ] {
-            let mut values = format(original).map(String::from);
+            let mut values = format(&original).map(String::from);
             values[index] = bad.to_owned();
-            assert_eq!(parse(original, &values), None, "field {index} = {bad}");
+            assert_eq!(
+                parse(original.clone(), &values),
+                None,
+                "field {index} = {bad}"
+            );
         }
     }
 
     #[test]
     fn only_changed_fields_reach_the_rest_of_the_selection() {
         let original = note(1, 96, 60);
-        let mut edited = original;
+        let mut edited = original.clone();
         edited.start = Tick(120);
         edited.key = 62;
         edited.expr.glide = Glide::Slide;
         let mut other = note(2, 0, 70);
         other.velocity = 0.3;
-        let applied = apply(original, edited, other);
+        let applied = apply(&original, &edited, &other);
         assert_eq!((applied.start, applied.key), (Tick(24), 72));
         assert_eq!(applied.expr.glide, Glide::Slide);
         assert_eq!(applied.velocity, 0.3);

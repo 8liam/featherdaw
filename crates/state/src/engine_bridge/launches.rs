@@ -12,7 +12,7 @@ use studio_core::{
 };
 
 use super::config::{KEY_LEARNED_HINT, LAUNCH_LEARN_HINT};
-use super::types::EngineBridge;
+use super::types::{EngineBridge, Stretch};
 use crate::app_state::AppState;
 
 /// Launches being recorded.
@@ -155,7 +155,7 @@ impl EngineBridge {
         cx: &mut Context<Self>,
     ) -> bool {
         self.can_launch(cx)
-            && self.sync_song_and_transport(cx)
+            && self.sync_song_and_transport(Stretch::Inline, cx)
             && self.try_send(EngineCommand::Launch { target, quantize })
     }
 

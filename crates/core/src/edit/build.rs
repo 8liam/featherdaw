@@ -3,13 +3,13 @@
 
 use std::collections::HashMap;
 
-use crate::config::{FIRST_UNIQUE_NUMBER, MARKER_NAME_PREFIX, UNIQUE_NAME_SEPARATOR};
+use crate::config::{FIRST_UNIQUE_NUMBER, MARKER_NAME_PREFIX, MIDI_KEY_MAX, UNIQUE_NAME_SEPARATOR};
 use crate::error::EditError;
-use crate::ids::{ClipId, MarkerId, PlaylistTrackId};
-use crate::project::{ClipSource, PlaylistTrack, Project, TimeMarker};
+use crate::ids::{ClipId, MarkerId, PatternId, PlaylistTrackId};
+use crate::project::{ClipSource, Note, PlaylistTrack, Project, TimeMarker};
 use crate::time::Tick;
 
-use super::types::Edit;
+use super::types::{Edit, PlaylistTrackField};
 
 /// `base` followed by the first copy number no name in `taken` uses, as in
 /// "Pattern 1 #2".
@@ -160,6 +160,136 @@ pub fn make_unique(project: &mut Project, clips: &[ClipId]) -> Result<Vec<Edit>,
     Ok(edits)
 }
 
+/// FL Studio's solo on the playlist track `id`: every other track without
+/// a mute lock is muted and `id` is unmuted. When that is already the case
+/// the solo is undone and every unlocked track is unmuted. A locked `id`
+/// solos too, but only the others change.
+pub fn solo_playlist_track(project: &Project, id: PlaylistTrackId) -> Result<Vec<Edit>, EditError> {
+    solo_playlist_tracks(project, &[id])
+}
+
+/// [`solo_playlist_track`] for several tracks at once, such as a group.
+pub fn solo_playlist_tracks(
+    project: &Project,
+    ids: &[PlaylistTrackId],
+) -> Result<Vec<Edit>, EditError> {
+    let tracks = &project.playlist.tracks;
+    if let Some(missing) = ids.iter().find(|id| project.track(**id).is_none()) {
+        return Err(EditError::TrackNotFound(*missing));
+    }
+    let soloed = tracks
+        .iter()
+        .filter(|track| !track.mute_locked)
+        .all(|track| track.muted != ids.contains(&track.id));
+    Ok(tracks
+        .iter()
+        .filter(|track| !track.mute_locked)
+        .filter_map(|track| {
+            let muted = !soloed && !ids.contains(&track.id);
+            (track.muted != muted).then_some(Edit::SetPlaylistTrack {
+                id: track.id,
+                field: PlaylistTrackField::Muted(muted),
+            })
+        })
+        .collect())
+}
+
+/// The rows of the group that row `row` belongs to: the nearest track at
+/// or above it that is not grouped, and the grouped tracks right below.
+pub fn playlist_track_group(project: &Project, row: usize) -> std::ops::Range<usize> {
+    let tracks = &project.playlist.tracks;
+    if row >= tracks.len() {
+        return row..row;
+    }
+    let start = (0..=row)
+        .rev()
+        .find(|index| !tracks[*index].grouped)
+        .unwrap_or(0);
+    let end = (start + 1..tracks.len())
+        .find(|index| !tracks[*index].grouped)
+        .unwrap_or(tracks.len());
+    start..end
+}
+
+/// FL Studio's picker "Transpose": every note of `pattern` moved by
+/// `semitones`, held inside the MIDI key range. No edits when nothing moves.
+pub fn transpose_pattern(
+    project: &Project,
+    pattern: PatternId,
+    semitones: i8,
+) -> Result<Vec<Edit>, EditError> {
+    let found = project
+        .pattern(pattern)
+        .ok_or(EditError::PatternNotFound(pattern))?;
+    Ok(found
+        .lanes
+        .iter()
+        .filter_map(|lane| {
+            let notes: Vec<_> = lane
+                .notes
+                .iter()
+                .map(|note| Note {
+                    key: note.key.saturating_add_signed(semitones).min(MIDI_KEY_MAX),
+                    ..note.clone()
+                })
+                .collect();
+            (notes != lane.notes).then_some(Edit::ReplaceNotes {
+                pattern,
+                channel: lane.channel,
+                notes,
+            })
+        })
+        .collect())
+}
+
+/// FL Studio's "Auto name": names and colors track `id` after the first
+/// clip on it. No edits when the track has no clips.
+pub fn auto_name_playlist_track(
+    project: &Project,
+    id: PlaylistTrackId,
+) -> Result<Vec<Edit>, EditError> {
+    let track = project.track(id).ok_or(EditError::TrackNotFound(id))?;
+    let first = project
+        .playlist
+        .clips
+        .iter()
+        .filter(|clip| clip.track == id)
+        .min_by_key(|clip| (clip.start, clip.id));
+    let Some(clip) = first else {
+        return Ok(Vec::new());
+    };
+    let named = match clip.source {
+        ClipSource::Pattern { pattern, .. } => {
+            project.pattern(pattern).map(|p| (p.name.clone(), p.color))
+        }
+        ClipSource::Audio { channel, .. } => {
+            project.channel(channel).map(|c| (c.name.clone(), c.color))
+        }
+        ClipSource::Automation { automation, .. } => project
+            .automation
+            .iter()
+            .find(|a| a.id == automation)
+            .map(|a| (a.name.clone(), a.color)),
+    };
+    let Some((name, color)) = named else {
+        return Ok(Vec::new());
+    };
+    let mut edits = Vec::new();
+    if track.name != name {
+        edits.push(Edit::SetPlaylistTrack {
+            id,
+            field: PlaylistTrackField::Name(name),
+        });
+    }
+    if track.color != color {
+        edits.push(Edit::SetPlaylistTrack {
+            id,
+            field: PlaylistTrackField::Color(color),
+        });
+    }
+    Ok(edits)
+}
+
 /// A new playlist track inserted at row `index`, named `name` or numbered
 /// after its row.
 pub fn insert_playlist_track(
@@ -229,7 +359,13 @@ pub fn new_marker(project: &mut Project, at: Tick, name: Option<String>) -> (Mar
     (
         id,
         Edit::AddMarker {
-            marker: TimeMarker { id, at, name },
+            marker: TimeMarker {
+                id,
+                at,
+                name,
+                action: crate::MarkerAction::None,
+                signature: None,
+            },
         },
     )
 }

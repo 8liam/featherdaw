@@ -37,15 +37,7 @@ pub fn analyze_file(path: &Path) -> Result<Analysis, AnalysisError> {
 pub fn analyze_buffer(buffer: &SampleBuffer) -> Result<Analysis, AnalysisError> {
     let channels = usize::from(buffer.channels.max(1));
     let frames = buffer.frames;
-    let mono: Vec<f32> = (0..frames)
-        .map(|frame| {
-            let sum: f32 = (0..channels)
-                .filter_map(|channel| buffer.data.get(channel * frames + frame))
-                .sum();
-            sum / channels as f32
-        })
-        .collect();
-    let mut analysis = analyze_samples(&mono, buffer.sample_rate)?;
+    let mut analysis = analyze_samples(&mono(buffer), buffer.sample_rate)?;
     if channels > 1 {
         let planar: Vec<&[f32]> = buffer
             .data
@@ -55,6 +47,20 @@ pub fn analyze_buffer(buffer: &SampleBuffer) -> Result<Analysis, AnalysisError> 
         analysis.loudness_lufs = integrated_loudness_channels(&planar, buffer.sample_rate);
     }
     Ok(analysis)
+}
+
+/// The channels of `buffer` averaged to mono.
+pub fn mono(buffer: &SampleBuffer) -> Vec<f32> {
+    let channels = usize::from(buffer.channels.max(1));
+    let frames = buffer.frames;
+    (0..frames)
+        .map(|frame| {
+            let sum: f32 = (0..channels)
+                .filter_map(|channel| buffer.data.get(channel * frames + frame))
+                .sum();
+            sum / channels as f32
+        })
+        .collect()
 }
 
 /// Runs every analysis over mono samples.

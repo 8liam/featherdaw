@@ -2,25 +2,91 @@
 //! series, each with an input envelope and an LFO on its cutoff, then a
 //! dry/wet mix.
 
+use std::sync::Arc;
+
 use super::config::*;
+use crate::PluginError;
 use crate::builtin::dsp::{
-    Follower, Lfo, MAX_FREQ_RATIO, NOTE_LABELS, PI, SMOOTHING_BLOCK, SmoothedParam, control_block,
-    db_to_lin, note_index, saturate, synced_rate,
+    Follower, Lfo, MAX_FREQ_RATIO, NOTE_LABELS, PI, SMOOTHING_BLOCK, SmoothedParam, SpectrumTap,
+    control_block, db_to_lin, flush_denormal, note_index, saturate, synced_rate,
 };
 use crate::builtin::effect::{
-    DEFAULT_SAMPLE_RATE, Effect, EffectProcessor, db_param, effect_factory, hz_param, ms_param,
-    number_param, percent_param, stepped_param,
+    DEFAULT_SAMPLE_RATE, Effect, EffectProcessor, VENDOR, db_param, effect_factory, hz_param,
+    ms_param, number_param, percent_param, stepped_param,
 };
-use crate::builtin::factory::BuiltinFactory;
+use crate::builtin::factory::{BuiltinFactory, apply_params};
 use crate::config::CHANNELS;
+use crate::layout::CurvePoints;
 use crate::param::ParamDescriptor;
 use crate::processor::TransportInfo;
+use crate::registry::{
+    Controller, ProcessorFactory, ProcessorInfo, ProcessorInstance, ProcessorKind,
+};
+use crate::state::{ProcessorId, ProcessorState};
+use crate::visual::{MeterReading, MeterTap};
 
 /// Registry entry of the filter.
 pub(in crate::builtin) fn factory() -> BuiltinFactory {
     effect_factory(FILTER_ID, NAME, params, || {
         Box::new(EffectProcessor::new(Filter::new()))
     })
+}
+
+/// Registry entry of the editor's instance, with the live spectrum of its
+/// output for the analyzer and the meters.
+pub(in crate::builtin) fn analyzed_factory() -> FilterFactory {
+    FilterFactory(ProcessorInfo {
+        id: ProcessorId::new(FILTER_ID),
+        name: NAME.to_string(),
+        vendor: VENDOR.to_string(),
+        kind: ProcessorKind::Effect,
+    })
+}
+
+/// Creates the processor and its controller around a spectrum tap and a
+/// meter tap.
+pub(in crate::builtin) struct FilterFactory(ProcessorInfo);
+
+impl ProcessorFactory for FilterFactory {
+    fn info(&self) -> &ProcessorInfo {
+        &self.0
+    }
+
+    fn create(&self, state: &ProcessorState) -> Result<ProcessorInstance, PluginError> {
+        let params = params();
+        let (tap, meter) = (SpectrumTap::new(), MeterTap::shared());
+        let filter = Filter {
+            tap: Some(Arc::clone(&tap)),
+            ..Filter::new()
+        };
+        let mut processor = EffectProcessor::metered(filter, Arc::clone(&meter));
+        apply_params(&mut processor, &params, state);
+        Ok(ProcessorInstance {
+            processor: Box::new(processor),
+            controller: Box::new(FilterController { params, tap, meter }),
+        })
+    }
+}
+
+/// Serves the parameters, the output spectrum and the meters.
+struct FilterController {
+    params: Vec<ParamDescriptor>,
+    tap: Arc<SpectrumTap>,
+    meter: Arc<MeterTap>,
+}
+
+impl Controller for FilterController {
+    fn params(&self) -> &[ParamDescriptor] {
+        &self.params
+    }
+
+    fn spectrum(&self) -> Option<CurvePoints> {
+        Some(self.tap.spectrum())
+    }
+
+    fn meters(&self) -> Option<MeterReading> {
+        Some(self.meter.reading())
+    }
 }
 
 /// The id of a slot parameter. Slot 0's mode, cutoff and resonance are the
@@ -170,14 +236,15 @@ impl Slot {
         let v3 = v0 - ic[1];
         let v1 = self.a1 * ic[0] + self.a2 * v3;
         let v2 = ic[1] + self.a2 * ic[0] + self.a3 * v3;
-        ic[0] = 2.0 * v1 - ic[0];
-        ic[1] = 2.0 * v2 - ic[1];
-        match self.mode {
+        // A silent input lets the state decay through the subnormal range.
+        ic[0] = flush_denormal(2.0 * v1 - ic[0]);
+        ic[1] = flush_denormal(2.0 * v2 - ic[1]);
+        flush_denormal(match self.mode {
             LOW_PASS => v2,
             HIGH_PASS => v0 - self.damping * v1 - v2,
             BAND_PASS => self.damping * v1,
             _ => v0 - self.damping * v1,
-        }
+        })
     }
 
     /// Filters `signal` in place.
@@ -197,6 +264,8 @@ pub(super) struct Filter {
     slot_count: usize,
     mix: SmoothedParam,
     slots: [Slot; SLOT_COUNT],
+    /// Where the editor's analyzer reads the output, when it has one.
+    tap: Option<Arc<SpectrumTap>>,
 }
 
 impl Filter {
@@ -211,6 +280,7 @@ impl Filter {
                 let (mode, cutoff) = SLOT_DEFAULTS[slot];
                 Slot::new(mode, cutoff)
             }),
+            tap: None,
         };
         filter.update();
         filter
@@ -311,6 +381,9 @@ impl Filter {
 impl Effect for Filter {
     fn prepare(&mut self, sample_rate: f64, _max_block_frames: usize) {
         self.rate = sample_rate;
+        if let Some(tap) = &self.tap {
+            tap.set_rate(sample_rate);
+        }
         self.mix.set_rate(sample_rate);
         self.mix.snap();
         for slot in &mut self.slots {
@@ -393,6 +466,9 @@ impl Effect for Filter {
             }
         }
         self.mix.advance(frames);
+        if let Some(tap) = &self.tap {
+            tap.push([&*outputs[0], &*outputs[1]]);
+        }
     }
 }
 

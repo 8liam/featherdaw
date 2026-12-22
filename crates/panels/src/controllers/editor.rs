@@ -3,7 +3,6 @@
 
 use gpui::component::Sizable as _;
 use gpui::component::WindowExt as _;
-use gpui::component::button::Button;
 use gpui::component::input::{Input, InputEvent, InputState};
 use gpui::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui::{
@@ -12,7 +11,8 @@ use gpui::{
 };
 use studio_core::{
     AutomationPoint, AutomationTarget, ChannelAutomation, ControllerField, ControllerId,
-    ControllerKind, Lfo, MixerAutomation, MixerTrackIndex, Project, TargetLink, parse_formula,
+    ControllerKind, Lfo, MixerAutomation, MixerTrackIndex, Project, SlotAutomation, TargetLink,
+    parse_formula,
 };
 use studio_state::{AppState, ProjectEvent};
 
@@ -226,6 +226,25 @@ fn target_name(project: &Project, target: AutomationTarget) -> String {
             };
             format!("{} {suffix}", track_name(project, track))
         }
+        AutomationTarget::SendLevel { track, to } => format!(
+            "{} {SEND_JOIN} {}",
+            track_name(project, track),
+            track_name(project, to)
+        ),
+        AutomationTarget::EffectSlot { slot, param } => {
+            let suffix = match param {
+                SlotAutomation::Mix => MIX_SUFFIX,
+                SlotAutomation::Enabled => ENABLED_SUFFIX,
+            };
+            match project.effect_position(slot) {
+                Some((track, index)) => format!(
+                    "{} {SLOT_PREFIX} {} {suffix}",
+                    track_name(project, track),
+                    index + 1
+                ),
+                None => format!("{SLOT_PREFIX} {suffix}"),
+            }
+        }
         AutomationTarget::Processor { param, .. } => format!("{PARAM_TARGET} {}", param.0),
         AutomationTarget::Tempo => TEMPO_TARGET.to_owned(),
     }
@@ -247,6 +266,22 @@ fn link_choices(project: &Project) -> Vec<(String, AutomationTarget)> {
             let target = AutomationTarget::MixerTrack { track, param };
             choices.push((target_name(project, target), target));
         }
+        let Some(strip) = project.mixer_track(track) else {
+            continue;
+        };
+        for send in &strip.sends {
+            let target = AutomationTarget::SendLevel { track, to: send.to };
+            choices.push((target_name(project, target), target));
+        }
+        for effect in &strip.effects {
+            for param in [SlotAutomation::Mix, SlotAutomation::Enabled] {
+                let target = AutomationTarget::EffectSlot {
+                    slot: effect.id,
+                    param,
+                };
+                choices.push((target_name(project, target), target));
+            }
+        }
     }
     for channel in &project.channels {
         for param in [ChannelAutomation::Volume, ChannelAutomation::Pan] {
@@ -265,7 +300,7 @@ fn lfo_section(id: ControllerId, lfo: Lfo, muted: Hsla) -> AnyElement {
         .iter()
         .position(|(shape, _)| *shape == lfo.shape)
         .unwrap_or(0);
-    let shape = Button::new("lfo-shape")
+    let shape = studio_ui::button("lfo-shape")
         .xsmall()
         .label(LFO_SHAPES[shape_index].1)
         .on_click(move |_, _, cx| {
@@ -455,7 +490,7 @@ fn envelope_section(
         .into_iter()
         .enumerate()
         .map(|(index, (label, points, sustain))| {
-            Button::new(("envelope-preset", index))
+            studio_ui::button(("envelope-preset", index))
                 .xsmall()
                 .label(label)
                 .on_click(move |_, _, cx| {
@@ -638,7 +673,7 @@ fn links_section(
     muted: Hsla,
 ) -> AnyElement {
     let choices = link_choices(project);
-    let add = Button::new("link-target")
+    let add = studio_ui::button("link-target")
         .xsmall()
         .label(ADD_TARGET)
         .dropdown_caret(true)
@@ -676,14 +711,14 @@ fn links_section(
                     cx,
                 );
             };
-            let output = Button::new(("link-output", index))
+            let output = studio_ui::button(("link-output", index))
                 .xsmall()
                 .label(format!("{OUTPUT_PREFIX} {}", link.output + 1))
                 .on_click(move |_, _, cx| {
                     let next = (link.output + 1) % outputs.max(1);
                     update(|link, value| link.output = value as u8, f32::from(next), cx);
                 });
-            let unlink = Button::new(("link-unlink", index))
+            let unlink = studio_ui::button(("link-unlink", index))
                 .xsmall()
                 .label(UNLINK)
                 .on_click(move |_, _, cx| {
@@ -778,7 +813,7 @@ impl Render for ControllerEditor {
                     .map(|(index, (label, text))| {
                         let entity = cx.entity().downgrade();
                         let input = self.expression.clone();
-                        Button::new(("formula-preset", index))
+                        studio_ui::button(("formula-preset", index))
                             .xsmall()
                             .label(*label)
                             .on_click(move |_, window, cx| {

@@ -6,25 +6,28 @@ use studio_ui::TooltipExt as _;
 
 use gpui::component::Sizable as _;
 use gpui::component::WindowExt as _;
-use gpui::component::button::Button;
 use gpui::component::menu::{DropdownMenu as _, PopupMenuItem};
+use gpui::component::progress::Progress;
 
 use gpui::{
     AnyElement, App, Context, Div, InteractiveElement as _, IntoElement, ParentElement as _,
-    PathPromptOptions, SharedString, Stateful, StatefulInteractiveElement as _, Styled as _,
+    PathPromptOptions, Role, SharedString, Stateful, StatefulInteractiveElement as _, Styled as _,
     Window, div, prelude::FluentBuilder as _, px,
 };
-use studio_core::ProcessorKey;
+use studio_core::{ProcessorKey, SampleTarget};
 use studio_library::presets as preset_paths;
-use studio_plugin::ProcessorConfig;
 use studio_plugin::builtin::{
-    ATLAS_BUILTIN_PATCHES, ATLAS_ID, ATLAS_PATCH_EXTENSIONS, AtlasPatch, AtlasState, GRAIN_ID,
-    PRISM_ID, SAMPLER_ID, sample_file, sample_name, wavetable_name,
+    ATLAS_BUILTIN_PATCHES, ATLAS_ID, ATLAS_PATCH_EXTENSIONS, AtlasPatch, AtlasState, FILAMENT_ID,
+    GRAIN_ID, PRISM_ID, SAMPLER_ID, WAVETABLE_ID, resynthesis_file, sample_file, sample_name,
+    wavetable_name,
 };
+use studio_plugin::{ProcessorConfig, RandomAmount};
 use studio_project::{list_presets, load_preset};
-use studio_state::{AppState, DraggedSample};
+use studio_state::{AppState, DraggedSample, PitchSource};
+use studio_ui::ControlExt as _;
 use studio_ui::{FlGlyph, FlIcon, ThemeColors};
 
+use super::compare::Slot;
 use super::config::*;
 use super::types::ParamEditor;
 use crate::presets::{self, LoadedPreset};
@@ -43,21 +46,28 @@ impl ParamEditor {
         let processor = config.processor.clone();
         let current = self.current.as_ref().map(|loaded| loaded.path.clone());
         let label = self.preset_label(config);
-        let menu = Button::new(PRESET_MENU)
+        let menu = studio_ui::button(PRESET_MENU)
             .xsmall()
             .w(px(PRESET_MENU_WIDTH))
             .label(label)
             .tip(MENU_TOOLTIP)
             .dropdown_caret(true)
             .dropdown_menu(move |menu, _, _| {
-                let (save, load) = (this.clone(), this.clone());
+                let (save, save_file, load) = (this.clone(), this.clone(), this.clone());
                 let mut menu = menu
                     .scrollable(true)
                     .max_h(px(PRESET_MENU_HEIGHT))
                     .item(PopupMenuItem::new(SAVE).on_click(move |_, window, cx| {
-                        save.update(cx, |editor, cx| editor.pick_save_path(window, cx))
+                        save.update(cx, |editor, cx| editor.open_save_form(window, cx))
                             .ok();
                     }))
+                    .item(
+                        PopupMenuItem::new(SAVE_FILE).on_click(move |_, window, cx| {
+                            save_file
+                                .update(cx, |editor, cx| editor.pick_save_path(window, cx))
+                                .ok();
+                        }),
+                    )
                     .item(PopupMenuItem::new(LOAD).on_click(move |_, window, cx| {
                         load.update(cx, |editor, cx| editor.pick_preset_file(window, cx))
                             .ok();
@@ -74,8 +84,13 @@ impl ParamEditor {
                     }
                     previous = Some(entry.source);
                     let (this, path) = (this.clone(), entry.path.clone());
+                    let label = if entry.favourite {
+                        format!("{FAVOURITE_MARK}{}", entry.name)
+                    } else {
+                        entry.name
+                    };
                     menu = menu.item(
-                        PopupMenuItem::new(entry.name)
+                        PopupMenuItem::new(label)
                             .checked(current.as_deref() == Some(entry.path.as_path()))
                             .on_click(move |_, _, cx| {
                                 let path = path.clone();
@@ -89,14 +104,8 @@ impl ParamEditor {
         let key = self.key;
         let title = self.title.clone();
         let detach = window_state.map(|open| {
-            glyph_button(
-                DETACH_ID,
-                FlIcon::Detach,
-                PLUGIN_WINDOW_TOOLTIP,
-                open,
-                colors,
-            )
-            .on_click(move |_, _, cx| toggle_plugin_window(key, &title, cx))
+            glyph_button(DETACH_ID, FlIcon::Detach, PLUGIN_WINDOW_TOOLTIP, open, cx)
+                .on_click(move |_, _, cx| toggle_plugin_window(key, &title, cx))
         });
         div()
             .flex()
@@ -119,24 +128,86 @@ impl ParamEditor {
             )
             .child(
                 glyph_button(
+                    BROWSE_ID,
+                    FlIcon::Browser,
+                    BROWSE_TOOLTIP,
+                    self.browser.is_some(),
+                    cx,
+                )
+                .on_click(cx.listener(|this, _, window, cx| this.toggle_browser(window, cx))),
+            )
+            .child(
+                glyph_button(
                     "preset-previous",
                     FlIcon::Previous,
                     PREVIOUS_TOOLTIP,
                     false,
-                    colors,
+                    cx,
                 )
                 .on_click(cx.listener(|this, _, _, cx| this.step(-1, cx))),
             )
             .child(menu)
             .child(
-                glyph_button("preset-next", FlIcon::Next, NEXT_TOOLTIP, false, colors)
+                glyph_button("preset-next", FlIcon::Next, NEXT_TOOLTIP, false, cx)
                     .on_click(cx.listener(|this, _, _, cx| this.step(1, cx))),
             )
+            .child(self.compare_buttons(cx))
+            .child(self.random_menu())
             .children(detach)
             .child(
-                glyph_button(CLOSE_ID, FlIcon::Close, CLOSE_TOOLTIP, false, colors)
+                glyph_button(CLOSE_ID, FlIcon::Close, CLOSE_TOOLTIP, false, cx)
                     .on_click(|_, window, cx| window.close_dialog(cx)),
             )
+            .into_any_element()
+    }
+
+    /// The A and B compare buttons and the copy button between them.
+    fn compare_buttons(&self, cx: &mut Context<Self>) -> AnyElement {
+        let active = self.ab.active;
+        let slot = |id, label, slot: Slot, cx: &mut Context<Self>| {
+            text_button(id, label, COMPARE_TOOLTIP, active == slot, cx)
+                .on_click(cx.listener(move |this, _, _, cx| this.compare(slot, cx)))
+        };
+        div()
+            .flex()
+            .items_center()
+            .child(slot(COMPARE_A_ID, COMPARE_A, Slot::A, cx))
+            .child(
+                text_button(
+                    COMPARE_COPY_ID,
+                    COMPARE_COPY,
+                    COMPARE_COPY_TOOLTIP,
+                    false,
+                    cx,
+                )
+                .on_click(cx.listener(|this, _, _, cx| this.copy_compare(cx))),
+            )
+            .child(slot(COMPARE_B_ID, COMPARE_B, Slot::B, cx))
+            .into_any_element()
+    }
+
+    /// The randomize menu: a subtle or a wild change.
+    fn random_menu(&self) -> AnyElement {
+        let key = self.key;
+        studio_ui::button(RANDOM_ID)
+            .xsmall()
+            .w(px(RANDOM_WIDTH))
+            .label(RANDOM_LABEL)
+            .tip(RANDOM_TOOLTIP)
+            .dropdown_menu(move |menu, _, _| {
+                [
+                    (RANDOM_SUBTLE, RandomAmount::Subtle),
+                    (RANDOM_WILD, RandomAmount::Wild),
+                ]
+                .into_iter()
+                .fold(menu, |menu, (label, amount)| {
+                    menu.item(PopupMenuItem::new(label).on_click(move |_, _, cx| {
+                        if let Err(error) = presets::randomize(key, amount, cx) {
+                            hint(error, cx);
+                        }
+                    }))
+                })
+            })
             .into_any_element()
     }
 
@@ -152,7 +223,7 @@ impl ParamEditor {
         }
     }
 
-    /// The Sampler's sample, with a load button, or nothing for other
+    /// The file the Sampler, Grain Cloud or Filament plays, with a load button, or nothing for other
     /// processors. A sample dragged from the browser onto the row loads too.
     pub(super) fn sampler_row(
         &self,
@@ -166,20 +237,58 @@ impl ParamEditor {
                 LOAD_SAMPLE_TOOLTIP,
                 sample_name(&config.state.blob),
             ),
+            FILAMENT_ID => (
+                LOAD_RESYNTHESIS,
+                LOAD_RESYNTHESIS_TOOLTIP,
+                sample_file(&config.state.blob).map_or_else(
+                    || NO_RESYNTHESIS.to_owned(),
+                    |_| sample_name(&config.state.blob),
+                ),
+            ),
             _ => return None,
         };
         let key = self.key;
+        let analysis = analysis(key, config, cx);
+        let name = match &analysis {
+            Some((file, _)) => format!("{ANALYZING} {file}"),
+            None => name,
+        };
         let editable = (config.processor.as_str() == SAMPLER_ID)
             .then(|| sample_file(&config.state.blob))
             .flatten();
+        let pitch = editable.clone().map(|path| {
+            studio_ui::button(EDIT_PITCH_ID)
+                .small()
+                .label(EDIT_PITCH)
+                .tip(EDIT_PITCH_TOOLTIP)
+                .on_click(move |_, window, cx| {
+                    let source = PitchSource {
+                        path: path.clone(),
+                        clip: None,
+                    };
+                    let workspace = AppState::global(cx).workspace.clone();
+                    workspace.update(cx, |state, cx| state.open_pitch_editor(source, cx));
+                    window.close_dialog(cx);
+                })
+        });
         let edit = editable.map(|path| {
-            Button::new(EDIT_SAMPLE_ID)
+            studio_ui::button(EDIT_SAMPLE_ID)
                 .small()
                 .label(EDIT_SAMPLE)
                 .tip(EDIT_SAMPLE_TOOLTIP)
                 .on_click(move |_, window, cx| {
                     let workspace = AppState::global(cx).workspace.clone();
-                    workspace.update(cx, |state, cx| state.open_audio_editor(path.clone(), cx));
+                    let target = match key {
+                        ProcessorKey::Channel(channel) => Some(SampleTarget::Channel(channel)),
+                        // A slot or a plugin inside a chain has no
+                        // sample of its own to point at the result.
+                        ProcessorKey::Effect(_)
+                        | ProcessorKey::ChannelNode { .. }
+                        | ProcessorKey::EffectNode { .. } => None,
+                    };
+                    workspace.update(cx, |state, cx| {
+                        state.open_audio_editor(path.clone(), target, cx);
+                    });
                     window.close_dialog(cx);
                 })
         });
@@ -194,13 +303,14 @@ impl ParamEditor {
                     cx.stop_propagation();
                 }))
                 .child(
-                    Button::new("sampler-load")
+                    studio_ui::button("sampler-load")
                         .small()
                         .label(label)
                         .tip(tooltip)
                         .on_click(cx.listener(|this, _, window, cx| this.pick_sample(window, cx))),
                 )
                 .children(edit)
+                .children(pitch)
                 .child(
                     div()
                         .min_w_0()
@@ -209,11 +319,16 @@ impl ParamEditor {
                         .text_color(colors.text_muted)
                         .child(SharedString::from(name)),
                 )
+                .children(analysis.map(|(_, share)| {
+                    div()
+                        .w(px(ANALYSIS_WIDTH))
+                        .child(Progress::new(ANALYSIS_ID).value(share * 100.0))
+                }))
                 .into_any_element(),
         )
     }
 
-    /// One row per Prism oscillator: load and clear buttons and the
+    /// One row per Prism or Wavetable oscillator: load and clear buttons and the
     /// imported wavetable's name, or nothing for other processors. A sample
     /// dragged from the browser onto a row loads into that oscillator.
     pub(super) fn wavetable_rows(
@@ -222,51 +337,50 @@ impl ParamEditor {
         colors: ThemeColors,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        if config.processor.as_str() != PRISM_ID {
-            return None;
-        }
+        let oscillators = match config.processor.as_str() {
+            PRISM_ID => PRISM_OSCILLATORS,
+            WAVETABLE_ID => WAVETABLE_OSCILLATORS,
+            _ => return None,
+        };
         let key = self.key;
-        let rows = WAVETABLE_OSCILLATORS
-            .iter()
-            .enumerate()
-            .map(|(index, name)| {
-                div()
-                    .id((WAVETABLE_ROW_ID, index))
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .on_drop(cx.listener(move |_, sample: &DraggedSample, _, cx| {
-                        load_wavetable(key, index, Some(&sample.path), cx);
-                        cx.stop_propagation();
-                    }))
-                    .child(
-                        Button::new((WAVETABLE_LOAD_ID, index))
-                            .small()
-                            .label(format!("{LOAD_WAVETABLE} {name}"))
-                            .tip(LOAD_WAVETABLE_TOOLTIP)
-                            .on_click(cx.listener(move |this, _, window, cx| {
-                                this.pick_wavetable(index, window, cx);
-                            })),
-                    )
-                    .child(
-                        Button::new((WAVETABLE_CLEAR_ID, index))
-                            .small()
-                            .label(CLEAR_WAVETABLE)
-                            .tip(CLEAR_WAVETABLE_TOOLTIP)
-                            .on_click(move |_, _, cx| load_wavetable(key, index, None, cx)),
-                    )
-                    .child(
-                        div()
-                            .min_w_0()
-                            .truncate()
-                            .text_sm()
-                            .text_color(colors.text_muted)
-                            .child(SharedString::from(wavetable_name(
-                                &config.state.blob,
-                                index,
-                            ))),
-                    )
-            });
+        let rows = oscillators.iter().enumerate().map(|(index, name)| {
+            div()
+                .id((WAVETABLE_ROW_ID, index))
+                .flex()
+                .items_center()
+                .gap_2()
+                .on_drop(cx.listener(move |_, sample: &DraggedSample, _, cx| {
+                    load_wavetable(key, index, Some(&sample.path), cx);
+                    cx.stop_propagation();
+                }))
+                .child(
+                    studio_ui::button((WAVETABLE_LOAD_ID, index))
+                        .small()
+                        .label(format!("{LOAD_WAVETABLE} {name}"))
+                        .tip(LOAD_WAVETABLE_TOOLTIP)
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.pick_wavetable(index, window, cx);
+                        })),
+                )
+                .child(
+                    studio_ui::button((WAVETABLE_CLEAR_ID, index))
+                        .small()
+                        .label(CLEAR_WAVETABLE)
+                        .tip(CLEAR_WAVETABLE_TOOLTIP)
+                        .on_click(move |_, _, cx| load_wavetable(key, index, None, cx)),
+                )
+                .child(
+                    div()
+                        .min_w_0()
+                        .truncate()
+                        .text_sm()
+                        .text_color(colors.text_muted)
+                        .child(SharedString::from(wavetable_name(
+                            &config.state.blob,
+                            index,
+                        ))),
+                )
+        });
         Some(
             div()
                 .flex()
@@ -298,7 +412,7 @@ impl ParamEditor {
                     .as_ref()
                     .map_or_else(|| ATLAS_EMPTY.to_owned(), AtlasPatch::label);
                 let this = this.clone();
-                Button::new((ATLAS_LAYER_ID, index))
+                studio_ui::button((ATLAS_LAYER_ID, index))
                     .small()
                     .w(px(ATLAS_MENU_WIDTH))
                     .label(atlas_layer_label(index, &label))
@@ -561,6 +675,19 @@ impl ParamEditor {
     }
 }
 
+/// The name and progress of the file being analyzed for the Filament at
+/// `key`: one on its way there, or the one it already names.
+fn analysis(key: ProcessorKey, config: &ProcessorConfig, cx: &App) -> Option<(String, f32)> {
+    let engine = AppState::global(cx).engine.read(cx);
+    let path = match engine.loading(key) {
+        Some(path) => path.to_path_buf(),
+        None => resynthesis_file(config)?,
+    };
+    let share = engine.analysis_progress(&path)?;
+    let name = path.file_name()?.to_string_lossy().into_owned();
+    Some((name, share))
+}
+
 fn load_atlas(key: ProcessorKey, layer: usize, patch: Option<AtlasPatch>, cx: &mut App) {
     if let Err(error) = presets::load_atlas_layer(key, layer, patch, cx) {
         hint(error, cx);
@@ -587,7 +714,7 @@ fn with_extension(mut path: PathBuf) -> PathBuf {
     path
 }
 
-fn hint(message: String, cx: &mut App) {
+pub(super) fn hint(message: String, cx: &mut App) {
     let workspace = AppState::global(cx).workspace.clone();
     workspace.update(cx, |state, cx| state.set_hint(message, cx));
 }
@@ -598,8 +725,9 @@ fn glyph_button(
     icon: FlIcon,
     tooltip: &'static str,
     active: bool,
-    colors: ThemeColors,
+    cx: &App,
 ) -> Stateful<Div> {
+    let colors = studio_ui::theme(cx).colors;
     div()
         .id(id)
         .flex_shrink_0()
@@ -612,11 +740,40 @@ fn glyph_button(
         .when(active, |button| button.bg(colors.hover))
         .hover(move |style| style.bg(colors.hover))
         .tip(tooltip)
+        .control(Role::Button, cx)
         .child(FlGlyph::new(icon).size(px(GLYPH_SIZE)).color(if active {
             colors.accent
         } else {
             colors.text
         }))
+}
+
+/// A small text button for the wrapper bar, such as the A/B slots.
+fn text_button(
+    id: &'static str,
+    label: &'static str,
+    tooltip: &'static str,
+    active: bool,
+    cx: &App,
+) -> Stateful<Div> {
+    let colors = studio_ui::theme(cx).colors;
+    div()
+        .id(id)
+        .flex_shrink_0()
+        .h(px(GLYPH_BUTTON))
+        .min_w(px(TEXT_BUTTON_WIDTH))
+        .rounded(px(GLYPH_CORNER))
+        .flex()
+        .items_center()
+        .justify_center()
+        .cursor_pointer()
+        .text_xs()
+        .when(active, |button| button.bg(colors.hover))
+        .hover(move |style| style.bg(colors.hover))
+        .tip(tooltip)
+        .control(Role::Button, cx)
+        .text_color(if active { colors.accent } else { colors.text })
+        .child(label)
 }
 
 /// Opens or closes the plugin's own editor; the controls stay as the

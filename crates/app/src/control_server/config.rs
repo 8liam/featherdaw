@@ -14,11 +14,13 @@ pub(crate) const DISABLED_VALUE: &str = "0";
 pub(crate) const MAX_LINE_BYTES: usize = studio_control::protocol_config::MAX_LINE_BYTES;
 /// Requests waiting for the main thread before clients block.
 pub(crate) const JOB_QUEUE: usize = 64;
-/// Suffix of the socket's temporary name while its permissions are set,
-/// before it is linked into place.
-pub(crate) const TEMP_SUFFIX: &str = "tmp";
+/// File name of the socket inside its private folder while its permissions
+/// are set, before it is linked into place.
+pub(crate) const TEMP_SOCKET_NAME: &str = "s";
+/// Mode of that folder: only the user may enter it.
+pub(crate) const PRIVATE_DIR_MODE: u32 = 0o700;
 /// Panels in the order `describe_ui` lists the open ones.
-pub(crate) const PANEL_ORDER: [PanelKind; 7] = [
+pub(crate) const PANEL_ORDER: [PanelKind; 8] = [
     PanelKind::Playlist,
     PanelKind::ChannelRack,
     PanelKind::PianoRoll,
@@ -26,6 +28,7 @@ pub(crate) const PANEL_ORDER: [PanelKind; 7] = [
     PanelKind::Browser,
     PanelKind::AudioEditor,
     PanelKind::Performance,
+    PanelKind::PitchEditor,
 ];
 /// The engine counts as running when the device asked for audio within
 /// this long. Device callbacks come every few milliseconds and the bridge
@@ -37,6 +40,9 @@ pub(crate) const MAX_CONNECTIONS: usize = 16;
 /// closed. Long, because an MCP server keeps its connection open between
 /// tool calls; it reconnects when the next write fails.
 pub(crate) const IDLE_TIMEOUT: Duration = Duration::from_secs(30 * 60);
+/// How long writing one reply may block on a client that does not read.
+/// A 16 MiB reply to a slow reader still fits well inside it.
+pub(crate) const WRITE_TIMEOUT: Duration = Duration::from_secs(60);
 /// Name of the thread that accepts connections.
 pub(crate) const ACCEPT_THREAD: &str = "control-accept";
 /// Name of each connection thread.
@@ -93,10 +99,32 @@ pub(crate) const NOT_LAUNCHED: Refusal = Refusal {
     code: ErrorCode::Unavailable,
     message: "the audio engine is not running or busy; nothing was launched",
 };
+/// Highest MIDI key `open_piano_roll` can center.
+pub(crate) const MAX_MIDI_KEY: u8 = 127;
+/// A key above the MIDI range.
+pub(crate) const KEY_OUT_OF_RANGE: Refusal = Refusal {
+    code: ErrorCode::InvalidArgument,
+    message: "key must be 0 to 127",
+};
 /// A record filter with nothing to record.
 pub(crate) const NOTHING_RECORDED: Refusal = Refusal {
     code: ErrorCode::InvalidArgument,
     message: "the record filter must keep notes, audio or automation on",
+};
+/// A count-in outside 1 to 4 bars.
+pub(crate) const COUNT_IN_OUT_OF_RANGE: Refusal = Refusal {
+    code: ErrorCode::InvalidArgument,
+    message: "count_in_bars must be 1 to 4",
+};
+/// A latency offset beyond half a second either way.
+pub(crate) const OFFSET_OUT_OF_RANGE: Refusal = Refusal {
+    code: ErrorCode::InvalidArgument,
+    message: "latency_offset_us must be -500000 to 500000",
+};
+/// A punch range without both ends, or ending at or before its start.
+pub(crate) const EMPTY_PUNCH: Refusal = Refusal {
+    code: ErrorCode::InvalidArgument,
+    message: "punch range needs punch_start before punch_end",
 };
 /// The score log needs a channel that takes notes.
 pub(crate) const NO_SCORE_CHANNEL: Refusal = Refusal {

@@ -182,6 +182,7 @@ FL Studio's own Mac build sets the precedent: the manual remaps quick quantize f
 | Save as | Ctrl+Shift+S | Cmd+Shift+S | `cmd-shift-s` |
 | Save new version | Ctrl+N | Cmd+N | `cmd-n` |
 | Export WAV | Ctrl+R | Cmd+R | `cmd-r` |
+| Export MIDI | Ctrl+Shift+M | Cmd+Shift+M | `cmd-shift-m` |
 | Open recent file 1..9 | Alt+1..9 | Opt+1..9 | `alt-1` .. `alt-9` |
 | Toggle snap line/none | Backspace | delete | `backspace` |
 | Next pattern | + (numpad) | + (numpad) | `=` |
@@ -200,11 +201,30 @@ FL Studio's own Mac build sets the precedent: the manual remaps quick quantize f
 | Toggle mixer | F9 | F9 | `f9` |
 | Toggle browser | Alt+F8 | Opt+F8 | `alt-f8` |
 | Toggle performance mode panel | | Shift+F5 | `shift-f5` |
+| Plugin picker | F8 | F8 | `f8` |
 | Maximize/restore playlist | Enter | return | `enter` |
 | Close focused window | Esc | Esc | `escape` |
 | Close all windows | F12 | F12 | `f12` |
 | Cycle windows | Tab | Tab | `tab` |
 | Help (shortcut list dialog) | F1 | F1 | `f1` |
+
+### Controls (context `Control`, `Slider` for values)
+
+FL Studio has no keyboard focus on buttons and knobs, so these keys are additions. Tab on a panel still cycles windows as in FL; it moves between controls only once a control has the focus.
+
+| Action | FeatherDAW binding |
+| --- | --- |
+| Next / previous control, from anywhere | `ctrl-tab`, `ctrl-shift-tab` |
+| Next / previous control, from a control | `tab`, `shift-tab` |
+| Press the control | `enter`, `space` |
+| Back to the panel | `escape` |
+| Open the control's context menu | `shift-f10` |
+| Change a knob, fader or number field | arrows |
+| Change it in small steps | `shift` + arrows |
+| Change it in large steps | `pageup`, `pagedown` |
+| Set the default value | `home` |
+
+A list whose items the arrow keys pick (rack channels, mixer tracks, browser rows) keeps Tab on the picked item. `studio_ui::ControlExt::control` turns a hand-drawn element into a control, `studio_ui::button` makes a component button one, and `crates/app/src/keymap/tests.rs` fails when one key gets two actions in the same place.
 
 ### Channel rack (context `ChannelRack`)
 
@@ -222,6 +242,10 @@ FL Studio's own Mac build sets the precedent: the manual remaps quick quantize f
 | Paste steps | Ctrl+V | Cmd+V | `cmd-v` |
 | Shift steps left/right | Shift+Ctrl+Left/Right | Shift+Cmd+Left/Right | `cmd-shift-left`, `cmd-shift-right` |
 | Focus playlist | Ctrl+Enter | Cmd+return | `cmd-enter` |
+| Move the step cursor of the selected channel | none | none | `left`, `right` |
+| Turn the step under the cursor on or off | none | none | `enter` (while the cursor shows) |
+| Hide the step cursor | none | none | `escape` (while the cursor shows) |
+| Previous/next display filter | PgUp/PgDn | fn+Up/Down | `pageup`, `pagedown` |
 
 ### Playlist (context `Playlist`)
 
@@ -273,6 +297,16 @@ Tool keys P, B, D, E, C, T, Z, Delete, Cmd+A, Cmd+D, Cmd+B, Cmd+C/X/V, Shift+arr
 | Cycle event editor target | Shift+F | Shift+F | `shift-f` |
 | Ghost notes on/off | Alt+V | Opt+V | `alt-v` |
 | Strum selected chords | Alt+S | Opt+S | `alt-s` |
+| Chop to the 3-3-2 figure | Alt+U (chop tool) | Opt+U | `alt-u` |
+| Arpeggiate chords | Alt+A | Opt+A | `alt-a` |
+| Flip horizontally / vertically | Alt+Y (flip tool) | Opt+Y | `alt-y`, `alt-shift-y` |
+| Snap notes to the scale | none | none | `alt-x` |
+| Limit keys and velocities | Alt+K | Opt+K | `alt-k` |
+| Select notes on the selection's keys | none | none | `alt-shift-k` |
+| Select notes in the selection's velocity range | none | none | `alt-shift-v` |
+| Select odd / even notes | none | none | `alt-o`, `alt-e` |
+
+The Notes menu (wrench) holds every note tool with its settings: quantize strength, times (start, end, duration or both) and swing; humanize timing, velocity, pan and fine pitch; chop to grid or 3-3-2; glue; legato; strum time, tension, velocity and direction; arpeggio direction and octaves; flip; snap to scale; limit key range and velocity; and the select tools. Each tool acts on the selection, or every note when nothing is selected, as one undo step. The transforms live in `studio_core::transform_notes`, which `transform_notes` over MCP also runs.
 
 ### Mixer (context `Mixer`)
 
@@ -283,6 +317,7 @@ Tool keys P, B, D, E, C, T, Z, Delete, Cmd+A, Cmd+D, Cmd+B, Cmd+C/X/V, Shift+arr
 | Link selected channels to selected track | Ctrl+L | Cmd+L | `cmd-l` |
 | Move selected track left/right | Alt+Left/Right | Opt+Left/Right | `alt-left`, `alt-right` |
 | Select all tracks | Ctrl+A | Cmd+A | `cmd-a` |
+| Select the track to the left/right | none checked | none checked | `left`, `right` |
 
 ### Browser (context `Browser`)
 
@@ -489,6 +524,7 @@ pub struct Project {
     pub mixer: Mixer,
     pub samples: Vec<SampleRef>,         // project sample pool (paths, not audio)
     pub panels: PanelLayout,             // floating panel geometry, saved per project
+    pub pitch_edits: Vec<PitchEdit>,     // pitch editor notes per audio clip
     next_id: u64,
 }
 
@@ -689,10 +725,12 @@ Limits live in `crates/core/src/config.rs`: `PPQ = 96`, `STEPS_PER_BEAT = 4`, `D
 Engine (`studio-engine`):
 
 ```rust
-pub struct EngineConfig { pub preferred_sample_rate: u32, pub buffer_frames: u32, pub device_name: Option<String> }
-pub struct AudioEngine { /* owns cpal::Stream; dropping it stops audio */ }
+pub struct EngineConfig { pub preferred_sample_rate: u32, pub buffer_frames: u32, pub device_name: Option<String>, pub follow_device_rate: bool }
+pub trait OutputBackend { fn open(...); fn devices(...); }   // CpalBackend, or fake::FakeBackend in tests
+pub struct AudioEngine { /* owns the backend's stream; dropping it stops audio */ }
 impl AudioEngine {
     pub fn start(config: &EngineConfig) -> Result<(AudioEngine, EngineHandle), EngineError>;
+    pub fn start_or_fall_back(backend: &dyn OutputBackend, config: &EngineConfig) -> Result<Started, EngineError>;
     pub fn sample_rate(&self) -> u32;
     pub fn output_devices() -> Result<Vec<DeviceInfo>, EngineError>;
 }
@@ -827,12 +865,14 @@ impl EngineBridge {
     pub fn send(&mut self, command: EngineCommand);        // logs and counts QueueFull, never blocks
     pub fn sample_rate(&self) -> u32;
     pub fn set_sample_rate(&mut self, sample_rate: u32);   // call before any sample loads
-    pub fn set_device_error_flag(&mut self, flag: Arc<AtomicBool>);   // from EngineHandle::device_error_flag
+    pub fn set_stream_signals(&mut self, signals: Arc<StreamSignals>);   // from EngineHandle::signals
+    pub fn detach_engine(&mut self, cx: &mut Context<Self>) -> ResumePoint;   // before the stream closes
+    pub fn resume_at(&mut self, point: ResumePoint);   // after replace_engine
     pub fn replace_engine(&mut self, engine: Box<dyn EngineControl>, cx: &mut Context<Self>);  // restart audio
     pub fn tick(&mut self, cx: &mut Context<Self>) -> bool;
 }
 impl EventEmitter<EngineEvent> for EngineBridge {}
-pub enum EngineEvent { PlayheadMoved, TransportChanged, MetersUpdated, DeviceError(SharedString) }
+pub enum EngineEvent { PlayheadMoved, TransportChanged, MetersUpdated, DeviceFault(StreamFault), DeviceRerouted }
 
 // types.rs (frozen): drag payloads shared by the browser, channel rack and playlist
 pub struct DraggedSample { pub path: PathBuf, pub name: SharedString }
@@ -933,11 +973,16 @@ Rules:
 - Parameter smoothing: volume and pan changes ramp over `PARAM_SMOOTHING_MS` (10 ms) to avoid zipper noise.
 - Song time: `TempoMap` (`crates/core/src/time/tempo_map.rs`) converts ticks to seconds and back, following the tempo automation lane the way the engine plays it in song mode: base tempo before the first clip, the envelope inside clips, the last value held after. It samples the lane every `TEMPO_MAP_STEP_TICKS` and lookups do not allocate. `compile_song` stores one in `RenderSong::tempo_map`, `studio_project::tempo_map(&project)` builds one for the UI, and the engine publishes `EngineState::position_seconds` and the automated `EngineState::tempo`.
 - Pitch bend: `EngineCommand::PitchBend { channel, value }` with `value` from -1.0 to 1.0. Instrument channels get `EventKind::PitchBend`; the built-in synth, TriOsc, FM and sampler bend by `PITCH_BEND_RANGE_SEMITONES` (2), the sampler through its Bend Range parameter. Sampler channels bend their voices by the same range. CLAP plugins get a MIDI pitch bend or, in the CLAP note dialect, a tuning note expression; AU instruments get a MIDI pitch bend; VST3 ignores it until `IMidiMapping` is wired up. `pitch_bend_from_midi` turns the two MIDI data bytes into the -1.0 to 1.0 value.
+- Note expression: `NoteExpression::curves` holds a note's bend (semitones), pressure and timbre as `NoteCurves`, shared through an `Arc` so copies are cheap. `compile_song` lists them in `RenderSong::curves`, sorted by `CurveKey`, and each `RenderNote::curve` points into the list. A sounding note remembers its key and looks its curves up again after a song swap, so edits are heard while it plays. The engine reads the curves every `CURVE_INTERVAL_FRAMES` (128) and sends `EventKind::NoteExpression` when a value moved. Live input sends `EngineCommand::NoteExpression`. Sampler channels, arpeggiated notes and slide notes ignore curves.
+- MPE input: `crates/app/src/audio/mpe.rs` follows each port's zones. In the default `MpeMode::Auto` a zone exists once the controller sends an MPE Configuration Message (RPN 6 on channel 1 or 16); `Project::mpe` can force a zone or turn MPE off. Bend, pressure and CC74 on a member channel go to the note held on that channel, and a take thins them into its curves (`curve_from_samples`). The master channel's wheel bends the whole channel, its sustain pedal holds the zone's notes, and its pressure and CC74 are not applied to notes. Bend in a take is stored in semitones, so the bend range can change later.
 - Time signature: `Project::time_signature` (default 4/4, numerator 1 to 32, beat unit a power of two up to 32). Bars and beats come from `ticks_per_bar`, `ticks_per_signature_beat` and `tick_to_bar_beat`. `Snap::Beat` stays a quarter note. The metronome clicks on each beat of the beat unit and accents the first beat of each bar, and the count-in lasts one bar.
 - Metering: per-track peak with `METER_DECAY_DB_PER_SECOND` falloff, written to `EngineState` each callback.
 - CPU load: measured with `std::time::Instant` around `render`, smoothed, published in `EngineState::cpu_load`. FL's CPU meter has the same meaning (time to fill the buffer over buffer length).
-- Xruns: cpal does not report CoreAudio underruns, so the renderer counts one when the time since the previous callback exceeds `XRUN_GAP_FACTOR` (1.5) times the buffer period, or when a render takes longer than the buffer duration. Published in `EngineState::xruns`.
-- Device errors from cpal's error callback set an atomic flag. `EngineBridge` sees it and shows a notification; v1 offers "Restart audio".
+- Xruns: the renderer counts one when the time since the previous callback exceeds `XRUN_GAP_FACTOR` (1.5) times the buffer period, when a render takes longer than the buffer duration, or when a sandboxed plugin missed the deadline of the callback. A callback that comes late only because the last one was slow is not counted again. Devices that report underruns are counted beside it, and `EngineState::xruns` is the larger of the two. `EngineBridge::xruns` adds the engines before a restart; the toolbar's CPU panel shows it once it is above zero.
+- Device output goes through `OutputBackend`. `CpalBackend` is the real one; `fake::FakeBackend` (feature `test-support`) has devices that tests plug, unplug, reclock and pump.
+- Stream events set atomics in `StreamSignals`. `EngineBridge` turns them into `EngineEvent::DeviceFault`, and reports `Stalled` when the device has asked for no audio for 3 s.
+- `workspace/device_watch.rs` replaces a failed stream off the UI thread. A missing device falls back to the system default, and is looked for every 2 s and returned to, except during a take. Playback goes on from the same playhead. With no device at all it pauses, and stays paused when one appears. After a rate change the stream reopens at the device's new rate, processors are prepared again and samples decoded again. More than 3 restarts within 30 s leave audio off until "Restart audio".
+- A panic in the audio callback is caught at the callback's edge. The renderer is not called again, the stream plays silence, and the app restarts the engine with playback paused. With `alloc-check` a panic still aborts, since panicking allocates. A crash inside a hosted plugin's native code is not a panic and still ends the app.
 
 ### App crate (`crates/app`)
 

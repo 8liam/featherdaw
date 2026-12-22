@@ -4,6 +4,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
+pub use studio_plugin::ExpressionKind;
 use studio_plugin::{ParamId, Processor};
 
 use crate::audio_clip::{ClipFades, STRETCH_UNITY_PPM};
@@ -78,6 +79,12 @@ pub struct RenderSong {
     pub mixer: Vec<RenderMixerTrack>,
     /// End of the last clip.
     pub song_length: Tick,
+    /// The playlist time selection. Song playback loops over it, as FL's
+    /// does; offline renders ignore it.
+    pub loop_region: Option<crate::LoopRegion>,
+    /// Time markers with an action, sorted by position. Song playback acts
+    /// on them; offline renders ignore them.
+    pub markers: Vec<RenderMarker>,
     /// One lane per automated target. Plays in song mode only.
     pub automation: Vec<RenderAutomation>,
     /// Song seconds for each tick, following the tempo lane in `automation`.
@@ -90,6 +97,29 @@ pub struct RenderSong {
     /// Launch grid. While enabled it plays instead of `clips`, `patterns`
     /// and `automation`.
     pub performance: super::launch::RenderPerformance,
+    /// Expression curves of notes, sorted by key.
+    pub curves: Vec<RenderCurve>,
+}
+
+/// A time marker song playback acts on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RenderMarker {
+    /// Position in the song.
+    pub at: Tick,
+    /// What playback does there.
+    pub action: RenderMarkerAction,
+}
+
+/// What song playback does at a marker.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RenderMarkerAction {
+    /// Jump to this position, the next marker.
+    Skip {
+        /// Where playback continues.
+        to: Tick,
+    },
+    /// Stop with the playhead on the marker.
+    Pause,
 }
 
 /// An internal controller as the audio thread sees it.
@@ -228,6 +258,31 @@ pub struct RenderNote {
     pub pan: f32,
     /// Porta or Slide flag of the note.
     pub glide: crate::project::Glide,
+    /// Detune in cents.
+    pub fine_pitch: f32,
+    /// Index into `RenderSong::curves`, for a note with expression curves.
+    pub curve: Option<u32>,
+}
+
+/// Where a note's expression curves come from. It stays the same when the
+/// song is compiled again, so a sounding note follows edits to its curves.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct CurveKey {
+    /// Pattern of the note.
+    pub pattern: crate::PatternId,
+    /// Channel whose lane holds the note.
+    pub channel: crate::ChannelId,
+    /// The note.
+    pub note: crate::NoteId,
+}
+
+/// The expression curves of one note.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RenderCurve {
+    /// The note they belong to.
+    pub key: CurveKey,
+    /// The curves, shared with the project.
+    pub curves: Arc<crate::NoteCurves>,
 }
 
 /// What a scheduled clip plays.
@@ -261,8 +316,10 @@ pub struct RenderClipAudio {
     pub fades: ClipFades,
     /// Prepared audio frames per sample frame, in parts per million.
     pub buffer_ppm: u32,
-    /// Pitch shift in cents, applied as playback speed.
-    pub pitch_cents: i16,
+    /// Playback speed of the prepared audio, in parts per million.
+    pub speed_ppm: u32,
+    /// Clip gain in millibels.
+    pub gain_millibels: i16,
     /// Whether the prepared audio is the sample backwards.
     pub reverse: bool,
 }
@@ -273,7 +330,8 @@ impl Default for RenderClipAudio {
             buffer: None,
             fades: ClipFades::default(),
             buffer_ppm: STRETCH_UNITY_PPM,
-            pitch_cents: 0,
+            speed_ppm: STRETCH_UNITY_PPM,
+            gain_millibels: 0,
             reverse: false,
         }
     }
@@ -314,6 +372,27 @@ pub enum RenderAutomationTarget {
     MixerVolume(u16),
     /// Mixer strip pan by track number.
     MixerPan(u16),
+    /// Level of the send from `track` to `to`, by track numbers.
+    MixerSend {
+        /// Sending track number.
+        track: u16,
+        /// Receiving track number.
+        to: u16,
+    },
+    /// Wet share of an effect, by track number and chain position.
+    EffectMix {
+        /// Mixer track number.
+        track: u16,
+        /// Position in that strip's `effects`.
+        index: u8,
+    },
+    /// Whether an effect runs, by track number and chain position.
+    EffectEnabled {
+        /// Mixer track number.
+        track: u16,
+        /// Position in that strip's `effects`.
+        index: u8,
+    },
     /// A processor parameter.
     Processor {
         /// Engine processor slot.
@@ -365,13 +444,32 @@ impl RenderAutomation {
     }
 }
 
-/// An enabled effect in a mixer strip's chain.
+/// An effect in a mixer strip's chain.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct RenderEffect {
     /// Engine processor slot.
     pub slot: u32,
     /// Wet share, 0.0 to 1.0.
     pub mix: f32,
+    /// Whether the effect runs. A disabled effect passes audio unchanged;
+    /// switching fades between the wet and dry signal.
+    pub enabled: bool,
+}
+
+impl RenderEffect {
+    /// An enabled effect.
+    pub fn on(slot: u32, mix: f32) -> Self {
+        Self {
+            slot,
+            mix,
+            enabled: true,
+        }
+    }
+
+    /// The wet share it plays at now: its mix, or 0.0 when disabled.
+    pub fn wet(self) -> f32 {
+        if self.enabled { self.mix } else { 0.0 }
+    }
 }
 
 /// A mixer strip as the audio thread sees it.
@@ -387,7 +485,7 @@ pub struct RenderMixerTrack {
     pub solo: bool,
     /// Destination mixer track index.
     pub route_to: u16,
-    /// Enabled effects in chain order, packed at the front.
+    /// Effects in chain order, packed at the front.
     pub effects: [Option<RenderEffect>; MAX_EFFECT_SLOTS],
     /// Post-fader sends, packed at the front.
     pub sends: [Option<RenderSend>; MAX_MIXER_SENDS],
@@ -443,10 +541,15 @@ pub struct PreviewRequest {
 pub enum EngineCommand {
     /// Start the transport.
     Play,
-    /// Start recording, optionally counting in for one bar before playback.
+    /// Start recording, optionally counting in before playback.
     StartRecording {
-        /// Whether to count in when starting from a stopped transport.
-        count_in: bool,
+        /// Bars to count in when starting from a stopped transport; 0 for
+        /// none.
+        count_in_bars: u8,
+        /// Keep looping over the song's time selection while recording,
+        /// so each pass can become a take. Song playback otherwise plays
+        /// straight through while it records.
+        loop_song: bool,
     },
     /// Disarm while continuing to play.
     EndRecording,
@@ -537,6 +640,18 @@ pub enum EngineCommand {
         /// -1.0 (full down) to 1.0 (full up); 0.0 is centered.
         value: f32,
     },
+    /// Live expression of one held audition note, from an MPE controller.
+    /// Only instruments follow it.
+    NoteExpression {
+        /// Channel index.
+        channel: u32,
+        /// MIDI key of the held note.
+        key: u8,
+        /// Which expression.
+        kind: ExpressionKind,
+        /// Semitones for bend, 0.0 to 1.0 for the rest.
+        value: f32,
+    },
     /// Play a browser preview.
     Preview(PreviewRequest),
     /// Stop the preview.
@@ -569,6 +684,9 @@ pub enum EngineCommand {
     SetMonitorInput(Option<super::monitor::MonitorInput>),
     /// Which mixer tracks hear which live input pairs.
     SetMonitorRoutes(super::monitor::MonitorRoutes),
+    /// Start or stop printing a track while recording. The old capture is
+    /// handed back as garbage.
+    SetPrintCapture(Option<super::monitor::PrintCapture>),
 }
 
 /// A live channel value.
@@ -606,6 +724,8 @@ pub enum Garbage {
     Processor(ProcessorBox),
     /// A replaced live input source.
     Monitor(super::monitor::MonitorInput),
+    /// A finished or replaced print capture.
+    Print(super::monitor::PrintCapture),
 }
 
 /// Positions from the audio callback while recording.
@@ -645,6 +765,11 @@ pub struct EngineState {
     pub callbacks: u64,
     /// Peak level per mixer track.
     pub meters: [StereoPeak; MAX_MIXER_TRACKS],
+    /// RMS level per mixer track, linear, averaged over about 300 ms.
+    pub rms: [StereoPeak; MAX_MIXER_TRACKS],
+    /// Momentary loudness of the master output (ITU-R BS.1770, 400 ms), in
+    /// LUFS. Empty below the -70 LUFS gate or before 400 ms have played.
+    pub loudness: Option<f32>,
     /// Peak level per channel.
     pub channel_activity: [f32; MAX_CHANNELS],
     /// Launched clips in performance mode.
@@ -664,6 +789,8 @@ impl Default for EngineState {
             xruns: 0,
             callbacks: 0,
             meters: [StereoPeak::default(); MAX_MIXER_TRACKS],
+            rms: [StereoPeak::default(); MAX_MIXER_TRACKS],
+            loudness: None,
             channel_activity: [0.0; MAX_CHANNELS],
             launch: Default::default(),
         }

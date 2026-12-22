@@ -6,19 +6,90 @@ use std::path::{Path, PathBuf};
 use super::config::{HISTORY_SAMPLE_BUDGET, HISTORY_STEPS};
 use super::error::AudioEditError;
 use super::file::{load_audio, save_wav};
-use super::ops::apply_op;
-use super::types::{AudioDoc, EditOp, EditReport};
+use super::ops::{apply_op, slice};
+use super::types::{AudioDoc, EditMemory, EditOp, EditReport, FrameRange};
 
-/// Audio being edited. Each edit keeps a snapshot of the audio before it,
+/// Audio being edited. Each edit keeps the frames it changed as they were,
 /// so undo and redo are exact.
 #[derive(Debug, Clone)]
 pub struct EditSession {
     doc: AudioDoc,
     source: Option<PathBuf>,
-    clipboard: Option<AudioDoc>,
-    undo: VecDeque<AudioDoc>,
-    redo: Vec<AudioDoc>,
+    memory: EditMemory,
+    undo: VecDeque<Patch>,
+    redo: Vec<Patch>,
     dirty: bool,
+}
+
+/// One undo or redo step: `planes` go back in place of the `replaces`
+/// frames from `start`.
+#[derive(Debug, Clone)]
+struct Patch {
+    start: usize,
+    replaces: usize,
+    planes: Vec<Vec<f32>>,
+}
+
+impl Patch {
+    /// The frames `op` will change, copied before it runs. `replaces` is
+    /// set once the op's result has a length.
+    fn before(doc: &AudioDoc, op: &EditOp) -> Self {
+        let range = touched(doc, op);
+        Self {
+            start: range.start,
+            replaces: 0,
+            planes: slice(doc, range).planes,
+        }
+    }
+
+    fn frames(&self) -> usize {
+        self.planes.first().map_or(0, Vec::len)
+    }
+
+    fn samples(&self) -> usize {
+        self.frames() * self.planes.len()
+    }
+
+    /// Puts the frames back. The patch then holds what they replaced, so
+    /// swapping again reverts it.
+    fn swap(&mut self, doc: &mut AudioDoc) {
+        let held = self.frames();
+        let replaced = self.start..self.start + self.replaces;
+        for (plane, frames) in doc.planes.iter_mut().zip(&mut self.planes) {
+            if held == self.replaces {
+                if let Some(part) = plane.get_mut(replaced.clone()) {
+                    part.swap_with_slice(frames);
+                }
+            } else {
+                *frames = plane
+                    .splice(replaced.clone(), std::mem::take(frames))
+                    .collect();
+            }
+        }
+        self.replaces = held;
+    }
+}
+
+/// The frames an op may change, as they are before it.
+fn touched(doc: &AudioDoc, op: &EditOp) -> FrameRange {
+    match *op {
+        EditOp::Copy { .. } | EditOp::LearnNoise { .. } => FrameRange::new(0, 0),
+        EditOp::Paste { at } | EditOp::InsertSilence { at, .. } => FrameRange::new(at, at),
+        EditOp::Trim { .. } => doc.all(),
+        EditOp::Cut { range }
+        | EditOp::Delete { range }
+        | EditOp::Silence { range }
+        | EditOp::Normalize { range, .. }
+        | EditOp::NormalizeLoudness { range, .. }
+        | EditOp::RemoveDc { range }
+        | EditOp::CrossfadeLoop { range, .. }
+        | EditOp::ReduceNoise { range, .. }
+        | EditOp::Reverse { range }
+        | EditOp::Isolate { range, .. }
+        | EditOp::FadeIn { range, .. }
+        | EditOp::FadeOut { range, .. }
+        | EditOp::Gain { range, .. } => range,
+    }
 }
 
 impl EditSession {
@@ -27,7 +98,7 @@ impl EditSession {
         Self {
             doc,
             source,
-            clipboard: None,
+            memory: EditMemory::default(),
             undo: VecDeque::new(),
             redo: Vec::new(),
             dirty: false,
@@ -56,7 +127,7 @@ impl EditSession {
 
     /// Whether something was cut or copied.
     pub fn has_clipboard(&self) -> bool {
-        self.clipboard.is_some()
+        self.memory.clipboard.is_some()
     }
 
     /// Whether `undo` would do something.
@@ -69,36 +140,53 @@ impl EditSession {
         !self.redo.is_empty()
     }
 
-    /// Applies one edit as one undo step. Copy changes only the clipboard
-    /// and records no step. A new step drops the redo steps.
+    /// Whether a noise profile was learned.
+    pub fn has_noise_profile(&self) -> bool {
+        self.memory.noise.is_some()
+    }
+
+    /// Applies one edit as one undo step. Copy and learning noise record no
+    /// step. A new step drops the redo steps.
     pub fn apply(&mut self, op: &EditOp) -> Result<(), AudioEditError> {
-        if matches!(op, EditOp::Copy { .. }) {
-            return apply_op(&mut self.doc, &mut self.clipboard, op);
+        if !op.changes_audio() {
+            return apply_op(&mut self.doc, &mut self.memory, op);
         }
-        let before = self.doc.clone();
-        apply_op(&mut self.doc, &mut self.clipboard, op)?;
-        self.undo.push_back(before);
+        let mut step = Patch::before(&self.doc, op);
+        let before = self.doc.frames();
+        apply_op(&mut self.doc, &mut self.memory, op)?;
+        step.replaces = (step.frames() + self.doc.frames()).saturating_sub(before);
+        self.undo.push_back(step);
         self.redo.clear();
-        self.dirty = true;
         self.trim_history();
+        self.dirty = true;
         Ok(())
+    }
+
+    /// Inserts `clip` at a frame as one undo step, keeping the clipboard.
+    pub fn insert(&mut self, clip: AudioDoc, at: usize) -> Result<(), AudioEditError> {
+        let kept = self.memory.clipboard.replace(clip);
+        let inserted = self.apply(&EditOp::Paste { at });
+        self.memory.clipboard = kept;
+        inserted
     }
 
     /// Goes back one step.
     pub fn undo(&mut self) -> Result<(), AudioEditError> {
-        let previous = self
+        let mut step = self
             .undo
             .pop_back()
             .ok_or(AudioEditError::NoHistory("undo"))?;
-        self.redo.push(std::mem::replace(&mut self.doc, previous));
+        step.swap(&mut self.doc);
+        self.redo.push(step);
         self.dirty = true;
         Ok(())
     }
 
     /// Goes forward one undone step.
     pub fn redo(&mut self) -> Result<(), AudioEditError> {
-        let next = self.redo.pop().ok_or(AudioEditError::NoHistory("redo"))?;
-        self.undo.push_back(std::mem::replace(&mut self.doc, next));
+        let mut step = self.redo.pop().ok_or(AudioEditError::NoHistory("redo"))?;
+        step.swap(&mut self.doc);
+        self.undo.push_back(step);
         self.dirty = true;
         Ok(())
     }
@@ -116,18 +204,15 @@ impl EditSession {
         Ok(self.doc.report())
     }
 
+    /// Samples all undo and redo steps hold together.
+    pub fn history_samples(&self) -> usize {
+        self.undo.iter().chain(&self.redo).map(Patch::samples).sum()
+    }
+
     /// Drops the oldest steps past the step limit or the sample budget.
     fn trim_history(&mut self) {
-        let held = |session: &Self| {
-            session
-                .undo
-                .iter()
-                .chain(&session.redo)
-                .map(AudioDoc::samples)
-                .sum::<usize>()
-        };
         while self.undo.len() > HISTORY_STEPS
-            || (self.undo.len() > 1 && held(self) > HISTORY_SAMPLE_BUDGET)
+            || (self.undo.len() > 1 && self.history_samples() > HISTORY_SAMPLE_BUDGET)
         {
             self.undo.pop_front();
         }

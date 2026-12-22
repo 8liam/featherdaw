@@ -6,6 +6,7 @@ use studio_core::{Channel, Edit, EngineCommand, PanelKind, PlayMode, PlaylistTra
 
 use studio_state::actions::*;
 use studio_state::{AppState, WorkspaceState};
+use studio_ui::control::{FocusNextControl, FocusPreviousControl, LeaveControl};
 
 use super::config::{ADDED_CHANNEL_PREFIX, TYPING_OFF, TYPING_ON};
 use super::patterns::{EmptySearch, PatternStep};
@@ -60,6 +61,8 @@ impl Workspace {
             },
             cx,
         );
+        // Also ends a clip or browser preview, as FL's Stop does.
+        self.send(EngineCommand::StopPreview, cx);
     }
 
     fn toggle_play(&mut self, pause: bool, window: &mut Window, cx: &mut Context<Self>) {
@@ -226,12 +229,17 @@ impl Workspace {
             MaximizePlaylist => |this, window, cx| this.maximize_playlist(window, cx),
             CloseFocusedPanel => |this, window, cx| this.close_focused(window, cx),
             CloseAllPanels => |this, window, cx| this.close_all(window, cx),
+            FocusNextControl => |this, window, cx| this.step_control(Window::focus_next, window, cx),
+            FocusPreviousControl =>
+                |this, window, cx| this.step_control(Window::focus_prev, window, cx),
+            LeaveControl => |this, window, cx| this.leave_control(window, cx),
             CyclePanels => |this, window, cx| this.cycle_panels(window, cx),
             studio_panels::channel_rack::actions::FocusPlaylist =>
                 |this, window, cx| this.set_panel(PanelKind::Playlist, true, window, cx),
             menus::ToggleDebugOverlay => |this, _window, cx| this.toggle_overlay(cx),
             OpenHelp => |this, window, cx| this.transient = Some(dialogs::help(window, cx)),
             menus::ShowPlugins => |_this, window, cx| plugins_dialog::open(window, cx),
+            menus::ShowPluginPicker => |_this, window, cx| studio_panels::plugin_picker::open(window, cx),
             menus::OpenCommandPalette => |this, window, cx| this.open_palette(window, cx),
         )
     }
@@ -254,6 +262,8 @@ impl Workspace {
             ImportMidi => |this, window, cx| this.import_midi(false, window, cx),
             ImportMidiPianoRoll => |this, window, cx| this.import_midi(true, window, cx),
             DumpScoreLog => |this, window, cx| this.dump_score_log(window, cx),
+            LinkLastTweaked => |_this, window, cx| studio_panels::link_dialog::open_last_tweaked(window, cx),
+            ControllerLinks => |_this, window, cx| studio_panels::link_dialog::open_links(window, cx),
             menus::ClearRecent => |this, window, cx| this.clear_recent(window, cx),
         )
     }
@@ -277,6 +287,9 @@ impl Workspace {
             }))
             .on_action(cx.listener(|this, action: &ConsolidateClips, window, cx| {
                 this.consolidate(action.clips.clone(), window, cx);
+            }))
+            .on_action(cx.listener(|this, action: &ResampleToAudio, window, cx| {
+                this.resample(action, window, cx);
             }))
             .on_action(
                 cx.listener(|_, action: &menus::FromMenu, window: &mut Window, cx| {

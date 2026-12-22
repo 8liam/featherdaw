@@ -1,7 +1,9 @@
+#![allow(clippy::panic, reason = "test")]
+
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
-use std::sync::atomic::AtomicBool;
+use std::time::Instant;
 
 use gpui::{Entity, TestAppContext};
 use studio_core::audio::{LaunchLane, LaunchPlaying, LaunchSpan, LaunchTarget};
@@ -10,9 +12,12 @@ use studio_core::{
     LaunchContent, LaunchMode, LaunchQuantize, LaunchSlot, PlayMode, PlaylistTrackId, Tick,
 };
 
+use studio_engine::{StreamEvent, StreamFault, StreamSignals};
+
 use super::EngineBridge;
 use crate::app_state::AppState;
-use crate::engine_bridge::config::IDLE_POLL_INTERVAL;
+use crate::engine_bridge::ResumePoint;
+use crate::engine_bridge::config::{IDLE_POLL_INTERVAL, STALL_TIMEOUT};
 use crate::engine_bridge::{learn_launch_key, press_launch_key, start_launch_learn};
 use crate::types::EngineEvent;
 
@@ -186,28 +191,45 @@ fn state_changes_become_events(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui::test]
-fn device_errors_and_rate_are_reported(cx: &mut TestAppContext) {
-    setup(cx);
-    let bridge = bridge(cx);
-    let events = Rc::new(RefCell::new(0));
+fn faults(cx: &mut TestAppContext) -> Rc<RefCell<Vec<EngineEvent>>> {
+    let events = Rc::new(RefCell::new(Vec::new()));
     let seen = events.clone();
+    let bridge = bridge(cx);
     cx.update(|cx| {
         cx.subscribe(&bridge, move |_, event: &EngineEvent, _| {
-            if matches!(event, EngineEvent::DeviceError(_)) {
-                *seen.borrow_mut() += 1;
+            if matches!(
+                event,
+                EngineEvent::DeviceFault(_) | EngineEvent::DeviceRerouted
+            ) {
+                seen.borrow_mut().push(event.clone());
             }
         })
         .detach();
     });
-    let flag = Arc::new(AtomicBool::new(true));
+    events
+}
+
+#[gpui::test]
+fn stream_faults_and_rate_are_reported(cx: &mut TestAppContext) {
+    setup(cx);
+    let bridge = bridge(cx);
+    let events = faults(cx);
+    let signals = Arc::new(StreamSignals::default());
+    signals.report(StreamEvent::DeviceLost);
+    signals.report(StreamEvent::Rerouted);
     bridge.update(cx, |bridge, _| {
         bridge.set_sample_rate(44_100);
-        bridge.set_device_error_flag(flag);
+        bridge.set_stream_signals(signals);
     });
     wait(cx);
     wait(cx);
-    assert_eq!(*events.borrow(), 1);
+    assert_eq!(
+        *events.borrow(),
+        [
+            EngineEvent::DeviceRerouted,
+            EngineEvent::DeviceFault(StreamFault::DeviceLost)
+        ]
+    );
     assert_eq!(
         bridge.read_with(cx, |bridge, _| bridge.sample_rate()),
         44_100
@@ -215,16 +237,128 @@ fn device_errors_and_rate_are_reported(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_device_that_stops_asking_for_audio_is_reported_once(cx: &mut TestAppContext) {
+    let log = setup(cx);
+    let bridge = bridge(cx);
+    let events = faults(cx);
+    bridge.update(cx, |bridge, _| {
+        bridge.set_stream_signals(Arc::default());
+    });
+    // The clock of the last callback is real time, so it is set back.
+    let stall = |bridge: &mut EngineBridge| {
+        bridge.last_callback = Instant::now().checked_sub(STALL_TIMEOUT);
+    };
+    wait(cx);
+    assert!(events.borrow().is_empty());
+    bridge.update(cx, |bridge, _| stall(bridge));
+    wait(cx);
+    wait(cx);
+    let stalled = EngineEvent::DeviceFault(StreamFault::Stalled);
+    assert_eq!(*events.borrow(), std::slice::from_ref(&stalled));
+
+    // It may come back by itself and stall again.
+    log.borrow_mut().state.callbacks += 1;
+    wait(cx);
+    bridge.update(cx, |bridge, _| stall(bridge));
+    wait(cx);
+    assert_eq!(*events.borrow(), [stalled.clone(), stalled]);
+}
+
+fn replace(cx: &mut TestAppContext) -> Rc<RefCell<Log>> {
+    let log = Rc::new(RefCell::new(Log::default()));
+    let engine = FakeEngine {
+        log: log.clone(),
+        state: EngineState::default(),
+    };
+    bridge(cx).update(cx, |bridge, cx| bridge.replace_engine(Box::new(engine), cx));
+    log
+}
+
+#[gpui::test]
+fn playback_goes_on_where_it_was_after_an_engine_swap(cx: &mut TestAppContext) {
+    let log = setup(cx);
+    {
+        let state = &mut log.borrow_mut().state;
+        state.playing = true;
+        state.playhead = Tick(500);
+        state.xruns = 2;
+        state.callbacks = 9;
+    }
+    wait(cx);
+    let bridge = bridge(cx);
+    let point = bridge.update(cx, |bridge, cx| bridge.detach_engine(cx));
+    assert_eq!(
+        point,
+        ResumePoint {
+            position: Tick(500),
+            playing: true
+        }
+    );
+    // Without an engine the playhead stays put and nothing plays.
+    bridge.read_with(cx, |bridge, _| {
+        assert!(!bridge.state().playing);
+        assert_eq!(bridge.state().playhead, Tick(500));
+        assert_eq!(bridge.xruns(), 2);
+        assert!(!bridge.health().attached);
+    });
+
+    let new = replace(cx);
+    new.borrow_mut().state.xruns = 1;
+    bridge.update(cx, |bridge, _| bridge.resume_at(point));
+    wait(cx);
+    let commands: Vec<_> = new.borrow().commands.iter().map(kind).collect();
+    assert_eq!(commands, ["song", "mode", "pattern", "position", "play"]);
+    assert_eq!(
+        new.borrow().commands[3],
+        EngineCommand::SetPosition(Tick(500))
+    );
+    // Until the engine has run, a second loss still knows the position.
+    bridge.read_with(cx, |bridge, _| {
+        assert_eq!(bridge.state().playhead, Tick(500));
+        assert_eq!(bridge.xruns(), 3);
+    });
+    assert_eq!(
+        bridge.update(cx, |bridge, cx| bridge.detach_engine(cx)),
+        point
+    );
+}
+
+#[gpui::test]
+fn stopping_cancels_a_resume(cx: &mut TestAppContext) {
+    let log = setup(cx);
+    log.borrow_mut().full = true;
+    let bridge = bridge(cx);
+    bridge.update(cx, |bridge, _| {
+        bridge.resume_at(ResumePoint {
+            position: Tick(500),
+            playing: true,
+        });
+    });
+    wait(cx);
+    bridge.update(cx, |bridge, _| bridge.send(EngineCommand::Stop));
+    log.borrow_mut().full = false;
+    wait(cx);
+    assert!(!log.borrow().commands.contains(&EngineCommand::Play));
+}
+
+/// A short name for the commands an engine swap sends.
+fn kind(command: &EngineCommand) -> &'static str {
+    match command {
+        EngineCommand::SwapSong(_) => "song",
+        EngineCommand::SetPlayMode(_) => "mode",
+        EngineCommand::SetCurrentPattern(_) => "pattern",
+        EngineCommand::SetPosition(_) => "position",
+        EngineCommand::Play => "play",
+        _ => "other",
+    }
+}
+
+#[gpui::test]
 fn a_replaced_engine_gets_the_song_and_transport(cx: &mut TestAppContext) {
     let old = setup(cx);
     wait(cx);
-    let new = Rc::new(RefCell::new(Log::default()));
-    let engine = FakeEngine {
-        log: new.clone(),
-        state: EngineState::default(),
-    };
     old.borrow_mut().commands.clear();
-    bridge(cx).update(cx, |bridge, cx| bridge.replace_engine(Box::new(engine), cx));
+    let new = replace(cx);
     wait(cx);
     assert!(old.borrow().commands.is_empty());
     assert_eq!(swaps(&new), 1);
@@ -540,4 +674,74 @@ fn a_learned_midi_key_presses_its_slot_only_in_performance_mode(cx: &mut TestApp
     );
     cx.update(|cx| assert_eq!(press_launch_key(36, cx), None));
     assert_eq!(launches(&log), 1);
+}
+
+fn write_tone(path: &std::path::Path) {
+    let spec = hound::WavSpec {
+        channels: 1,
+        sample_rate: 48_000,
+        bits_per_sample: 16,
+        sample_format: hound::SampleFormat::Int,
+    };
+    let mut wav = hound::WavWriter::create(path, spec).unwrap();
+    for frame in 0..9_600 {
+        wav.write_sample(((frame as f32 * 0.05).sin() * 9_000.0) as i16)
+            .unwrap();
+    }
+    wav.finalize().unwrap();
+}
+
+#[gpui::test]
+fn a_file_is_analyzed_in_the_background_and_the_last_one_asked_for_wins(cx: &mut TestAppContext) {
+    use studio_core::{Channel, ProcessorKey};
+    use studio_plugin::builtin::{FILAMENT_ID, set_resynthesis};
+    use studio_plugin::{ProcessorConfig, ProcessorId};
+
+    let dir = tempfile::tempdir().unwrap();
+    let [first, second] = ["first.wav", "second.wav"].map(|name| dir.path().join(name));
+    write_tone(&first);
+    write_tone(&second);
+    let log = setup(cx);
+    wait(cx);
+    let installs = || {
+        let commands = processor_commands(&log);
+        let installs = commands.iter().filter(|name| name.starts_with("install"));
+        installs.count()
+    };
+
+    // An edit that names a file nobody analyzed, as opening a project does.
+    let id = cx.update(|cx| {
+        let project = AppState::global(cx).project.clone();
+        project.update(cx, |project, _| project.allocate_channel_id())
+    });
+    let mut config = ProcessorConfig::new(ProcessorId::new(FILAMENT_ID));
+    set_resynthesis(&mut config.state, &first);
+    apply(
+        cx,
+        Edit::AddChannel {
+            channel: Channel::instrument(id, "Filament", config),
+            index: 0,
+        },
+    );
+    bridge(cx).update(cx, |bridge, cx| {
+        bridge.tick(cx);
+        assert_eq!(bridge.analysis_progress(&first), Some(0.0));
+    });
+    assert_eq!(installs(), 0, "nothing to play yet");
+    wait(cx);
+    wait(cx);
+    assert!(!bridge(cx).read_with(cx, |bridge, _| bridge.analyzing()));
+    assert_eq!(installs(), 1);
+
+    let key = ProcessorKey::Channel(id);
+    let done = Rc::new(RefCell::new(Vec::new()));
+    for path in [&first, &second] {
+        let (done, name) = (done.clone(), path.clone());
+        bridge(cx).update(cx, |bridge, cx| {
+            let done = move |_, _: &mut gpui::App| done.borrow_mut().push(name);
+            bridge.analyze_for(key, path.clone(), done, cx);
+        });
+    }
+    wait(cx);
+    assert_eq!(*done.borrow(), [second]);
 }

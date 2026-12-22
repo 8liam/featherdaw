@@ -5,19 +5,23 @@ use std::path::Path;
 use studio_core::time::{ticks_per_bar, ticks_per_step};
 use studio_core::{
     ChannelKind, ClipSource, DEFAULT_MIXER_VOLUME, DEFAULT_STEREO_SEPARATION, INSERT_NAME_PREFIX,
-    LaunchContent, MixerTrack, MixerTrackIndex, PPQ, Pattern, PatternLane, Project, SampleId, Tick,
+    LaunchContent, MILLIBELS_PER_DB, MixerTrack, MixerTrackIndex, PPQ, Pattern, PatternLane,
+    Project, SampleId, Tick,
 };
 
 use studio_plugin::ProcessorConfig;
-use studio_plugin::builtin::{ATLAS_ID, AtlasPatch, AtlasState, PRISM_ID, PrismWavetables};
+use studio_plugin::builtin::{
+    ATLAS_ID, AtlasPatch, AtlasState, PrismWavetables, SLICER_ID, SlicerLoop, imports_wavetables,
+};
 
-use super::config::{STEP_OFF, STEP_ON};
+use super::config::{MICROS_PER_SEC, STEP_OFF, STEP_ON};
 use crate::command::{ControllerLinkSpec, LfoShapeSpec, LfoSpec, PointSpec};
+use crate::config::SIGNATURE_SEPARATOR;
 use crate::model::{LaunchContentView, LaunchSlotView, PerformanceView};
 use crate::view::*;
 
 /// End of the last clip.
-pub(super) fn song_length(project: &Project) -> Tick {
+pub(crate) fn song_length(project: &Project) -> Tick {
     project
         .playlist
         .clips
@@ -42,6 +46,11 @@ pub(super) fn info(project: &Project) -> ProjectInfo {
         patterns: project.patterns.len(),
         clips: project.playlist.clips.len(),
         automation: project.automation.len(),
+        mpe: MpeView {
+            mode: project.mpe.mode.into(),
+            members: project.mpe.members,
+            bend_range: project.mpe.bend_range,
+        },
     }
 }
 
@@ -60,6 +69,11 @@ pub(super) fn snapshot(project: &Project) -> Snapshot {
                 muted: channel.muted,
                 mixer_track: channel.mixer_track,
                 voice: (!channel.voice.is_default()).then(|| channel.voice.into()),
+                icon: channel.icon.map(|icon| Some(icon).into()),
+                mute_locked: channel.mute_locked,
+                loop_steps: channel.loop_steps,
+                group: channel.group.clone(),
+                slices_secs: channel.processor().map_or_else(Vec::new, slices),
             })
             .collect(),
         patterns: project
@@ -82,6 +96,7 @@ pub(super) fn snapshot(project: &Project) -> Snapshot {
                     .points
                     .last()
                     .map_or(Tick::ZERO, |point| point.time),
+                pattern: envelope.pattern,
             })
             .collect(),
         markers: project
@@ -92,6 +107,13 @@ pub(super) fn snapshot(project: &Project) -> Snapshot {
                 id: marker.id,
                 at: marker.at,
                 name: marker.name.clone(),
+                action: marker.action.into(),
+                signature: marker.signature.map(|signature| {
+                    format!(
+                        "{}{SIGNATURE_SEPARATOR}{}",
+                        signature.numerator, signature.denominator
+                    )
+                }),
             })
             .collect(),
         loop_region: project.playlist.loop_region.map(|region| LoopRegionView {
@@ -174,6 +196,7 @@ fn source_of(project: &Project, kind: &ChannelKind) -> ChannelSource {
         ChannelKind::Instrument { processor } => ChannelSource::Instrument {
             processor: processor.processor.0.clone(),
             layers: atlas_layers(processor),
+            sandbox: processor.sandbox,
         },
         ChannelKind::Layer { children } => ChannelSource::Layer {
             children: children.clone(),
@@ -181,10 +204,26 @@ fn source_of(project: &Project, kind: &ChannelKind) -> ChannelSource {
     }
 }
 
+/// Slice starts of a Loop Slicer in seconds, rounded to a microsecond, which
+/// still names the same frame. Empty for any other processor.
+fn slices(config: &ProcessorConfig) -> Vec<f64> {
+    if config.processor.as_str() != SLICER_ID {
+        return Vec::new();
+    }
+    SlicerLoop::from_blob(&config.state.blob).map_or_else(Vec::new, |layout| {
+        let rate = f64::from(layout.sample_rate);
+        layout
+            .starts
+            .iter()
+            .map(|start| (*start as f64 / rate * MICROS_PER_SEC).round() / MICROS_PER_SEC)
+            .collect()
+    })
+}
+
 /// Layer patch labels of an Atlas, the wavetable file names of Prism's
-/// oscillators, empty for any other processor.
+/// and Wavetable's oscillators, empty for any other processor.
 fn atlas_layers(config: &ProcessorConfig) -> Vec<Option<String>> {
-    if config.processor.as_str() == PRISM_ID {
+    if imports_wavetables(config.processor.as_str()) {
         let tables = PrismWavetables::from_blob(&config.state.blob).unwrap_or_default();
         return [tables.a, tables.b]
             .into_iter()
@@ -239,20 +278,18 @@ fn pattern_summary(project: &Project, pattern: &Pattern) -> PatternSummary {
 /// The lane as a step grid, when every note is one step long at the
 /// channel's root key and starts on a step.
 fn steps_of(project: &Project, lane: &PatternLane, length: Tick) -> Option<String> {
-    let ChannelKind::Sampler { root_key, .. } = project.channel(lane.channel)?.kind else {
+    let ChannelKind::Sampler { .. } = project.channel(lane.channel)?.kind else {
         return None;
     };
-    let step = ticks_per_step().0.max(1);
-    let plain = lane.notes.iter().all(|note| {
-        note.key == root_key && note.length.0 == step && note.start.0 % step == 0 && !note.muted
-    });
-    if !plain {
+    // Pitched or shifted steps, as the graph editor makes, are still steps.
+    if !studio_core::rack::plain_lane(&lane.notes) {
         return None;
     }
+    let step = ticks_per_step().0.max(1);
     let count = usize::try_from(length.0.div_ceil(step)).ok()?;
     let mut grid = vec![STEP_OFF; count];
     for note in &lane.notes {
-        let index = usize::try_from(note.start.0 / step).ok()?;
+        let index = usize::try_from(studio_core::rack::step_cell(note)?).ok()?;
         if let Some(cell) = grid.get_mut(index) {
             *cell = STEP_ON;
         }
@@ -270,6 +307,9 @@ fn tracks(project: &Project) -> Vec<TrackSummary> {
             name: track.name.clone(),
             muted: track.muted,
             mode: track.mode.into(),
+            mute_locked: track.mute_locked,
+            icon: track.icon.map(|icon| Some(icon).into()),
+            grouped: track.grouped,
             clips: project
                 .playlist
                 .clips
@@ -322,6 +362,9 @@ fn audio_view(source: ClipSource) -> Option<crate::view::AudioClipView> {
         stretch: audio.stretch.into(),
         reverse: audio.reverse,
         varispeed: audio.varispeed,
+        gain_db: f32::from(audio.gain_millibels) / MILLIBELS_PER_DB,
+        stretch_mode: audio.stretch_mode.into(),
+        source_bpm: audio.source_bpm().map(|bpm| bpm.0),
     })
 }
 
@@ -354,6 +397,8 @@ fn is_unused(project: &Project, index: usize, track: &MixerTrack) -> bool {
         && !track.armed
         && track.input.is_none()
         && track.monitor.is_off()
+        && !track.record_wet
+        && track.icon.is_none()
 }
 
 pub(super) fn effect_summary(slot: &studio_core::EffectSlot) -> EffectSummary {
@@ -363,6 +408,7 @@ pub(super) fn effect_summary(slot: &studio_core::EffectSlot) -> EffectSummary {
         enabled: slot.enabled,
         mix: slot.mix,
         name: slot.name.clone(),
+        sandbox: slot.processor.sandbox,
     }
 }
 

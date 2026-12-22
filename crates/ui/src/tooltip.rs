@@ -1,11 +1,11 @@
-//! One managed overlay per window, isolated from the cached workspace.
+//! One managed overlay per window, beside the workspace.
 use gpui::base::{ElementExt as _, TooltipOverlay, TooltipRequest};
 use gpui::component::{button::Button, kbd::Kbd};
 use gpui::{
     Action, AnyView, App, AppContext as _, Bounds, Context, Div, Entity, FontWeight, Global,
     InteractiveElement as _, IntoElement, KeyBinding, ParentElement as _, Pixels, Render,
-    ScrollEvent, SharedString, Stateful, StatefulInteractiveElement as _, StyleRefinement,
-    Styled as _, WeakEntity, Window, WindowId, canvas, div, px,
+    ScrollEvent, SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, WeakEntity,
+    Window, WindowId, canvas, div, px,
 };
 use std::{
     cell::Cell,
@@ -34,7 +34,7 @@ pub struct TooltipHost {
 }
 
 impl TooltipHost {
-    /// Keep the animated view outside the workspace cache.
+    /// Wraps `content`, with the tooltip above it.
     pub fn mount(content: impl Into<AnyView>, window: &Window, cx: &mut App) -> Entity<Self> {
         let id = window.window_handle().window_id();
         cx.new(|cx| {
@@ -112,11 +112,9 @@ impl Render for TooltipHost {
             .size_full()
             .capture_any_mouse_down(cx.listener(|this, _, _, cx| this.hide(cx)))
             .capture_key_down(cx.listener(|this, _, _, cx| this.hide(cx)))
-            .child(
-                self.content
-                    .clone()
-                    .cached(StyleRefinement::default().size_full()),
-            )
+            // Not cached: gpui redraws every cached view inside a cached view
+            // that changed, so one moving meter would redraw the whole window.
+            .child(self.content.clone())
             .child(self.overlay.clone())
             .child(
                 canvas(
@@ -167,15 +165,17 @@ fn listener(bounds: Rc<Cell<Bounds<Pixels>>>, tip: Tip) -> impl Fn(&bool, &mut W
 
 impl TooltipExt for Stateful<Div> {
     fn action_tip(self, name: impl Into<SharedString>, action: Option<Rc<dyn Action>>) -> Self {
+        let name = name.into();
         let bounds = Rc::new(Cell::default());
         let hover = listener(
             bounds.clone(),
             Tip {
-                name: name.into(),
+                name: name.clone(),
                 action,
             },
         );
-        self.on_prepaint(move |b, _, _| bounds.set(b))
+        self.aria_label(name)
+            .on_prepaint(move |b, _, _| bounds.set(b))
             .on_hover(hover)
     }
 }
@@ -284,13 +284,20 @@ impl Render for Popup {
 mod tests {
     use super::*;
     use gpui::{TestAppContext, VisualTestContext, point};
-    struct Parent(Rc<Cell<usize>>, gpui::FocusHandle);
-    impl Render for Parent {
+    struct Counted(Rc<Cell<usize>>);
+    impl Render for Counted {
         fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
             self.0.set(self.0.get() + 1);
             div()
+        }
+    }
+    struct Parent(Entity<Counted>, gpui::FocusHandle);
+    impl Render for Parent {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div()
                 .flex()
                 .track_focus(&self.1)
+                .child(self.0.clone().cached(Default::default()))
                 .child(div().id("first").size(px(30.)).tip("First"))
                 .child(Button::new("second").size(px(30.)).tip("Second"))
         }
@@ -318,6 +325,30 @@ mod tests {
         });
     }
 
+    #[gpui::test]
+    fn a_changed_parent_keeps_its_cached_views(cx: &mut TestAppContext) {
+        let renders = Rc::new(Cell::new(0));
+        let slot = Rc::new(std::cell::RefCell::new(None));
+        let built = slot.clone();
+        let count = renders.clone();
+        let (_, cx) = cx.add_window_view(move |window, cx| {
+            gpui::init(cx);
+            crate::init(cx);
+            let focus = cx.focus_handle();
+            let counted = cx.new(|_| Counted(count));
+            let parent = cx.new(|_| Parent(counted, focus));
+            *built.borrow_mut() = Some(parent.clone());
+            let host = TooltipHost::mount(parent, window, cx);
+            gpui::base::Root::new(host, window, cx)
+        });
+        cx.run_until_parked();
+        let before = renders.get();
+        let parent = slot.borrow_mut().take().expect("the window was built");
+        parent.update(cx, |_, cx| cx.notify());
+        cx.run_until_parked();
+        assert_eq!(renders.get(), before);
+    }
+
     fn shown(cx: &mut VisualTestContext) -> bool {
         cx.update(|window, cx| {
             let host = cx.global::<Hosts>().0[&window.window_handle().window_id()]
@@ -339,14 +370,15 @@ mod tests {
         })
     }
     #[gpui::test]
-    fn animation_is_bounded_and_skips_the_parent(cx: &mut TestAppContext) {
+    fn animation_is_bounded_and_skips_cached_views(cx: &mut TestAppContext) {
         let renders = Rc::new(Cell::new(0));
         let (_, cx) = cx.add_window_view(|window, cx| {
             gpui::init(cx);
             crate::init(cx);
             let focus = cx.focus_handle();
             window.focus(&focus, cx);
-            let parent = cx.new(|_| Parent(renders.clone(), focus));
+            let counted = cx.new(|_| Counted(renders.clone()));
+            let parent = cx.new(|_| Parent(counted, focus));
             let host = TooltipHost::mount(parent, window, cx);
             gpui::base::Root::new(host, window, cx)
         });

@@ -6,14 +6,14 @@ use std::ops::RangeInclusive;
 use studio_core::{
     ARP_GATE_MAX, ARP_GATE_MIN, ARP_RANGE_MAX, ARP_REPEAT_MAX, ARP_TIME_MAX_TICKS,
     ARP_TIME_MIN_TICKS, ArpSettings, CHANNEL_VOLUME_MAX, CUT_GROUP_MAX, ChannelId, ChannelKind,
-    MAX_LAYER_CHILDREN, MIXER_SEND_LEVEL_MAX, MixerTrackIndex, NOTE_COLOR_GROUPS, NoteColor,
-    PatternId, PlaylistTrackId, Project, SLIDE_MS_MAX, STEREO_SEPARATION_MAX,
-    STEREO_SEPARATION_MIN, Tick,
+    MAX_LAYER_CHILDREN, MIXER_SEND_LEVEL_MAX, MixerTrackIndex, NOTE_COLOR_GROUPS,
+    NOTE_FINE_PITCH_MAX, NoteColor, PatternId, PlaylistTrackId, Project, SLIDE_MS_MAX,
+    STEREO_SEPARATION_MAX, STEREO_SEPARATION_MIN, Tick,
 };
 use studio_core::{TEMPO_MAX, TEMPO_MIN};
 use studio_project::config::MIXER_VOLUME_MAX;
 
-use crate::config::MIDI_KEY_MAX;
+use crate::config::{MAX_SONG_TICKS, MIDI_KEY_MAX};
 use crate::error::{ControlError, Invalid};
 use crate::model::ArpSpec;
 
@@ -44,7 +44,7 @@ pub(super) fn mixer_volume(value: f32) -> Result<f32, Invalid> {
     )
 }
 
-pub(super) fn tempo(bpm: f64) -> Result<f64, Invalid> {
+pub(crate) fn tempo(bpm: f64) -> Result<f64, Invalid> {
     if bpm.is_finite() && (TEMPO_MIN..=TEMPO_MAX).contains(&bpm) {
         Ok(bpm)
     } else {
@@ -74,6 +74,14 @@ pub(super) fn release(value: f32) -> Result<f32, Invalid> {
 
 pub(super) fn modulation(value: f32) -> Result<f32, Invalid> {
     within(value, UNIT, Invalid::Modulation(value))
+}
+
+pub(super) fn fine_pitch(value: f32) -> Result<f32, Invalid> {
+    within(
+        value,
+        -NOTE_FINE_PITCH_MAX..=NOTE_FINE_PITCH_MAX,
+        Invalid::FinePitch(value),
+    )
 }
 
 pub(super) fn note_color(value: u8) -> Result<NoteColor, Invalid> {
@@ -117,6 +125,17 @@ pub(super) fn length(value: Tick) -> Result<Tick, Invalid> {
         Err(Invalid::ZeroLength)
     } else {
         Ok(value)
+    }
+}
+
+/// Checks that something starting at `start` and lasting `length` ends
+/// inside the longest song.
+pub(super) fn song_end(start: Tick, length: Tick) -> Result<(), Invalid> {
+    let end = start.0.saturating_add(length.0);
+    if end <= MAX_SONG_TICKS {
+        Ok(())
+    } else {
+        Err(Invalid::PastSongEnd(end))
     }
 }
 
@@ -187,8 +206,46 @@ pub(super) fn slide_ms(ms: f32) -> Result<f32, Invalid> {
     voice_range("slide_ms", ms, 0.0, SLIDE_MS_MAX)
 }
 
+/// A channel loop length, 1 to `MAX_LOOP_STEPS`.
+pub(super) fn loop_steps(steps: Option<u32>) -> Result<Option<u32>, Invalid> {
+    match steps {
+        Some(steps) if !(1..=studio_core::MAX_LOOP_STEPS).contains(&steps) => {
+            Err(Invalid::LoopSteps(steps))
+        }
+        steps => Ok(steps),
+    }
+}
+
+/// A channel filter group name, trimmed; blank is unsorted.
+pub(super) fn channel_group(group: Option<String>) -> Result<Option<String>, Invalid> {
+    let Some(group) = group else {
+        return Ok(None);
+    };
+    let group = group.trim();
+    if group.is_empty() {
+        return Ok(None);
+    }
+    if group.chars().count() > studio_core::MAX_CHANNEL_GROUP_CHARS {
+        return Err(Invalid::ChannelGroup);
+    }
+    Ok(Some(group.to_owned()))
+}
+
+/// A random step density, 0 to 1.
+pub(super) fn step_density(density: f32) -> Result<f32, Invalid> {
+    if (0.0..=1.0).contains(&density) {
+        Ok(density)
+    } else {
+        Err(Invalid::StepDensity(density))
+    }
+}
+
 pub(super) fn swing_mix(mix: f32) -> Result<f32, Invalid> {
     voice_range("swing_mix", mix, 0.0, 1.0)
+}
+
+pub(super) fn time_shift(shift: f32) -> Result<f32, Invalid> {
+    voice_range("time_shift", shift, 0.0, 1.0)
 }
 
 /// Arpeggiator settings with the given fields changed and checked.
@@ -238,4 +295,21 @@ pub(super) fn layer_children(
         }
     }
     Ok(children)
+}
+
+/// A slicing or chop setting inside its range.
+pub(crate) fn slice_setting(
+    name: &'static str,
+    value: f64,
+    range: std::ops::RangeInclusive<f64>,
+) -> Result<f64, Invalid> {
+    if range.contains(&value) {
+        return Ok(value);
+    }
+    Err(Invalid::SliceSetting {
+        name,
+        value,
+        min: *range.start(),
+        max: *range.end(),
+    })
 }

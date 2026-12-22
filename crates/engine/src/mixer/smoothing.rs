@@ -37,6 +37,11 @@ impl Smoothed {
         self.remaining = frames;
     }
 
+    /// Whether it rests at 0.0 with no ramp under way.
+    pub(crate) fn is_silent(&self) -> bool {
+        self.remaining == 0 && self.current == 0.0
+    }
+
     /// The value for the next frame.
     #[inline]
     pub(crate) fn tick(&mut self) -> f32 {

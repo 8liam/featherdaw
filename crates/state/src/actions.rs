@@ -35,6 +35,8 @@ gpui::actions!(
         ImportMidi,
         ImportMidiPianoRoll,
         DumpScoreLog,
+        LinkLastTweaked,
+        ControllerLinks,
         AddChannel,
         AddPlaylistTrack,
         RestartAudio,
@@ -63,6 +65,7 @@ gpui::actions!(
         OpenHelp,
         OpenDemo,
         ShowPlugins,
+        ShowPluginPicker,
         OpenCommandPalette,
         ToggleDebugOverlay,
         ClearRecent,
@@ -132,6 +135,32 @@ pub fn request_open(path: PathBuf, cx: &mut App) {
 pub struct ConsolidateClips {
     /// Pattern or audio clips.
     pub clips: Vec<studio_core::ClipId>,
+}
+
+/// Part of the song a menu can turn into audio.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ResampleSource {
+    /// One channel through its mixer route.
+    Channel(studio_core::ChannelId),
+    /// One mixer track, not the master.
+    MixerTrack(studio_core::MixerTrackIndex),
+}
+
+/// Renders a channel or a mixer track to an audio clip over the loop region,
+/// or over the whole song without one.
+#[derive(Debug, Clone, PartialEq, Eq, Action)]
+#[action(namespace = studio, no_json)]
+pub struct ResampleToAudio {
+    /// What to render.
+    pub source: ResampleSource,
+    /// Take the source's own notes and clips out of that stretch.
+    pub replace: bool,
+}
+
+/// Asks the app to resample `source` through [`ResampleToAudio`]. Safe to
+/// call from a window's own event handler.
+pub fn request_resample(source: ResampleSource, replace: bool, cx: &mut App) {
+    cx.defer(move |cx| cx.dispatch_action(&ResampleToAudio { source, replace }));
 }
 
 /// Asks the app to consolidate `clips` through [`ConsolidateClips`]. Safe

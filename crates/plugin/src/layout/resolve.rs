@@ -3,9 +3,9 @@
 use std::borrow::Cow;
 use std::collections::HashSet;
 
-use super::config::{AUTO_ROW, OTHER_TITLE};
+use super::config::{AUTO_ROW, LABEL_UNITS, OTHER_TITLE, PROPER_NAMES};
 use super::spec::{ItemSpec, LayoutSpec, Name, SectionSpec};
-use super::types::{Control, Display, Item, ParamLayout, Section, Tab, Widget};
+use super::types::{Control, CurveHandle, Display, Item, ParamLayout, Section, Tab, Widget};
 use crate::param::{ParamDescriptor, ParamId, ParamKind};
 
 /// Something wrong with a layout. The editor still shows every parameter.
@@ -43,6 +43,7 @@ fn fits(widget: Widget, param: &ParamDescriptor) -> bool {
 struct Resolver<'a> {
     params: &'a [ParamDescriptor],
     placed: HashSet<ParamId>,
+    keep_names: bool,
     issues: Vec<LayoutIssue>,
 }
 
@@ -70,7 +71,12 @@ impl<'a> Resolver<'a> {
 
     fn item(&mut self, item: &ItemSpec, prefix: Option<&str>) -> Option<Item> {
         match item {
-            ItemSpec::Param { name, widget } => {
+            ItemSpec::Param {
+                name,
+                widget,
+                label,
+                unit,
+            } => {
                 let param = self.find(name)?;
                 let widget = match widget {
                     Some(widget) if fits(*widget, param) => *widget,
@@ -80,11 +86,15 @@ impl<'a> Resolver<'a> {
                     }
                     None => default_widget(param),
                 };
-                Some(Item::Control(Control {
-                    param: param.id,
-                    label: label(&param.name, prefix),
-                    widget,
-                }))
+                let label = label.clone().unwrap_or_else(|| {
+                    let short = short_name(&param.name, prefix);
+                    if self.keep_names {
+                        short
+                    } else {
+                        Cow::Owned(sentence_case(&short))
+                    }
+                });
+                Some(Item::Control(control(param, label, widget, unit)))
             }
             ItemSpec::Envelope(names) => {
                 let [attack, decay, sustain, release] =
@@ -97,7 +107,39 @@ impl<'a> Resolver<'a> {
                 }))
             }
             ItemSpec::Curve(draw) => Some(Item::Display(Display::Curve(*draw))),
+            ItemSpec::Points(draw, names) => {
+                let handles = names
+                    .iter()
+                    .map(|[x, y]| {
+                        let (x, y) = (self.lookup(x), self.lookup(y));
+                        Some(CurveHandle { x: x?, y: y? })
+                    })
+                    .collect::<Option<Vec<_>>>()?;
+                Some(Item::Display(Display::Points {
+                    draw: *draw,
+                    handles,
+                }))
+            }
             ItemSpec::Analyzer(draw) => Some(Item::Display(Display::Analyzer(*draw))),
+            ItemSpec::Crossovers(draw, splits) => Some(Item::Display(Display::Crossovers {
+                draw: *draw,
+                splits: *splits,
+            })),
+            ItemSpec::Wave(draw) => Some(Item::Display(Display::Wave(*draw))),
+            ItemSpec::Steps(draw) => Some(Item::Display(Display::Steps(*draw))),
+            ItemSpec::Keys(draw) => Some(Item::Display(Display::Keys(*draw))),
+            ItemSpec::Sample(draw) => Some(Item::Display(Display::Sample(*draw))),
+            ItemSpec::Frames(draw, oscillator) => Some(Item::Display(Display::Frames {
+                draw: *draw,
+                oscillator: *oscillator,
+            })),
+            ItemSpec::Graph(draw, style) => Some(Item::Display(Display::Graph {
+                draw: *draw,
+                style: *style,
+            })),
+            ItemSpec::Meters(set) => Some(Item::Display(Display::Meters(*set))),
+            ItemSpec::GainMeters(count) => Some(Item::Display(Display::GainMeters(*count))),
+            ItemSpec::Editable(curve) => Some(Item::Display(Display::Editable(*curve))),
         }
     }
 
@@ -126,12 +168,81 @@ impl<'a> Resolver<'a> {
     }
 }
 
-/// A parameter name without the section prefix.
-fn label(name: &Name, prefix: Option<&str>) -> Name {
-    match prefix.and_then(|prefix| name.strip_prefix(prefix)) {
+/// `param` shown as `label` on `widget`.
+fn control(param: &ParamDescriptor, label: Name, widget: Widget, unit: &'static str) -> Control {
+    let choice_chars = match (&param.kind, widget) {
+        (ParamKind::Choice { labels }, Widget::Choice) => labels
+            .iter()
+            .map(|label| label.chars().count())
+            .max()
+            .unwrap_or(0),
+        _ => 0,
+    };
+    Control {
+        param: param.id,
+        label,
+        widget,
+        unit,
+        choice_chars,
+    }
+}
+
+/// `label` in sentence case: "Grain Size" becomes "Grain size" and a name
+/// cut from its section's prefix, such as "rate", gets its capital back.
+/// Abbreviations ("LFO"), single letters, proper names and words with a
+/// number after them ("Op 2") stay as they are.
+fn sentence_case(label: &str) -> String {
+    let words: Vec<&str> = label.split(' ').collect();
+    let is_number =
+        |word: &str| !word.is_empty() && word.chars().all(|c| c.is_ascii_digit() || c == '-');
+    let first = words.iter().position(|word| !is_number(word)).unwrap_or(0);
+    let numbered = |index: usize| words.get(index + 1).is_some_and(|word| is_number(word));
+    words
+        .iter()
+        .enumerate()
+        .map(|(index, word)| {
+            if index < first || (index > first && numbered(index)) || PROPER_NAMES.contains(word) {
+                return (*word).to_owned();
+            }
+            word.split('-')
+                .enumerate()
+                .map(|(part, text)| sentence_word(text, index == first && part == 0))
+                .collect::<Vec<_>>()
+                .join("-")
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// One word of a sentence, `leading` when it opens it.
+fn sentence_word(word: &str, leading: bool) -> String {
+    let mut chars = word.chars();
+    let Some(head) = chars.next() else {
+        return String::new();
+    };
+    let tail = chars.as_str();
+    let plain = !tail.is_empty() && tail.chars().all(char::is_lowercase);
+    match (plain, leading) {
+        (true, true) => head.to_uppercase().chain(tail.chars()).collect(),
+        (true, false) => head.to_lowercase().chain(tail.chars()).collect(),
+        (false, _) => word.to_owned(),
+    }
+}
+
+/// A parameter name without the section prefix, its unit shortened.
+fn short_name(name: &Name, prefix: Option<&str>) -> Name {
+    let label = match prefix.and_then(|prefix| name.strip_prefix(prefix)) {
         Some(rest) if !rest.trim().is_empty() => Cow::Owned(rest.trim_start().to_owned()),
         _ => name.clone(),
-    }
+    };
+    LABEL_UNITS
+        .iter()
+        .find_map(|(unit, mark)| {
+            label
+                .strip_suffix(unit)
+                .map(|stem| Cow::Owned(format!("{stem}{mark}")))
+        })
+        .unwrap_or(label)
 }
 
 /// Resolves `spec` against `params`. Parameters the spec leaves out are
@@ -140,6 +251,7 @@ pub fn resolve(spec: &LayoutSpec, params: &[ParamDescriptor]) -> (ParamLayout, V
     let mut resolver = Resolver {
         params,
         placed: HashSet::new(),
+        keep_names: spec.keep_names,
         issues: Vec::new(),
     };
     let mut tabs: Vec<Tab> = spec
@@ -171,11 +283,8 @@ pub fn resolve(spec: &LayoutSpec, params: &[ParamDescriptor]) -> (ParamLayout, V
                 chunk
                     .iter()
                     .map(|param| {
-                        Item::Control(Control {
-                            param: param.id,
-                            label: param.name.clone(),
-                            widget: default_widget(param),
-                        })
+                        let widget = default_widget(param);
+                        Item::Control(control(param, param.name.clone(), widget, ""))
                     })
                     .collect()
             })
@@ -196,6 +305,7 @@ pub fn resolve(spec: &LayoutSpec, params: &[ParamDescriptor]) -> (ParamLayout, V
     (
         ParamLayout {
             width: spec.width,
+            accent: spec.accent,
             tabs,
         },
         resolver.issues,

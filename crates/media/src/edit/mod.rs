@@ -5,13 +5,16 @@ mod config;
 mod error;
 mod file;
 mod history;
+mod isolate;
+mod noise;
 mod ops;
 mod types;
 
 pub use config::*;
 pub use error::AudioEditError;
-pub use file::{check_output, edit_file, load_audio, save_wav};
+pub use file::{check_output, edit_file, load_audio, load_audio_at, save_wav, unused_output};
 pub use history::EditSession;
+pub use noise::NoiseProfile;
 pub use ops::apply_op;
 pub use types::*;
 

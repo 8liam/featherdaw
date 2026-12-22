@@ -1,13 +1,15 @@
 //! Processor catalog reads and command checks against the registry.
 
-use studio_core::{EditError, ProcessorKey, Project};
+use studio_core::{AutomationTarget, EditError, ProcessorKey, Project};
+use studio_plugin::builtin::resynthesis_file;
 use studio_plugin::{
     ParamId, ParamKind, ParamUnit, ProcessSetup, ProcessorConfig, ProcessorId, ProcessorInstance,
-    Registry,
+    Registry, StateBlob,
 };
 
+use super::chain;
 use super::types::CatalogQuery;
-use crate::apply::{impulse_config, owner_config};
+use crate::apply::{current_points, impulse_config, owner_config};
 use crate::command::Command;
 use crate::config::{
     CATALOG_BLOCK_FRAMES, CATALOG_SAMPLE_RATE, KIND_EFFECT, KIND_INSTRUMENT, TOGGLE_CHOICES,
@@ -50,11 +52,11 @@ fn read(
                 .collect(),
         }),
         CatalogQuery::ProcessorParams { processor } => {
-            let config = ProcessorConfig {
-                processor: ProcessorId::new(processor),
-                state: Default::default(),
-            };
+            let config = ProcessorConfig::new(ProcessorId::new(processor));
             params(registry, &config)
+        }
+        CatalogQuery::Chain { owner } => {
+            Ok(Response::Chain(chain::view(registry, project, owner)?))
         }
         CatalogQuery::OwnerParams { owner } => {
             let key = ProcessorKey::from(owner);
@@ -64,12 +66,18 @@ fn read(
     }
 }
 
-fn instantiate(
+pub(super) fn instantiate(
     registry: &Registry,
     config: &ProcessorConfig,
 ) -> Result<ProcessorInstance, ControlError> {
+    // The parameters do not depend on the file, which takes long to analyze.
+    let bare = resynthesis_file(config).map(|_| {
+        let mut bare = config.clone();
+        bare.state.blob = StateBlob::default();
+        bare
+    });
     registry
-        .instantiate(config, &SETUP)
+        .instantiate(bare.as_ref().unwrap_or(config), &SETUP)
         .map_err(|_| ControlError::UnknownProcessor(config.processor.0.clone()))
 }
 
@@ -126,6 +134,38 @@ fn choices(kind: &ParamKind) -> Vec<String> {
     }
 }
 
+/// Starts a create_automation without points on a processor parameter at
+/// that parameter's value, which needs the registry to read. Other targets
+/// need nothing; a parameter the registry cannot find is left for `apply`
+/// to refuse.
+pub fn fill_current_points(registry: &Registry, project: &Project, command: &mut Command) {
+    let Command::CreateAutomation { target, points, .. } = command else {
+        return;
+    };
+    let target = AutomationTarget::from(*target);
+    let AutomationTarget::Processor { owner, param } = target else {
+        return;
+    };
+    if !points.is_empty() {
+        return;
+    }
+    let Some(config) = owner_config(project, owner) else {
+        return;
+    };
+    let Ok(instance) = instantiate(registry, &config) else {
+        return;
+    };
+    let descriptor = instance
+        .controller
+        .params()
+        .iter()
+        .find(|descriptor| descriptor.id == param)
+        .cloned();
+    if let Some(current) = current_points(project, target, descriptor.as_ref()) {
+        *points = current;
+    }
+}
+
 /// Checks the processor ids and parameter values a command names against
 /// the registry. `apply` does not see the registry, so hosts call this first.
 pub fn check_processors(
@@ -156,6 +196,7 @@ fn check(registry: &Registry, project: &Project, command: &Command) -> Result<()
             let config = owner_config(project, key).ok_or(EditError::NoProcessor(key))?;
             check_param(registry, &config, *param, *value)
         }
+        Command::EditChain { owner, ops } => chain::check(registry, project, *owner, ops),
         // The impulse file decodes here, so a bad file fails before the edit.
         Command::SetEffectImpulse {
             slot,
@@ -192,7 +233,7 @@ fn check_kind(
     })
 }
 
-fn check_param(
+pub(super) fn check_param(
     registry: &Registry,
     config: &ProcessorConfig,
     param: u32,

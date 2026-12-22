@@ -87,6 +87,43 @@ fn removing_a_channel_removes_its_content() {
 }
 
 #[test]
+fn removing_a_pattern_removes_its_envelopes_and_undo_restores_them() {
+    let f = fixture();
+    let mut project = f.project.clone();
+    let target = crate::AutomationTarget::Channel {
+        channel: f.channel,
+        param: crate::ChannelAutomation::Volume,
+    };
+    let envelope = |id: u32, pattern: Option<PatternId>| crate::Automation {
+        pattern,
+        ..crate::Automation::flat(AutomationId(id), "Env", target, 0.5, Tick(96))
+    };
+    let edits = [
+        envelope(7001, Some(f.pattern)),
+        envelope(7002, None),
+        envelope(7003, Some(f.pattern)),
+    ]
+    .into_iter()
+    .enumerate()
+    .map(|(index, automation)| Edit::AddAutomation { automation, index })
+    .collect();
+    apply(
+        &mut project,
+        Edit::Batch {
+            label: EditLabel(Cow::Borrowed(labels::ADD_AUTOMATION)),
+            edits,
+        },
+    )
+    .unwrap();
+    let before = project.clone();
+    let undo = apply(&mut project, Edit::RemovePattern { id: f.pattern }).unwrap();
+    let left: Vec<_> = project.automation.iter().map(|a| a.id).collect();
+    assert_eq!(left, [AutomationId(7002)]);
+    apply(&mut project, undo).unwrap();
+    assert_eq!(project, before);
+}
+
+#[test]
 fn failed_edits_leave_the_project_untouched() {
     let f = fixture();
     let missing_note = Edit::RemoveNotes {
@@ -702,4 +739,175 @@ fn launch_slots_outside_the_grid_or_without_a_source_are_rejected() {
         assert_eq!(apply(&mut project, edit), Err(EditError::InvalidLaunchSlot));
         assert_eq!(project, f.project);
     }
+}
+
+#[test]
+fn soloing_a_playlist_track_mutes_the_unlocked_others_and_toggles_back() {
+    let mut project = Project::new_default();
+    let ids: Vec<_> = project
+        .playlist
+        .tracks
+        .iter()
+        .take(3)
+        .map(|t| t.id)
+        .collect();
+    project.playlist.tracks.truncate(3);
+    project.playlist.tracks[2].mute_locked = true;
+    let mutes = |project: &Project| -> Vec<bool> {
+        project.playlist.tracks.iter().map(|t| t.muted).collect()
+    };
+    let run = |project: &mut Project| {
+        let edits = solo_playlist_track(project, ids[0]).unwrap();
+        for edit in edits {
+            apply(project, edit).unwrap();
+        }
+    };
+    run(&mut project);
+    assert_eq!(
+        mutes(&project),
+        vec![false, true, false],
+        "the locked track is left alone"
+    );
+    run(&mut project);
+    assert_eq!(mutes(&project), vec![false, false, false]);
+    assert_eq!(
+        solo_playlist_track(&project, PlaylistTrackId(u32::MAX)),
+        Err(EditError::TrackNotFound(PlaylistTrackId(u32::MAX)))
+    );
+}
+
+#[test]
+fn track_groups_span_the_grouped_rows_below_their_parent() {
+    let mut project = Project::new_default();
+    project.playlist.tracks.truncate(5);
+    project.playlist.tracks[2].grouped = true;
+    project.playlist.tracks[3].grouped = true;
+    assert_eq!(playlist_track_group(&project, 0), 0..1);
+    assert_eq!(playlist_track_group(&project, 1), 1..4);
+    assert_eq!(playlist_track_group(&project, 3), 1..4);
+    assert_eq!(playlist_track_group(&project, 4), 4..5);
+    let group: Vec<_> = project.playlist.tracks[1..4].iter().map(|t| t.id).collect();
+    for edit in solo_playlist_tracks(&project, &group).unwrap() {
+        apply(&mut project, edit).unwrap();
+    }
+    let mutes: Vec<bool> = project.playlist.tracks.iter().map(|t| t.muted).collect();
+    assert_eq!(mutes, vec![true, false, false, false, true]);
+}
+
+#[test]
+fn auto_name_takes_the_first_clips_name_and_color() {
+    let mut project = Project::new_default();
+    let track = project.playlist.tracks[0].id;
+    assert_eq!(auto_name_playlist_track(&project, track), Ok(Vec::new()));
+    let pattern = project.patterns[0].clone();
+    let clip = |id: u64, start: u64| Clip {
+        id: ClipId(id),
+        track,
+        start: Tick(start),
+        length: Tick(96),
+        source: ClipSource::Pattern {
+            pattern: pattern.id,
+            offset: Tick::ZERO,
+        },
+        muted: false,
+    };
+    project.playlist.clips = vec![clip(9, 384), clip(8, 0)];
+    for edit in auto_name_playlist_track(&project, track).unwrap() {
+        apply(&mut project, edit).unwrap();
+    }
+    let named = &project.playlist.tracks[0];
+    assert_eq!((&named.name, named.color), (&pattern.name, pattern.color));
+    assert_eq!(auto_name_playlist_track(&project, track), Ok(Vec::new()));
+}
+
+#[test]
+fn transposing_a_pattern_moves_every_note_inside_the_key_range() {
+    let mut project = Project::new_default();
+    let pattern = project.patterns[0].id;
+    let channel = project.channels[0].id;
+    let notes = vec![
+        note(1, 0),
+        Note {
+            key: 125,
+            ..note(2, 96)
+        },
+    ];
+    apply(
+        &mut project,
+        Edit::AddNotes {
+            pattern,
+            channel,
+            notes,
+        },
+    )
+    .unwrap();
+    for edit in transpose_pattern(&project, pattern, 5).unwrap() {
+        apply(&mut project, edit).unwrap();
+    }
+    let keys: Vec<u8> = project.patterns[0]
+        .lane(channel)
+        .map(|lane| lane.notes.iter().map(|n| n.key).collect())
+        .unwrap_or_default();
+    assert_eq!(keys, vec![65, 127]);
+    assert_eq!(transpose_pattern(&project, pattern, 0), Ok(Vec::new()));
+    assert!(transpose_pattern(&project, PatternId(u32::MAX), 1).is_err());
+}
+
+#[test]
+fn a_new_pattern_needs_the_channels_of_its_lanes() {
+    let f = fixture();
+    let mut project = f.project.clone();
+    let mut pattern = project.pattern(f.pattern).unwrap().clone();
+    pattern.id = PatternId(9001);
+    pattern.lanes.push(PatternLane {
+        channel: ChannelId(9002),
+        notes: vec![note(9003, 0)],
+    });
+    let before = project.clone();
+    assert_eq!(
+        apply(&mut project, Edit::AddPattern { pattern, index: 0 }),
+        Err(EditError::ChannelNotFound(ChannelId(9002)))
+    );
+    assert_eq!(project, before);
+}
+
+#[test]
+fn the_sandbox_choice_survives_a_state_change_but_not_another_plugin() {
+    use studio_plugin::{ProcessorConfig, ProcessorId};
+
+    let mut project = Project::new_default();
+    let slot = project.allocate_effect_slot_id();
+    let config = |id: &str| ProcessorConfig::new(ProcessorId::new(id));
+    let target = ProcessorKey::Effect(slot);
+    project.mixer.tracks[1]
+        .effects
+        .push(EffectSlot::new(slot, config("clap:a")));
+    let undo = apply(
+        &mut project,
+        Edit::SetProcessorSandbox {
+            target,
+            sandbox: Some(true),
+        },
+    )
+    .unwrap();
+    let sandbox = |project: &Project| project.processor(target).unwrap().sandbox;
+    assert_eq!(sandbox(&project), Some(true));
+    let set = |id| Edit::SetProcessor {
+        target,
+        config: config(id),
+    };
+    apply(&mut project, set("clap:a")).unwrap();
+    assert_eq!(sandbox(&project), Some(true));
+    apply(&mut project, undo).unwrap();
+    assert_eq!(sandbox(&project), None);
+    apply(
+        &mut project,
+        Edit::SetProcessorSandbox {
+            target,
+            sandbox: Some(true),
+        },
+    )
+    .unwrap();
+    apply(&mut project, set("clap:b")).unwrap();
+    assert_eq!(sandbox(&project), None);
 }

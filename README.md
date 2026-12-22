@@ -95,6 +95,8 @@ To try it out, choose Help > Open demo song. It loads Night drive, an 83 second 
 - Draw pattern clips, or drag patterns in from the list on the left.
 - Drop a sample on a track to place it as an audio clip with its waveform.
 - Move, slice, mute and duplicate clips. Mute whole tracks.
+- Drag an audio clip's top corners for fades and the bar in the middle of its top edge for gain. Alt+drag slides the audio inside the clip.
+- The menu in the top-left corner of an audio clip has fade curves, reverse, pitch shift, time stretch and consolidate. A clip can detect its tempo and follow the project's.
 - Drag either end of a clip to resize it. A pattern clip longer than its pattern repeats it.
 
 ### Mixer and effects
@@ -102,19 +104,25 @@ To try it out, choose Help > Open demo song. It loads Night drive, an 83 second 
 - A master and 32 inserts, each with a fader, pan, mute, solo and peak meters. Route an insert to the master or into another insert.
 - 10 effect slots per insert, with bypass and a dry/wet mix.
 - Built-in effects: 7-band EQ, compressor, limiter, gate, filter, distortion, reverb, delay with tempo sync and ping-pong, chorus, flanger, phaser and a stereo tool.
+- Mastering and character effects: multiband dynamics, Tri-Squash, loudness maximizer, soft clipper, transient shaper, Tape, Ducker, Grit, Rotary, Tremolo, Dust Deck, Undertow, Grain Haze, and Plate, Spring and Shimmer reverbs.
+- Vocal effects: pitch corrector, pitch shifter, formant shifter, vocoder, de-esser, doubler and vocal rider, with a Vocal Chain preset group.
 
 ### Instruments and presets
 
 - Stack, a four-oscillator synth for leads, plucks and pads, with hyper-saw stacks, two filters, a modulation matrix, a tempo-synced arpeggiator and its own effects.
+- Prism and Wavetable, two wavetable synths, and Xenology, a four-partial workstation synth.
+- Hex FM (six operators), Tines (electric piano), Drawbar (tonewheel organ with rotary speaker), Bellwood (modal mallets and bells), Strand (plucked and bowed strings), Thump (808 and sub), Step Bass (with a 16-step sequencer), Grain Cloud (granular) and Filament (additive, resynthesizes audio files).
 - A three-oscillator synth with unison and glide, a kick and 808 synth, a drum synth with one sound per key, an FM synth and a simple starter synth.
 - A sampler with envelopes and looping. Drag any audio file onto its channel row; the project keeps the file with the song.
-- Every built-in instrument has factory presets, as do the reverb, delay, compressor, EQ and distortion. Save your own as `.ospreset` files.
+- Loop Slicer, Drum Pads (16 pads with velocity layers) and Atlas (SFZ and SF2 multisamples).
+- Every built-in instrument has factory presets, as do most effects. Save your own as `.ospreset` files.
 - Knob changes are heard live, and each knob drag is one undo step.
 
 ### Plugins
 
 - CLAP and VST3 plugins are found in the standard folders, plus Audio Units on macOS. They appear next to the built-ins, grouped by format and maker.
 - Each plugin is scanned in a separate process, so a broken plugin cannot crash the scan. Options > Plugins lists what was found and rescans on request.
+- Run a plugin in its own process on macOS and Linux, so a crash only silences that plugin and a click on its slot reloads it.
 - Open a plugin's own window, or use the generic knob editor.
 - A project keeps the settings of plugins you don't have, so it still works on a machine that has them.
 
@@ -128,6 +136,7 @@ To try it out, choose Help > Open demo song. It loads Night drive, an 83 second 
 ### Recording
 
 - Play the selected channel from a MIDI controller, with velocity and sustain pedal.
+- Right-click a control and choose "Link to controller..." to drive it from a MIDI knob, fader, note or pitch bend.
 - Arm recording to capture MIDI and typing-keyboard notes into the current pattern, with an optional one-bar count-in and note quantization.
 - Record audio input as a WAV take on the playlist.
 - Choose the output, input, sample rate, buffer size and MIDI ports in Options > Audio and MIDI settings.
@@ -141,6 +150,7 @@ To try it out, choose Help > Open demo song. It loads Night drive, an 83 second 
 
 - Projects are `.osp` files. Save, save as, save a numbered new version, and reopen one of the last 10 projects.
 - Projects point to your samples instead of copying them. A moved sample is looked for next to the project and in your browser folders.
+- Open FL Studio `.flp` projects as new projects. FL plugins become the nearest built-in, and a notification lists what did not carry over. See [docs/flp-import.md](docs/flp-import.md).
 - Undo and redo up to 500 steps.
 - Export to a 16-bit or 24-bit stereo WAV, in the background with a progress bar.
 - An edited project is backed up every 5 minutes to the `autosave` folder in the config directory, which keeps the last 10. Your own file is never touched. After a crash, FeatherDAW offers to open the latest backup.
@@ -180,6 +190,7 @@ Keys are written for macOS. On Windows and Linux, use Ctrl for Cmd and Alt for O
 | Cmd+N | Save a numbered new version |
 | Opt+1 to Opt+9 | Open a recent project |
 | Cmd+R | Export WAV |
+| Cmd+Shift+M | Export MIDI |
 | =, - | Next, previous pattern |
 | Cmd+F4 | Next empty pattern |
 | Cmd+Shift+C, F2 | Clone, rename pattern (in the mixer, F2 renames the track) |
@@ -187,6 +198,7 @@ Keys are written for macOS. On Windows and Linux, use Ctrl for Cmd and Alt for O
 | F5, F6, F7, F9 | Playlist, channel rack, piano roll, mixer |
 | Shift+F5 | Performance mode: launch clips live from a grid |
 | Opt+F8 (F8 on Linux) | Browser |
+| F8 (not on Linux) | Plugin picker: click an instrument to add a channel, or an effect to add it to the selected channel's mixer track |
 | Enter | Maximize or restore the playlist |
 | Esc, F12 | Close the focused panel, close all |
 | Tab | Next panel |
@@ -236,14 +248,14 @@ Keys are written for macOS. On Windows and Linux, use Ctrl for Cmd and Alt for O
 
 - Plugin hosting is new and only tested on macOS. Plugin windows open on macOS. On Windows and Linux only CLAP plugins with their own floating window open one, and other plugins get the knob editor.
 - Plugin latency compensation stops at about 340 ms (16,384 frames at 48 kHz). Longer latencies are only partly compensated. Plugins get stereo audio only, with no sidechain.
-- A plugin that crashes while playing takes FeatherDAW down with it. Scanning runs in a separate process, so a crash there is safe.
+- A plugin that crashes while playing takes FeatherDAW down with it, unless you turn on "Run sandboxed" for it (macOS and Linux, off by default). Scanning runs in a separate process, so a crash there is safe.
 - Pitch bend from a MIDI keyboard plays live on the selected channel but is not recorded. A VST3 plugin bends only if it maps MIDI pitch bend to a parameter.
 - Automation plays in Song mode only. Pattern mode ignores it.
 - Automated plugin parameters and tempo update every 64 samples, not every sample. Mixer and channel volume and pan are smoothed between updates.
 - Pitch automation only affects sample channels.
 - Tempo automation changes playback and export speed, but the toolbar tempo, song position and playlist ruler still assume a constant tempo.
 - Effect mix knobs on mixer inserts cannot be automated.
-- No time stretching. There is no time signature control, and new projects are 4/4.
+- Audio clips can be time-stretched only over MCP (`set_audio_clip_stretch`). The app has no stretch control yet.
 - Moving or resizing a panel counts as an undo step, so Cmd+Z may move a window before it undoes your last note.
 - MP3 and Ogg loading has not been tested.
 - FeatherDAW was built on macOS, and testing so far is mostly automated. Treat the Windows and Linux builds as the least proven.

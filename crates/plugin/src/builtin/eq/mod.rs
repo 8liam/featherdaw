@@ -13,3 +13,4 @@ mod tests;
 
 pub use config::EQ_ID;
 pub(super) use eq::{factory, rack_factory};
+pub(super) use response::response_curve;

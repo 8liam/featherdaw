@@ -2,15 +2,17 @@
 
 use std::path::Path;
 
+use std::time::{SystemTime, UNIX_EPOCH};
 use studio_core::{Edit, EditError, ProcessorKey, Project};
 use studio_library::presets::is_preset;
+
 use studio_plugin::{
-    Preset, ProcessorConfig, ProcessorId, build_factory_preset, factory_entries,
-    find_factory_preset,
+    Preset, ProcessorConfig, ProcessorId, build_factory_preset, builtin_params, factory_entries,
+    find_factory_preset, randomize_state,
 };
 
 use super::types::Built;
-use crate::command::PresetSpec;
+use crate::command::{PresetSpec, RandomAmountSpec};
 use crate::config::NO_COMPATIBLE_PRESETS;
 use crate::error::{ControlError, Invalid};
 use crate::model::ProcessorOwner;
@@ -32,6 +34,33 @@ pub(super) fn load(
     }]))
 }
 
+/// Randomizes the owner's built-in processor parameters, as one edit.
+pub(super) fn randomize(
+    project: &Project,
+    owner: ProcessorOwner,
+    amount: RandomAmountSpec,
+    seed: Option<u64>,
+) -> Result<Built, ControlError> {
+    let key = ProcessorKey::from(owner);
+    let current = project.processor(key).ok_or(EditError::NoProcessor(key))?;
+    let params =
+        builtin_params(current).ok_or_else(|| Invalid::NotBuiltin(current.processor.0.clone()))?;
+    let seed = seed.unwrap_or_else(|| {
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |elapsed| elapsed.as_nanos() as u64)
+    });
+    let state = randomize_state(&current.state, &params, amount.into(), seed);
+    Ok(Built::done(vec![Edit::SetProcessor {
+        target: key,
+        config: ProcessorConfig {
+            processor: current.processor.clone(),
+            state,
+            sandbox: None,
+        },
+    }]))
+}
+
 /// The config of a preset, which must be for `processor`.
 pub(super) fn config_for(
     spec: &PresetSpec,
@@ -39,6 +68,18 @@ pub(super) fn config_for(
 ) -> Result<ProcessorConfig, ControlError> {
     let preset = resolve(spec)?;
     check_processor(&preset, processor)?;
+    Ok(preset.config)
+}
+
+/// The config of factory preset `id`, for `processor` when one is given.
+pub(super) fn factory_config(
+    id: &str,
+    processor: Option<&ProcessorId>,
+) -> Result<ProcessorConfig, ControlError> {
+    let preset = resolve(&PresetSpec::Factory { id: id.to_owned() })?;
+    if let Some(processor) = processor {
+        check_processor(&preset, processor)?;
+    }
     Ok(preset.config)
 }
 

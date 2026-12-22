@@ -4,6 +4,7 @@ use std::collections::HashSet;
 use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
 
 use studio_utils::paths::config_dir;
 
@@ -34,6 +35,25 @@ pub fn load_settings() -> Result<AppSettings, ProjectError> {
 /// Writes settings.
 pub fn save_settings(settings: &AppSettings) -> Result<(), ProjectError> {
     save_to(&config_dir()?.join(SETTINGS_FILE), settings)
+}
+
+/// Held across every read, change and write of the settings file, so two
+/// changes made at once never drop each other.
+static SETTINGS_FILE_LOCK: Mutex<()> = Mutex::new(());
+
+/// Reads the settings, applies `change` and writes them back when it changed
+/// something. Use this instead of `load_settings` then `save_settings`.
+pub fn update_settings<T>(change: impl FnOnce(&mut AppSettings) -> T) -> Result<T, ProjectError> {
+    let _guard = SETTINGS_FILE_LOCK
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
+    let mut settings = load_settings()?;
+    let before = settings.clone();
+    let result = change(&mut settings);
+    if settings != before {
+        save_settings(&settings)?;
+    }
+    Ok(result)
 }
 
 fn read_from(path: &Path) -> Result<AppSettings, ProjectError> {
@@ -80,10 +100,16 @@ mod tests {
         settings.audio.sample_rate = 44_100;
         settings.browser_width = 320.0;
         settings.panels.push(PanelKind::Mixer);
+        settings.panels.push(PanelKind::PitchEditor);
         settings.star_prompt_shown = true;
         settings.remember_project("song.osp".into());
         save_to(&path, &settings).unwrap();
         assert_eq!(read_from(&path).unwrap(), settings);
+        // Builds without the pitch editor fail on its name in `panels`.
+        let json: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        let panels = json["panels"].as_array().unwrap();
+        assert!(!panels.contains(&"PitchEditor".into()), "{json}");
+        assert_eq!(json["more_panels"], serde_json::json!(["PitchEditor"]));
         assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
     }
 
@@ -103,6 +129,31 @@ mod tests {
         assert_eq!(settings.audio.midi_inputs, None);
         assert!(!settings.star_prompt_shown);
         assert_eq!(settings.theme, ThemeChoice::Dark);
+    }
+
+    #[test]
+    fn global_controller_links_round_trip_and_old_settings_have_none() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(SETTINGS_FILE);
+        save_to(&path, &AppSettings::default()).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(!text.contains("controller_links"));
+        assert!(read_from(&path).unwrap().controller_links.is_empty());
+        let link = studio_core::ControllerLink {
+            pickup: true,
+            ..studio_core::ControllerLink::cc(
+                10,
+                studio_core::LinkTarget::Action(studio_core::LinkAction::Transport(
+                    studio_core::TransportControl::Stop,
+                )),
+            )
+        };
+        let settings = AppSettings {
+            controller_links: vec![link],
+            ..AppSettings::default()
+        };
+        save_to(&path, &settings).unwrap();
+        assert_eq!(read_from(&path).unwrap().controller_links, vec![link]);
     }
 
     #[test]

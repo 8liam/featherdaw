@@ -41,16 +41,19 @@ pub(crate) struct TimeMark {
 /// The finest step whose marks stay `MIN_TIME_MARK_PX` apart across ticks
 /// `start..end` drawn `width` pixels wide.
 pub(crate) fn time_step(map: &TempoMap, start: f64, end: f64, width: f32) -> TimeStep {
-    let fallback = TIME_STEPS[TIME_STEPS.len() - 1];
     let seconds = map.seconds_at(end) - map.seconds_at(start);
     if seconds <= 0.0 || width <= 0.0 {
-        return fallback;
+        return TIME_STEPS[TIME_STEPS.len() - 1];
     }
-    let px_per_second = f64::from(width) / seconds;
+    step_for(f64::from(width) / seconds)
+}
+
+/// The finest step whose marks stay `MIN_TIME_MARK_PX` apart.
+pub(crate) fn step_for(px_per_second: f64) -> TimeStep {
     TIME_STEPS
         .into_iter()
         .find(|step| step.seconds * px_per_second >= MIN_TIME_MARK_PX)
-        .unwrap_or(fallback)
+        .unwrap_or(TIME_STEPS[TIME_STEPS.len() - 1])
 }
 
 /// Marks at every multiple of `step` seconds between ticks `start` and `end`.

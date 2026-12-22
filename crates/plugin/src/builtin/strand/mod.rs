@@ -217,7 +217,7 @@ impl Strand {
         };
         let velocity = f64::from(note.velocity.clamp(0.0, 1.0));
         let amount = 1.0 - self.params[VELOCITY] * (1.0 - velocity);
-        let tuning = self.tuning(f64::from(note.key) + self.bend, mode, false);
+        let tuning = self.tuning(note.pitch() + self.bend, mode, false);
         let hardness = self.params[HARDNESS] * (0.5 + 0.5 * amount);
         let position = self.params[POSITION];
         let voice = &mut self.voices[index];
@@ -304,6 +304,7 @@ impl Segmented for Strand {
             EventKind::NoteOff(note) => self.release(Some(note)),
             EventKind::AllNotesOff => self.release(None),
             EventKind::Param { id, value } => self.set_param(id, value),
+            EventKind::NoteExpression(_) => {}
             EventKind::PitchBend { value, .. } => self.bend = bend_semitones(value),
         }
     }
@@ -319,7 +320,7 @@ impl Segmented for Strand {
                 continue;
             };
             let voice = &self.voices[index];
-            let tuning = self.tuning(f64::from(note.key) + self.bend, voice.mode, voice.released);
+            let tuning = self.tuning(note.pitch() + self.bend, voice.mode, voice.released);
             let voice = &mut self.voices[index];
             for out in left.iter_mut() {
                 let sample = match voice.mode {

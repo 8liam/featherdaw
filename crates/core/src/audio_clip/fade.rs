@@ -4,10 +4,11 @@ use std::collections::HashMap;
 use std::f32::consts::FRAC_PI_2;
 
 use super::config::{
-    CENTS_PER_OCTAVE, CLIP_PITCH_CENTS_MAX, CLIP_PITCH_CENTS_MIN, SOURCE_BPM_SCALE,
-    STRETCH_EPSILON, STRETCH_RATIO_MAX, STRETCH_RATIO_MIN, STRETCH_UNITY_PPM,
+    CENTS_PER_OCTAVE, CLIP_GAIN_MILLIBELS_MAX, CLIP_GAIN_MILLIBELS_MIN, CLIP_PITCH_CENTS_MAX,
+    CLIP_PITCH_CENTS_MIN, DB_PER_DECADE, MILLIBELS_PER_DB, SOURCE_BPM_SCALE, STRETCH_EPSILON,
+    STRETCH_RATIO_MAX, STRETCH_RATIO_MIN, STRETCH_UNITY_PPM,
 };
-use super::types::{AudioClipParams, ClipFades, ClipStretch, FadeCurve};
+use super::types::{AudioClipParams, ClipFades, ClipStretch, FadeCurve, StretchMode};
 use crate::ids::PlaylistTrackId;
 use crate::project::{Clip, ClipSource};
 use crate::time::{Bpm, Tick};
@@ -23,6 +24,12 @@ pub fn fade_gain(curve: FadeCurve, t: f32) -> f32 {
         FadeCurve::Logarithmic => 1.0 - (1.0 - t) * (1.0 - t),
         FadeCurve::SCurve => t * t * (3.0 - 2.0 * t),
     }
+}
+
+/// Linear gain of a clip gain in millibels, limited to the allowed range.
+pub fn clip_gain(millibels: i16) -> f32 {
+    let millibels = millibels.clamp(CLIP_GAIN_MILLIBELS_MIN, CLIP_GAIN_MILLIBELS_MAX);
+    10.0_f32.powf(f32::from(millibels) / MILLIBELS_PER_DB / DB_PER_DECADE)
 }
 
 /// Gain of a clip `at` ticks after its start under `fades`, for a clip
@@ -42,6 +49,57 @@ pub fn fades_gain(fades: ClipFades, at: f64, length: f64) -> f32 {
 }
 
 impl AudioClipParams {
+    /// Whether the clip stretches to follow the project tempo.
+    pub fn follows_tempo(&self) -> bool {
+        matches!(self.stretch, ClipStretch::Tempo { .. })
+    }
+
+    /// The tempo the sample was recorded at, if known.
+    pub fn source_bpm(&self) -> Option<Bpm> {
+        let milli = match self.stretch {
+            ClipStretch::Tempo { source_bpm_milli } => source_bpm_milli,
+            ClipStretch::Off | ClipStretch::Ratio { .. } => self.source_bpm_milli,
+        };
+        (milli > 0).then(|| Bpm(f64::from(milli) / SOURCE_BPM_SCALE))
+    }
+
+    /// Declares the tempo the sample was recorded at. A clip that follows
+    /// the project tempo restretches from it.
+    pub fn set_source_bpm(&mut self, source: Bpm) {
+        self.source_bpm_milli = bpm_milli(source);
+        if self.follows_tempo() {
+            self.stretch = ClipStretch::from_source_tempo(source);
+        }
+    }
+
+    /// Changes the stretch and keeps the source tempo known.
+    pub fn set_stretch(&mut self, stretch: ClipStretch) {
+        if let ClipStretch::Tempo { source_bpm_milli } = self.stretch {
+            self.source_bpm_milli = source_bpm_milli;
+        }
+        if let ClipStretch::Tempo { source_bpm_milli } = stretch {
+            self.source_bpm_milli = source_bpm_milli;
+        }
+        self.stretch = stretch;
+    }
+
+    /// Switches following the project tempo on or off. Returns false, with
+    /// nothing changed, when switching on without a known source tempo.
+    pub fn set_follow_tempo(&mut self, follow: bool) -> bool {
+        if follow == self.follows_tempo() {
+            return true;
+        }
+        if !follow {
+            self.set_stretch(ClipStretch::Off);
+            return true;
+        }
+        let Some(source) = self.source_bpm() else {
+            return false;
+        };
+        self.set_stretch(ClipStretch::from_source_tempo(source));
+        true
+    }
+
     /// Whether every setting is at its default.
     pub fn is_default(&self) -> bool {
         *self == Self::default()
@@ -68,6 +126,20 @@ impl AudioClipParams {
         ratio.clamp(STRETCH_RATIO_MIN, STRETCH_RATIO_MAX)
     }
 
+    /// Linear gain of `gain_millibels`, limited to the allowed range.
+    pub fn gain(&self) -> f32 {
+        clip_gain(self.gain_millibels)
+    }
+
+    /// Speed the prepared audio plays at: the pitch factor, divided by the
+    /// stretch ratio when the stretch resamples.
+    pub fn speed(&self, tempo: Bpm) -> f64 {
+        match self.stretch_mode {
+            StretchMode::KeepPitch => self.pitch_factor(),
+            StretchMode::Resample => self.pitch_factor() / self.stretch_ratio(tempo),
+        }
+    }
+
     /// New length over original length at the project `tempo`: the stretch
     /// ratio, divided by the pitch factor under varispeed.
     pub fn time_ratio(&self, tempo: Bpm) -> f64 {
@@ -80,11 +152,12 @@ impl AudioClipParams {
     }
 
     /// Length of the prepared audio over the sample length: the time
-    /// ratio times the pitch factor. Playback then runs `pitch_factor`
-    /// times faster, so the clip keeps `time_ratio` and shifts the pitch.
-    /// Under varispeed this is the stretch ratio alone.
+    /// ratio times the playback speed. Playback then runs `speed` times
+    /// faster, so the clip keeps `time_ratio` and shifts the pitch. Under
+    /// varispeed this is the stretch ratio alone, and 1.0 when the stretch
+    /// also resamples.
     pub fn buffer_ratio(&self, tempo: Bpm) -> f64 {
-        self.time_ratio(tempo) * self.pitch_factor()
+        self.time_ratio(tempo) * self.speed(tempo)
     }
 
     /// Whether the clip plays its sample untouched.
@@ -110,9 +183,13 @@ impl ClipStretch {
     /// Fits a sample recorded at `source` to the project tempo.
     pub fn from_source_tempo(source: Bpm) -> Self {
         Self::Tempo {
-            source_bpm_milli: (source.clamped().0 * SOURCE_BPM_SCALE).round() as u32,
+            source_bpm_milli: bpm_milli(source),
         }
     }
+}
+
+fn bpm_milli(bpm: Bpm) -> u32 {
+    (bpm.clamped().0 * SOURCE_BPM_SCALE).round() as u32
 }
 
 /// The fades `clip` plays with: its own, widened to cover overlaps with

@@ -35,6 +35,8 @@ pub const STEREO_SEPARATION_MAX: f32 = 1.0;
 pub const DEFAULT_STEREO_SEPARATION: f32 = 0.0;
 /// Wet share of a new effect slot.
 pub const DEFAULT_EFFECT_MIX: f32 = 1.0;
+/// Automated or linked value from which an effect slot's switch is on.
+pub const EFFECT_SWITCH_ON: f64 = 0.5;
 /// Most sampler voices sounding at once.
 pub const MAX_VOICES: usize = 128;
 /// Slowest tempo (FL range).
@@ -70,6 +72,25 @@ pub const MIDI_KEY_MAX: u8 = 127;
 pub const MIDI_DATA_MAX: u8 = 127;
 /// Number of MIDI channels.
 pub const MIDI_CHANNELS: u8 = 16;
+/// Highest 14-bit pitch bend value.
+pub const PITCH_BEND_MAX: u16 = 16_383;
+/// Share of a link's range one relative encoder tick moves.
+pub const LINK_RELATIVE_STEP: f64 = 1.0 / 128.0;
+/// How near, as a share of the range, a soft takeover control must come to
+/// the value before it moves it.
+pub const LINK_PICKUP_TOLERANCE: f64 = 0.02;
+/// Base of the log mapping formula: higher bends harder.
+pub const LINK_LOG_BASE: f64 = 10.0;
+/// Low four bits of a MIDI status byte: the channel.
+pub const MIDI_CHANNEL_MASK: u8 = 0x0f;
+/// Status of a note off, before the channel.
+pub const MIDI_STATUS_NOTE_OFF: u8 = 0x80;
+/// Status of a note on, before the channel.
+pub const MIDI_STATUS_NOTE_ON: u8 = 0x90;
+/// Status of a control change, before the channel.
+pub const MIDI_STATUS_CC: u8 = 0xb0;
+/// Status of a pitch bend, before the channel.
+pub const MIDI_STATUS_PITCH_BEND: u8 = 0xe0;
 /// Appended to the name of a cloned channel.
 pub const CLONED_CHANNEL_SUFFIX: &str = " copy";
 /// MIDI key at which a sample plays at its own pitch.
@@ -98,10 +119,44 @@ pub const ARP_GATE_MAX: f32 = 1.0;
 pub const ARP_REPEAT_MAX: u8 = 16;
 /// Most child channels a layer channel plays.
 pub const MAX_LAYER_CHILDREN: usize = 32;
+/// Most pieces the clip menu's "Chop" makes of one clip.
+pub const MAX_CHOP_PIECES: u64 = 512;
 /// Note-off velocity of a new note (FL's default release).
 pub const DEFAULT_NOTE_RELEASE: f32 = 0.5;
 /// Mod X and Mod Y of a new note (centered).
 pub const DEFAULT_NOTE_MOD: f32 = 0.5;
+/// Furthest a note's fine pitch goes either way, in cents (FL's range).
+pub const NOTE_FINE_PITCH_MAX: f32 = 120.0;
+/// Fine pitch of a note that plays in tune.
+pub const DEFAULT_NOTE_FINE_PITCH: f32 = 0.0;
+/// Furthest a note's bend curve goes either way, in semitones (the most an
+/// MPE controller can ask for).
+pub const NOTE_BEND_MAX: f32 = 96.0;
+/// Most points in one note curve.
+pub const NOTE_CURVE_POINTS_MAX: usize = 512;
+/// Semitones a recorded bend may stray from what was played, to need fewer
+/// points. Two cents is below what the ear tells apart.
+pub const CURVE_TOLERANCE_BEND: f32 = 0.02;
+/// The same for recorded pressure and timbre, just over one MIDI step.
+pub const CURVE_TOLERANCE_UNIT: f32 = 0.01;
+/// A controller silent for longer than this many ticks was resting, so the
+/// recorded curve holds instead of ramping.
+pub const CURVE_HOLD_TICKS: u64 = 6;
+/// Most member channels an MPE zone has.
+pub const MPE_MEMBERS_MAX: u8 = 15;
+/// Semitones a full MPE member channel bend moves a note, unless the
+/// controller says otherwise.
+pub const MPE_BEND_RANGE_DEFAULT: u8 = 48;
+/// Widest MPE member channel bend range.
+pub const MPE_BEND_RANGE_MAX: u8 = 96;
+/// Velocity an accented note adds, clamped to 1.
+pub const ACCENT_VELOCITY_BOOST: f32 = 0.25;
+/// Longest channel loop in steps (FL's longest pattern).
+pub const MAX_LOOP_STEPS: u32 = 512;
+/// Longest channel filter group name, in characters.
+pub const MAX_CHANNEL_GROUP_CHARS: usize = 32;
+/// Share of steps a step randomize turns on when none is given.
+pub const DEFAULT_RANDOM_STEP_DENSITY: f32 = 0.5;
 /// Note color groups (FL has 16, one per MIDI channel).
 pub const NOTE_COLOR_GROUPS: u8 = 16;
 /// Version written into project files.
@@ -135,6 +190,9 @@ pub const MASTER_TRACK_NAME: &str = "Master";
 /// Prefix of numbered insert names.
 pub const INSERT_NAME_PREFIX: &str = "Insert";
 
+/// Folder next to the project file that rendered clips go into.
+pub const RENDERED_DIR: &str = "Rendered";
+
 /// Color of a new channel.
 pub const DEFAULT_CHANNEL_COLOR: Rgb = Rgb(0x5f686d);
 /// Color of a new pattern.
@@ -145,7 +203,7 @@ pub const DEFAULT_PLAYLIST_TRACK_COLOR: Rgb = Rgb(0x485056);
 pub const DEFAULT_MIXER_TRACK_COLOR: Rgb = Rgb(0x485056);
 
 /// Floating panel geometry of a new project, in pixels.
-pub const DEFAULT_PANELS: [PanelGeometry; 7] = [
+pub const DEFAULT_PANELS: [PanelGeometry; 8] = [
     panel(PanelKind::Playlist, [0.0, 0.0, 1180.0, 820.0], true),
     panel(PanelKind::ChannelRack, [80.0, 120.0, 900.0, 500.0], true),
     panel(PanelKind::PianoRoll, [200.0, 160.0, 800.0, 480.0], false),
@@ -157,6 +215,7 @@ pub const DEFAULT_PANELS: [PanelGeometry; 7] = [
     ),
     panel(PanelKind::AudioEditor, [240.0, 140.0, 900.0, 420.0], false),
     panel(PanelKind::Performance, [120.0, 100.0, 900.0, 460.0], false),
+    panel(PanelKind::PitchEditor, [160.0, 110.0, 980.0, 540.0], false),
 ];
 
 const fn panel(kind: PanelKind, rect: [f32; 4], visible: bool) -> PanelGeometry {
@@ -203,6 +262,14 @@ pub const AUTOMATION_TENSION_EXPONENT: f64 = 8.0;
 pub const AUTOMATION_STAIRS_MIN: u32 = 2;
 /// Steps of a stairs segment at tension 1.0.
 pub const AUTOMATION_STAIRS_MAX: u32 = 16;
+/// Shortest LFO fill cycle, in ticks, so every half cycle spans a tick.
+pub const AUTOMATION_LFO_MIN_PERIOD: f64 = 2.0;
+/// Most cycles one LFO fill draws.
+pub const AUTOMATION_LFO_MAX_CYCLES: f64 = 1024.0;
+/// Slack, as a share of a segment, when finding which stairs or pulse step
+/// a position falls in, so a position read exactly at a step edge lands on
+/// the new step despite rounding.
+pub const AUTOMATION_EDGE_EPSILON: f64 = 1e-9;
 /// Channel pitch automation spans this many semitones each way.
 pub const CHANNEL_PITCH_RANGE: f64 = 12.0;
 /// Tempo at envelope value 0.0. FL uses the same range by default.
@@ -352,6 +419,8 @@ pub mod labels {
     pub const SET_TEMPO: &str = "Change tempo";
     /// Change the time signature.
     pub const SET_TIME_SIGNATURE: &str = "Change time signature";
+    /// Change the MPE input setting.
+    pub const SET_MPE: &str = "Change MPE input";
     /// Change the channel rack swing.
     pub const SET_SWING: &str = "Change swing";
     /// Change the controller links.
@@ -374,6 +443,8 @@ pub mod labels {
     pub const SET_PROCESSOR_PARAM: &str = "Change parameter";
     /// Replace a plugin or its state.
     pub const SET_PROCESSOR: &str = "Change plugin";
+    /// Run a plugin in or out of the sandbox.
+    pub const SET_PROCESSOR_SANDBOX: &str = "Change plugin sandbox";
     /// Add an automation clip.
     pub const ADD_AUTOMATION: &str = "Add automation clip";
     /// Delete an automation envelope and its clips.
@@ -388,4 +459,17 @@ pub mod labels {
     pub const SET_CONTROLLER: &str = "Change peak controller";
     /// Move or resize a panel.
     pub const SET_PANEL_LAYOUT: &str = "Change panel layout";
+    /// Change the pitch editor notes of a clip.
+    pub const SET_PITCH_EDIT: &str = "Edit pitch";
 }
+/// Glide between touching pitch editor notes when none is set, in
+/// milliseconds.
+pub const PITCH_TRANSITION_MS_DEFAULT: f32 = 40.0;
+/// Keys in an octave.
+pub const KEYS_PER_OCTAVE: u8 = 12;
+/// Most pieces a note transform makes of one note (chop) or one chord (arpeggiate).
+pub const MAX_NOTE_PIECES: u64 = 256;
+/// Most octaves a note arpeggio spans.
+pub const NOTE_ARP_OCTAVES_MAX: u8 = 4;
+/// Upper bound of a percent setting (strength, swing, gate).
+pub const PERCENT_MAX: u8 = 100;

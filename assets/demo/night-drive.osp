@@ -3947,6 +3947,16 @@
         "height": 420.0,
         "visible": false
       }
+    ],
+    "more_panels": [
+      {
+        "kind": "PitchEditor",
+        "x": 160.0,
+        "y": 110.0,
+        "width": 980.0,
+        "height": 540.0,
+        "visible": false
+      }
     ]
   },
   "next_id": 334

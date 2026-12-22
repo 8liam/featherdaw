@@ -1,0 +1,43 @@
+{
+  "version": 1,
+  "name": "Fifth Halo",
+  "config": {
+    "processor": "openstudio.shimmer",
+    "state": {
+      "params": [
+        {
+          "id": 0,
+          "value": 0.7
+        },
+        {
+          "id": 1,
+          "value": 6000.0
+        },
+        {
+          "id": 2,
+          "value": 1.0
+        },
+        {
+          "id": 3,
+          "value": 0.45
+        },
+        {
+          "id": 4,
+          "value": 0.0
+        },
+        {
+          "id": 5,
+          "value": 0.4
+        },
+        {
+          "id": 6,
+          "value": 0.35
+        },
+        {
+          "id": 7,
+          "value": 0.35
+        }
+      ]
+    }
+  }
+}

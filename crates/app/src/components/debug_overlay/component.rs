@@ -108,6 +108,13 @@ impl DebugOverlay {
         self.shown
     }
 
+    /// Frames drawn since launch and the cost of the last one, for benches.
+    #[cfg(test)]
+    pub(crate) fn last_frame(&self) -> (u64, Option<Duration>) {
+        let stats = self.stats.borrow();
+        (stats.total, stats.recent.back().map(|(_, cost)| *cost))
+    }
+
     /// Call at the start of the root view's render.
     pub(crate) fn begin_frame(&self) {
         self.stats.borrow_mut().begun = Some(Instant::now());

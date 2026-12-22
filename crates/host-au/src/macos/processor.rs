@@ -41,6 +41,9 @@ impl AuProcessor {
         }
     }
 
+    /// Sends the plain key. The note's fine pitch is dropped: MIDI 1.0 can
+    /// detune one note only by a pitch bend on its own channel, which needs
+    /// the unit in MPE mode, and the host cannot tell whether it is.
     fn note(&self, note: NoteEvent, on: bool, offset: u32) {
         if !self.notes {
             return;
@@ -80,6 +83,8 @@ impl Processor for AuProcessor {
                 }
                 EventKind::NoteOn(note) => self.note(note, true, event.offset),
                 EventKind::NoteOff(note) => self.note(note, false, event.offset),
+                // MIDI cannot bend one note of a channel.
+                EventKind::NoteExpression(_) => {}
                 EventKind::PitchBend { channel, value } => {
                     if self.notes {
                         let [lsb, msb] = pitch_bend_to_midi(value);

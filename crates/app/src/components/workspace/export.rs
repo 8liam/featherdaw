@@ -15,18 +15,20 @@ use gpui::component::progress::Progress;
 use gpui::component::{Disableable as _, Selectable as _, Sizable as _, WindowExt as _};
 use gpui::{
     App, AppContext as _, Context, Entity, ParentElement as _, PathPromptOptions, Styled as _,
-    Window, div,
+    Task, Window, div,
 };
 use studio_control::{
-    AudioFormatSpec, BitDepthSpec, ControlError, RangeSpec, RenderOptions, StemSettings,
-    extension_of, plan_stems, render_song_file, resolve_range,
+    AudioFormatSpec, BitDepthSpec, ControlError, RangeSpec, RenderOptions, ResampleModeSpec,
+    ResampleSourceSpec, ResampleSpec, Response, StemSettings, check_plugins, decode_samples,
+    extension_of, plan_stems, render_song_file, resolve_range, source_project, stem_options,
 };
 use studio_core::Project;
-use studio_engine::RenderRange;
 use studio_engine::config::MAX_BLOCK_FRAMES;
+use studio_engine::{ExportReport, RenderRange};
 use studio_plugin::ProcessSetup;
 use studio_project::compile_offline_hosted;
 use studio_state::AppState;
+use studio_state::actions::{ResampleSource, ResampleToAudio};
 
 use super::config::*;
 use super::files::{dialog_directory, notify_error, suggested_name};
@@ -61,6 +63,44 @@ struct Job {
     project: Project,
 }
 
+/// One button per option, the chosen one selected; clicking one stores it
+/// with `set`.
+fn choices<T: Copy + PartialEq + 'static>(
+    id: &'static str,
+    options: &'static [(T, &'static str)],
+    current: T,
+    draft: &Entity<ExportChoice>,
+    set: fn(&mut ExportChoice, T),
+) -> Vec<Button> {
+    options
+        .iter()
+        .enumerate()
+        .map(|(index, (value, label))| {
+            let (draft, value) = (draft.clone(), *value);
+            Button::new((id, index))
+                .label(*label)
+                .small()
+                .selected(current == value)
+                .on_click(move |_, window, cx| {
+                    draft.update(cx, |choice, _| set(choice, value));
+                    window.refresh();
+                })
+        })
+        .collect()
+}
+
+/// The result notice: where it went, and the master's loudness.
+fn exported_notice(target: &std::path::Path, report: &ExportReport) -> String {
+    let mut text = format!("{EXPORTED} {}", target.display());
+    if let Some(lufs) = report.loudness.integrated_lufs {
+        text.push_str(&format!(", {lufs:.1} {EXPORT_LUFS}"));
+    }
+    if let Some(peak) = report.loudness.true_peak_dbtp {
+        text.push_str(&format!(", {peak:.1} {EXPORT_DBTP}"));
+    }
+    text
+}
+
 /// A row of the options dialog: a label and its controls.
 fn row(label: &'static str, controls: impl IntoIterator<Item = Button>) -> gpui::Div {
     div()
@@ -83,14 +123,18 @@ impl Workspace {
             window.push_notification(Notification::info(EXPORT_BUSY), cx);
             return;
         }
-        let playlist = &AppState::global(cx).project.read(cx).project().playlist;
-        if playlist.clips.is_empty() {
+        let project = AppState::global(cx).project.read(cx).project();
+        let playlist = &project.playlist;
+        if playlist.clips.is_empty() && project.patterns.is_empty() {
             window.push_notification(Notification::warning(EXPORT_EMPTY), cx);
             return;
         }
         let has_region = playlist.loop_region.is_some();
+        // An empty playlist still has patterns to export one by one.
+        let pattern_only = playlist.clips.is_empty();
         let draft: Entity<ExportChoice> = cx.new(|_| ExportChoice {
             format,
+            pattern: pattern_only,
             ..ExportChoice::default()
         });
         let workspace = cx.weak_entity();
@@ -103,34 +147,44 @@ impl Workspace {
                     window.refresh();
                 }
             };
-            let formats = EXPORT_FORMATS
-                .iter()
-                .enumerate()
-                .map(|(index, (format, label))| {
-                    let (draft, format) = (draft.clone(), *format);
-                    Button::new(("export-format", index))
-                        .label(*label)
-                        .small()
-                        .selected(choice.format == format)
-                        .on_click(move |_, window, cx| {
-                            draft.update(cx, |choice, _| choice.format = format);
-                            window.refresh();
-                        })
-                });
-            let tails = EXPORT_TAILS
-                .iter()
-                .enumerate()
-                .map(|(index, (tail, label))| {
-                    let (draft, tail) = (draft.clone(), *tail);
-                    Button::new(("export-tail", index))
-                        .label(*label)
-                        .small()
-                        .selected(choice.tail == tail)
-                        .on_click(move |_, window, cx| {
-                            draft.update(cx, |choice, _| choice.tail = tail);
-                            window.refresh();
-                        })
-                });
+            let formats = choices(
+                "export-format",
+                &EXPORT_FORMATS,
+                choice.format,
+                &draft,
+                |c, v| {
+                    c.format = v;
+                },
+            );
+            let rates = choices(
+                "export-rate",
+                &EXPORT_RATES,
+                choice.sample_rate,
+                &draft,
+                |c, v| {
+                    c.sample_rate = v;
+                },
+            );
+            let bitrates = choices(
+                "export-bitrate",
+                &EXPORT_BITRATES,
+                choice.mp3_kbps,
+                &draft,
+                |c, v| c.mp3_kbps = v,
+            );
+            let tails = choices("export-tail", &EXPORT_TAILS, choice.tail, &draft, |c, v| {
+                c.tail = v;
+            });
+            let levels = choices(
+                "export-level",
+                &EXPORT_LEVELS,
+                choice.level,
+                &draft,
+                |c, v| {
+                    c.level = v;
+                },
+            );
+            let is_mp3 = choice.format == ExportFormat::Mp3;
             let start = workspace.clone();
             dialog
                 .title(EXPORT_TITLE)
@@ -140,7 +194,16 @@ impl Workspace {
                         .flex_col()
                         .gap_3()
                         .child(row(EXPORT_FORMAT, formats))
+                        .child(row(EXPORT_RATE, rates))
+                        .children(is_mp3.then(|| row(EXPORT_BITRATE, bitrates)))
                         .child(row(EXPORT_TAIL, tails))
+                        .child(row(EXPORT_LEVEL, levels))
+                        .child(
+                            Checkbox::new("export-pattern")
+                                .label(EXPORT_PATTERN_ONLY)
+                                .checked(choice.pattern)
+                                .on_click(set(&draft, |choice, on| choice.pattern = on)),
+                        )
                         .child(
                             Checkbox::new("export-loop")
                                 .label(EXPORT_LOOP_ONLY)
@@ -153,6 +216,12 @@ impl Workspace {
                                 .label(EXPORT_STEMS)
                                 .checked(choice.stems)
                                 .on_click(set(&draft, |choice, on| choice.stems = on)),
+                        )
+                        .child(
+                            Checkbox::new("export-dither")
+                                .label(EXPORT_DITHER)
+                                .checked(choice.dither)
+                                .on_click(set(&draft, |choice, on| choice.dither = on)),
                         ),
                 )
                 .footer(
@@ -243,15 +312,27 @@ impl Workspace {
             });
         });
         let app = AppState::global(cx);
-        let project = app.project.read(cx).project();
-        let rate = app.engine.read(cx).sample_rate();
+        let engine_rate = app.engine.read(cx).sample_rate();
+        let current_pattern = app.workspace.read(cx).current_pattern;
         let (format, bit_depth) = choice.format.spec();
         let options = RenderOptions {
             format,
             bit_depth,
             tail: choice.tail,
-            ..RenderOptions::new(rate)
+            mp3_kbps: choice.mp3_kbps,
+            dither: choice.dither,
+            level: choice.level,
+            pattern: choice.pattern.then_some(current_pattern),
+            ..RenderOptions::new(choice.sample_rate.unwrap_or(engine_rate))
         };
+        let project = match source_project(app.project.read(cx).project(), &options) {
+            Ok(project) => project,
+            Err(error) => {
+                notify_error(format!("{EXPORT_FAILED}: {error}"), window, cx);
+                return;
+            }
+        };
+        let project = project.as_ref();
         let range = match choice.loop_region {
             true => resolve_range(project, RangeSpec::LoopRegion).ok().flatten(),
             false => None,
@@ -288,16 +369,33 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if AppState::global(cx).engine.read(cx).analyzing() {
+            // The render needs the file, and would analyze it on this thread.
+            notify_error(EXPORT_ANALYZING.to_owned(), window, cx);
+            return;
+        }
         let app = AppState::global(cx);
         let samples = app.samples.read(cx);
-        let missing = jobs.first().map_or(0, |job| {
-            job.project
-                .samples
-                .iter()
-                .filter(|sample| samples.buffer(sample.id).is_none())
-                .count()
-        });
         let bridge = app.engine.read(cx);
+        // Loaded samples are at the engine rate; another rate decodes them
+        // again, on this thread.
+        let redecoded = (options.sample_rate != bridge.sample_rate())
+            .then(|| {
+                jobs.first()
+                    .map(|job| decode_samples(&job.project, options.sample_rate))
+            })
+            .flatten();
+        let missing = match &redecoded {
+            Some((_, skipped)) => skipped.len(),
+            None => jobs.first().map_or(0, |job| {
+                job.project
+                    .samples
+                    .iter()
+                    .filter(|sample| samples.buffer(sample.id).is_none())
+                    .count()
+            }),
+        };
+        let pool = redecoded.as_ref().map_or(samples.pool(), |(pool, _)| pool);
         // The export renders on its own engine, so it gets its own instances.
         let setup = ProcessSetup {
             sample_rate: options.sample_rate,
@@ -310,12 +408,8 @@ impl Workspace {
         let compiled: Vec<_> = jobs
             .into_iter()
             .map(|job| {
-                let (song, processors, host) = compile_offline_hosted(
-                    &job.project,
-                    samples.pool(),
-                    Arc::clone(&registry),
-                    setup,
-                );
+                let (song, processors, host) =
+                    compile_offline_hosted(&job.project, pool, Arc::clone(&registry), setup);
                 hosts.push(host);
                 (job.path, song, processors)
             })
@@ -334,10 +428,13 @@ impl Workspace {
             let (permille, cancel) = (Arc::clone(&permille), Arc::clone(&cancel));
             cx.background_executor().spawn(async move {
                 let count = compiled.len().max(1) as f32;
-                let mut written = 0;
+                // The master renders first; the stems after it take its gain.
+                let mut master: Option<ExportReport> = None;
+                let mut stem = None;
                 for (index, (path, song, processors)) in compiled.into_iter().enumerate() {
+                    let options = stem.as_ref().unwrap_or(&options);
                     let report =
-                        render_song_file(&song, processors, &path, &options, range, |fraction| {
+                        render_song_file(&song, processors, &path, options, range, |fraction| {
                             let overall = (index as f32 + fraction) / count;
                             permille.store((overall * PERMILLE_SCALE) as u32, Ordering::Relaxed);
                             if cancel.load(Ordering::Relaxed) {
@@ -346,12 +443,15 @@ impl Workspace {
                                 ControlFlow::Continue(())
                             }
                         })?;
-                    if report.is_none() {
+                    let Some(report) = report else {
                         return Ok::<_, ControlError>(None);
+                    };
+                    if master.is_none() {
+                        stem = Some(stem_options(options, &report));
+                        master = Some(report);
                     }
-                    written += 1;
                 }
-                Ok(Some(written))
+                Ok(master)
             })
         };
         let executor = cx.background_executor().clone();
@@ -368,16 +468,19 @@ impl Workspace {
         })
         .detach();
         cx.spawn_in(window, async move |this, cx| {
-            let result = task.await;
+            let result = task.await.and_then(|report| {
+                hosts.iter().try_for_each(check_plugins)?;
+                Ok(report)
+            });
             done.store(true, Ordering::Relaxed);
             drop(hosts);
             let _ = this.update_in(cx, |this, window, cx| {
                 this.exporting = false;
                 window.close_dialog(cx);
                 let notice = match result {
-                    Ok(Some(files)) => {
-                        tracing::info!(files, path = %target.display(), "exported");
-                        Notification::success(format!("{EXPORTED} {}", target.display()))
+                    Ok(Some(report)) => {
+                        tracing::info!(path = %target.display(), ?report, "exported");
+                        Notification::success(exported_notice(&target, &report))
                     }
                     Ok(None) => Notification::info(EXPORT_CANCELLED),
                     Err(error) => {
@@ -408,15 +511,69 @@ impl Workspace {
             return;
         };
         let task = crate::bounce::consolidate(clips, dir, studio_control::TailSpec::Leave, cx);
-        cx.spawn_in(window, async move |this, cx| {
-            let result = task.await;
-            let _ = this.update_in(cx, |_, window, cx| match result {
-                Ok(_) => {}
-                Err(error) => notify_error(format!("{CONSOLIDATE_FAILED}: {error}"), window, cx),
-            });
-        })
-        .detach();
+        report_failure(task, CONSOLIDATE_FAILED, window, cx);
     }
+
+    /// Resamples a channel or mixer track into the `Rendered` folder beside
+    /// the project, over the loop region when there is one.
+    pub(super) fn resample(
+        &mut self,
+        action: &ResampleToAudio,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(dir) = crate::bounce::consolidate_dir(cx) else {
+            window.push_notification(Notification::warning(RESAMPLE_UNSAVED), cx);
+            return;
+        };
+        let looped = AppState::global(cx)
+            .project
+            .read(cx)
+            .project()
+            .playlist
+            .loop_region
+            .is_some();
+        let spec = ResampleSpec {
+            source: match action.source {
+                ResampleSource::Channel(channel) => ResampleSourceSpec::Channel { channel },
+                ResampleSource::MixerTrack(track) => ResampleSourceSpec::MixerTrack { track },
+            },
+            range: if looped {
+                RangeSpec::LoopRegion
+            } else {
+                RangeSpec::Song
+            },
+            mode: if action.replace {
+                ResampleModeSpec::Replace
+            } else {
+                ResampleModeSpec::Place
+            },
+            track: None,
+            name: None,
+            dir: None,
+            sample_rate: None,
+            tail: None,
+        };
+        let task = crate::bounce::resample(spec, dir, cx);
+        report_failure(task, RESAMPLE_FAILED, window, cx);
+    }
+}
+
+/// Shows `failed` and the reason if the bounce does not work out.
+fn report_failure(
+    task: Task<Result<Response, ControlError>>,
+    failed: &'static str,
+    window: &mut Window,
+    cx: &mut Context<Workspace>,
+) {
+    cx.spawn_in(window, async move |this, cx| {
+        let result = task.await;
+        let _ = this.update_in(cx, |_, window, cx| match result {
+            Ok(_) => {}
+            Err(error) => notify_error(format!("{failed}: {error}"), window, cx),
+        });
+    })
+    .detach();
 }
 
 /// A modal progress bar with a Cancel button that sets `cancel`.

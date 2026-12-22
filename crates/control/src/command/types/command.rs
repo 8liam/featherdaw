@@ -9,10 +9,14 @@ use studio_core::{
     PatternId, PlaylistTrackId, Rgb, Tick,
 };
 
+use super::chain::ChainOp;
 use super::fields::*;
+use super::note_tools::{NoteFilterSpec, NoteTool};
 use crate::model::{
-    AutomationTargetSpec, ClipStretchSpec, FadeCurveSpec, LaunchContentSpec, LaunchModeSpec,
-    LaunchQuantizeSpec, ProcessorOwner,
+    AutomationTargetSpec, ChopGridSpec, ClipStretchSpec, EncoderModeSpec, FadeCurveSpec,
+    LaunchContentSpec, LaunchModeSpec, LaunchQuantizeSpec, LinkCurveSpec, LinkSourceSpec,
+    LinkTargetSpec, MarkerActionSpec, MpeModeSpec, ProcessorOwner, SampleTargetSpec,
+    StretchModeSpec,
 };
 use crate::view::ClipSourceView;
 
@@ -114,7 +118,7 @@ pub enum Command {
     },
     /// Move a pattern to another selector position.
     MovePattern {
-        /// Pattern id, from project_snapshot or the create_pattern result.
+        /// Pattern id, from project_snapshot or create_pattern.
         #[schemars(with = "u32")]
         pattern: PatternId,
         /// New selector position, 0 is first.
@@ -122,22 +126,30 @@ pub enum Command {
     },
     /// Change one pattern setting.
     SetPattern {
-        /// Pattern id, from project_snapshot or the create_pattern result.
+        /// Pattern id, from project_snapshot or create_pattern.
         #[schemars(with = "u32")]
         pattern: PatternId,
         /// Setting and value.
         setting: PatternSetting,
     },
+    /// Move every note of a pattern (FL's picker Transpose).
+    TransposePattern {
+        /// Pattern id.
+        #[schemars(with = "u32")]
+        pattern: PatternId,
+        /// Semitones, negative for down.
+        semitones: i8,
+    },
     /// Delete a pattern with its playlist clips.
     DeletePattern {
-        /// Pattern id, from project_snapshot or the create_pattern result.
+        /// Pattern id, from project_snapshot or create_pattern.
         #[schemars(with = "u32")]
         pattern: PatternId,
     },
     /// Turn step sequencer steps on or off for one channel, from step 0.
     /// A step is a one-step note at the channel's root key.
     SetSteps {
-        /// Pattern id, from project_snapshot or the create_pattern result.
+        /// Pattern id, from project_snapshot or create_pattern.
         #[schemars(with = "u32")]
         pattern: PatternId,
         /// Channel id, from project_snapshot or the add_*_channel result.
@@ -152,7 +164,7 @@ pub enum Command {
     },
     /// Write piano roll notes for one channel in a pattern.
     WriteNotes {
-        /// Pattern id, from project_snapshot or the create_pattern result.
+        /// Pattern id, from project_snapshot or create_pattern.
         #[schemars(with = "u32")]
         pattern: PatternId,
         /// Channel id, from project_snapshot or the add_*_channel result.
@@ -166,7 +178,7 @@ pub enum Command {
     },
     /// Delete notes of one channel in a pattern.
     ClearNotes {
-        /// Pattern id, from project_snapshot or the create_pattern result.
+        /// Pattern id, from project_snapshot or create_pattern.
         #[schemars(with = "u32")]
         pattern: PatternId,
         /// Channel id, from project_snapshot or the add_*_channel result.
@@ -176,6 +188,23 @@ pub enum Command {
         /// note ids from get_pattern.
         #[serde(default)]
         selection: NoteSelection,
+    },
+    /// Run a piano roll tool on one lane's notes, as one undo step.
+    TransformNotes {
+        /// Pattern id.
+        #[schemars(with = "u32")]
+        pattern: PatternId,
+        /// Channel id.
+        #[schemars(with = "u32")]
+        channel: ChannelId,
+        /// Notes; defaults to all.
+        #[serde(default)]
+        selection: NoteSelection,
+        /// Narrows the selection.
+        #[serde(default, rename = "where")]
+        filter: NoteFilterSpec,
+        /// Tool and settings.
+        tool: NoteTool,
     },
     /// Add a playlist track, at the bottom unless `index` says where.
     AddPlaylistTrack {
@@ -206,6 +235,18 @@ pub enum Command {
         track: PlaylistTrackId,
         /// Setting and value.
         setting: PlaylistTrackSetting,
+    },
+    /// Solo a playlist track like Ctrl+clicking its mute switch; again unsolos.
+    SoloPlaylistTrack {
+        /// Playlist track id.
+        #[schemars(with = "u32")]
+        track: PlaylistTrackId,
+    },
+    /// Name and color a track after its first clip (FL's Auto name).
+    AutoNamePlaylistTrack {
+        /// Playlist track id.
+        #[schemars(with = "u32")]
+        track: PlaylistTrackId,
     },
     /// Place pattern clips in the playlist.
     PlacePatternClips {
@@ -256,6 +297,14 @@ pub enum Command {
         /// Clip ids.
         #[schemars(with = "Vec<u64>")]
         clips: Vec<ClipId>,
+    },
+    /// FL's clip menu Chop.
+    ChopClips {
+        /// Clip ids.
+        #[schemars(with = "Vec<u64>")]
+        clips: Vec<ClipId>,
+        /// Grid.
+        grid: ChopGridSpec,
     },
     /// Change what a clip plays, or slide its content with the offset while
     /// it keeps its start and length (slip editing).
@@ -316,6 +365,34 @@ pub enum Command {
         /// semitones plays twice as fast.
         #[serde(default)]
         varispeed: Option<bool>,
+        /// How the stretch is made: keep_pitch (time stretch) or resample
+        /// (tape style: a longer clip also plays lower).
+        #[serde(default)]
+        stretch_mode: Option<StretchModeSpec>,
+        /// Tempo the sample was recorded at. Kept with the clip whether or
+        /// not it follows the song tempo.
+        #[serde(default)]
+        source_bpm: Option<f64>,
+        /// Follow the song tempo from the source tempo (true), or play at
+        /// the original speed (false). Applied after `stretch`.
+        #[serde(default)]
+        follow_tempo: Option<bool>,
+    },
+    /// Set an audio clip's gain, as FL's clip channel volume.
+    SetAudioClipGain {
+        /// Audio clip id.
+        #[schemars(with = "u64")]
+        clip: ClipId,
+        /// Gain in dB, -60 to 24; 0 leaves the level unchanged.
+        gain_db: f32,
+    },
+    /// Mute or unmute playlist clips of any kind.
+    SetClipsMuted {
+        /// Clip ids.
+        #[schemars(with = "Vec<u64>")]
+        clips: Vec<ClipId>,
+        /// True silences the clips.
+        muted: bool,
     },
     /// Add a named time marker to the playlist.
     AddTimeMarker {
@@ -326,7 +403,7 @@ pub enum Command {
         #[serde(default)]
         name: Option<String>,
     },
-    /// Rename or move a time marker.
+    /// Rename or move a time marker, or set what playback does there.
     SetTimeMarker {
         /// Marker id.
         #[schemars(with = "u64")]
@@ -338,6 +415,12 @@ pub enum Command {
         #[serde(default)]
         #[schemars(with = "Option<u64>")]
         at: Option<Tick>,
+        /// What song playback does on reaching it; omitted keeps it.
+        #[serde(default)]
+        action: Option<MarkerActionSpec>,
+        /// Time signature from here, as "3/4"; "none" clears.
+        #[serde(default)]
+        signature: Option<String>,
     },
     /// Delete a time marker.
     DeleteTimeMarker {
@@ -473,6 +556,25 @@ pub enum Command {
         /// Factory preset id or user preset file.
         preset: PresetSpec,
     },
+    /// Randomize a built-in instrument's or effect's parameters inside their
+    /// ranges. Gain, output and other level parameters stay put.
+    RandomizeProcessor {
+        /// Instrument channel or effect slot.
+        owner: ProcessorOwner,
+        /// subtle or wild.
+        amount: RandomAmountSpec,
+        /// Same seed, same result; omitted picks one.
+        #[serde(default)]
+        seed: Option<u64>,
+    },
+    /// Run a CLAP, VST3 or Audio Unit plugin in its own process, or not.
+    SetPluginSandbox {
+        /// Channel or slot.
+        owner: ProcessorOwner,
+        /// Omitted follows the app default.
+        #[serde(default)]
+        sandbox: Option<bool>,
+    },
     /// Load an impulse response file into a convolver effect slot, or change
     /// its stretch. Loading a file also selects the `Loaded file` impulse.
     /// Other parameters keep their values.
@@ -490,6 +592,29 @@ pub enum Command {
         #[serde(default)]
         stretch: Option<f64>,
     },
+    /// Replace one pattern's curves in an `openstudio.stutter` (Reelcut) or
+    /// `openstudio.slackline` slot.
+    SetStutterPattern {
+        /// Effect slot id.
+        #[schemars(with = "u64")]
+        slot: EffectSlotId,
+        /// 1 to 16, or 1 to 36 on Slackline.
+        pattern: u8,
+        /// Omitted keeps it.
+        #[serde(default)]
+        volume: Option<Vec<Vec<f32>>>,
+        /// Omitted keeps it.
+        #[serde(default)]
+        time: Option<Vec<Vec<f32>>>,
+    },
+    /// Edit the plugin chain of a Weave (`openstudio.weave`) effect or Weave
+    /// Synth (`openstudio.weave_synth`) channel, in order, all or nothing.
+    EditChain {
+        /// Channel or slot that holds the Weave.
+        owner: ProcessorOwner,
+        /// Changes.
+        ops: Vec<ChainOp>,
+    },
     /// Create an automation envelope, optionally placed as a playlist clip.
     CreateAutomation {
         /// Envelope name; defaults to "Automation".
@@ -499,20 +624,29 @@ pub enum Command {
         target: AutomationTargetSpec,
         /// At least two points, times in ticks from the envelope start, the
         /// last after tick 0; values are knob positions 0 to 1. The clip ends
-        /// at the last point.
+        /// at the last point. Omitted holds the target's value for a bar.
+        #[serde(default)]
         points: Vec<PointSpec>,
         /// Playlist track and song tick for its clip; omitted creates no clip,
         /// and the envelope does nothing until a clip plays it.
         #[serde(default)]
         place: Option<ClipPlacement>,
+        /// Owning pattern instead of a clip: plays with it.
+        #[serde(default)]
+        #[schemars(with = "Option<u32>")]
+        pattern: Option<PatternId>,
     },
     /// Replace the points of an automation envelope.
     SetAutomationPoints {
         /// Automation id, from project_snapshot or the create_automation result.
         #[schemars(with = "u32")]
         automation: AutomationId,
-        /// At least two points, as for create_automation.
+        /// As for create_automation; omitted keeps them.
+        #[serde(default)]
         points: Vec<PointSpec>,
+        /// Then draw an LFO over a stretch.
+        #[serde(default)]
+        lfo: Option<LfoFillSpec>,
     },
     /// Delete an automation envelope with its clips.
     DeleteAutomation {
@@ -569,6 +703,19 @@ pub enum Command {
         /// 0 (straight) to 1 (full swing, half a step late).
         amount: f32,
     },
+    /// Set how MIDI input reads MPE controllers. Fields left out keep their
+    /// value.
+    SetMpe {
+        /// Which channels carry one note each.
+        #[serde(default)]
+        mode: Option<MpeModeSpec>,
+        /// Member channels of a manual zone, 1 to 15.
+        #[serde(default)]
+        members: Option<u8>,
+        /// Semitones of a full per-note bend, 1 to 96.
+        #[serde(default)]
+        bend_range: Option<u8>,
+    },
     /// Clone a channel with its notes in every pattern, right below it.
     CloneChannel {
         /// Channel id.
@@ -607,6 +754,28 @@ pub enum Command {
         #[serde(default)]
         key: Option<u8>,
     },
+    /// Shift, reverse or randomize a channel's steps in a pattern, within
+    /// the steps the channel plays. Piano roll notes stay.
+    TransformSteps {
+        /// Pattern id.
+        #[schemars(with = "u32")]
+        pattern: PatternId,
+        /// Channel id.
+        #[schemars(with = "u32")]
+        channel: ChannelId,
+        /// What to do.
+        transform: StepOpSpec,
+        /// MIDI key of the steps, 0 to 127; default the lane's key.
+        #[serde(default)]
+        key: Option<u8>,
+    },
+    /// Rename a rack filter group on every channel in it, or delete it.
+    RenameChannelGroup {
+        /// Group name.
+        group: String,
+        /// New name; null deletes the group and leaves its channels unsorted.
+        name: Option<String>,
+    },
     /// Route a channel to the lowest mixer insert no channel feeds yet.
     AssignFreeMixerTrack {
         /// Channel id.
@@ -639,25 +808,52 @@ pub enum Command {
         #[serde(default)]
         set_tempo: Option<bool>,
     },
-    /// Link a MIDI controller to a value, as FL's "Link to controller". A
-    /// link on the same controller and channel is replaced.
+    /// Link a MIDI controller to a value, as FL's "Link to controller" and
+    /// its Remote control settings. A link on the same control (source,
+    /// number and channel) is replaced.
     LinkController {
-        /// Controller number, 0 to 127.
+        /// Controller number or note key, 0 to 127; 0 for pitch_bend.
         cc: u8,
         /// MIDI channel, 0 to 15; omitted listens on every channel.
         #[serde(default)]
         midi_channel: Option<u8>,
-        /// The value the controller moves.
-        target: AutomationTargetSpec,
+        /// What the control moves.
+        target: LinkTargetSpec,
+        /// Note: cc is the key, velocity while held. pitch_bend: cc 0.
+        #[serde(default)]
+        source: LinkSourceSpec,
+        /// Knob position 0 to 1 at the lowest value; default 0.
+        #[serde(default)]
+        min: Option<f32>,
+        /// Knob position at the highest value; default 1. Below min inverts.
+        #[serde(default)]
+        max: Option<f32>,
+        #[serde(default)]
+        curve: LinkCurveSpec,
+        /// Soft takeover: move the value only once the control reaches it.
+        #[serde(default)]
+        pickup: bool,
+        /// Relative codes are for endless encoders, source cc only.
+        #[serde(default)]
+        encoder: EncoderModeSpec,
+        /// MIDI feedback: when the value moves (automation, mouse, these
+        /// tools), the app sends its position back to the controller's MIDI
+        /// output so motorised faders and LED rings follow. Not for
+        /// transport targets.
+        #[serde(default)]
+        feedback: bool,
     },
-    /// Remove the link of one controller.
+    /// Remove the link of one control.
     UnlinkController {
-        /// Controller number, 0 to 127.
+        /// Controller number or note key, 0 to 127; 0 for pitch_bend.
         cc: u8,
         /// MIDI channel as given to link_controller; omitted means the link
         /// that listens on every channel.
         #[serde(default)]
         midi_channel: Option<u8>,
+        /// Note: cc is the key, velocity while held. pitch_bend: cc 0.
+        #[serde(default)]
+        source: LinkSourceSpec,
     },
     /// Load a loop into a Loop Slicer channel (processor openstudio.slicer)
     /// and cut it into slices. Slice n plays on the slicer's base key + n.
@@ -665,8 +861,9 @@ pub enum Command {
         /// Channel id of a Loop Slicer instrument channel.
         #[schemars(with = "u32")]
         channel: ChannelId,
-        /// Absolute path to an audio file, from search_samples or browse_library.
-        sample: PathBuf,
+        /// Absolute path to an audio file; omitted cuts the loaded loop again.
+        #[serde(default)]
+        sample: Option<PathBuf>,
         /// How to cut it; defaults to one slice per transient.
         #[serde(default)]
         slicing: SliceSpec,
@@ -686,12 +883,14 @@ pub enum Command {
         layer: Option<u8>,
     },
     /// Set the sample a Grain Cloud channel (processor openstudio.grain)
-    /// sprays grains from, keeping its parameters.
+    /// sprays grains from or a Filament channel (openstudio.filament)
+    /// resynthesizes, keeping its parameters.
     LoadGrainSample {
-        /// Channel id of a Grain Cloud instrument channel.
+        /// Channel id of a Grain Cloud or Filament instrument channel.
         #[schemars(with = "u32")]
         channel: ChannelId,
         /// Absolute path to an audio file, from search_samples or browse_library.
+        /// Filament also takes a .png, read as a spectrum.
         sample: PathBuf,
     },
     /// Replace a Loop Slicer channel's notes in a pattern with one note per
@@ -703,7 +902,13 @@ pub enum Command {
         /// Channel id of a Loop Slicer instrument channel with a loop loaded.
         #[schemars(with = "u32")]
         channel: ChannelId,
+        /// Seed that shuffles the slice order; omitted keeps the loop's order.
+        #[serde(default)]
+        shuffle: Option<u64>,
     },
+    /// Write a rhythm that plays the slices of a Loop Slicer in any order,
+    /// with stutters and pitch ramps, replacing the channel's notes.
+    ChopPattern(ChopPatternSpec),
     /// Make another take of a loop recording the active one, as choosing a
     /// take after FL loop recording. Note takes swap the recorded channels'
     /// notes in the pattern (edits to the active take are kept with it);
@@ -713,6 +918,14 @@ pub enum Command {
         group: u32,
         /// Take index, from 0 (the first pass).
         take: u32,
+    },
+    /// Point an audio clip or a sampler at another audio file. Clips longer
+    /// than the new audio are cut to it.
+    ReplaceSample {
+        /// What plays the file.
+        target: SampleTargetSpec,
+        /// Absolute path to an audio file.
+        sample: PathBuf,
     },
     /// Create an internal controller: peak (mixer track level), envelope
     /// (drawn envelope restarted by a channel's notes), keyboard (a channel's

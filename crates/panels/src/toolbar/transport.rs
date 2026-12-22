@@ -3,11 +3,17 @@
 use std::collections::VecDeque;
 use studio_ui::TooltipExt as _;
 
+use gpui::component::menu::{ContextMenuExt as _, PopupMenuItem};
 use gpui::{
-    App, Context, InteractiveElement as _, IntoElement, ParentElement as _, Render,
+    App, Context, InteractiveElement as _, IntoElement, ParentElement as _, Render, Role,
     StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
-use studio_core::{PlayMode, Tick, TimeSignature, tick_to_bar_beat};
+use studio_core::{
+    LinkAction, LinkTarget, PlayMode, Tick, TimeSignature, TransportControl, tick_to_bar_beat,
+};
+use studio_ui::ControlExt as _;
+
+use crate::automation_menu::LINK_CONTROLLER;
 use studio_state::{
     AppState, ChangeScope, EngineEvent, ProjectEvent,
     actions::{Panic, StopPlayback, TogglePlay, ToggleSongMode},
@@ -17,9 +23,10 @@ use studio_ui::{FlGlyph, FlIcon, Lcd, ToolButton, theme};
 use super::buttons::{action_button, record_button};
 use super::config::{
     BARS_LABEL, BUTTON_GAP, CPU_BAR_HEIGHT, CPU_GLYPH, CPU_GRAPH_HEIGHT, CPU_HINT, CPU_HISTORY,
-    CPU_REFRESH, CPU_WIDTH, DOUBLE_CLICK, PAUSE, PERCENT, PLAY, PLAY_MODE_GLYPH, PLAY_MODE_HINT,
-    PLAY_MODE_WIDTH, POSITION_CHARS, RECESS_CORNER, ROW_HEIGHT, SECONDS_PER_MINUTE, STOP,
-    TIME_LABEL, TIME_LABEL_TEXT, TIME_PANEL_HINT, TIME_PANEL_WIDTH, TIME_PRECISION,
+    CPU_REFRESH, CPU_WIDTH, DOUBLE_CLICK, PATTERN_MODE_VALUE, PAUSE, PERCENT, PLAY,
+    PLAY_MODE_GLYPH, PLAY_MODE_HINT, PLAY_MODE_WIDTH, POSITION_CHARS, RECESS_CORNER, ROW_HEIGHT,
+    SECONDS_PER_MINUTE, SONG_MODE_VALUE, STOP, TIME_LABEL, TIME_LABEL_TEXT, TIME_PANEL_HINT,
+    TIME_PANEL_WIDTH, TIME_PRECISION, XRUN_HINT, XRUN_LABEL, XRUN_SHOWN_MAX,
 };
 use super::types::{Cpu, Position, TimeMode};
 
@@ -27,9 +34,33 @@ use super::types::{Cpu, Position, TimeMode};
 pub(crate) fn transport(mode: PlayMode, playing: bool, armed: bool, cx: &App) -> impl IntoElement {
     super::component::group(cx)
         .child(play_mode(mode, cx))
-        .child(action_button(if playing { PAUSE } else { PLAY }, playing, TogglePlay).solid())
-        .child(stop_button())
-        .child(record_button(armed, cx))
+        .child(linkable(
+            "play-link",
+            TransportControl::Play,
+            action_button(if playing { PAUSE } else { PLAY }, playing, TogglePlay).solid(),
+        ))
+        .child(linkable("stop-link", TransportControl::Stop, stop_button()))
+        .child(linkable(
+            "record-link",
+            TransportControl::Record,
+            record_button(armed, cx),
+        ))
+}
+
+/// A transport button whose right-click menu links it to a MIDI control.
+fn linkable(
+    id: &'static str,
+    control: TransportControl,
+    button: impl IntoElement,
+) -> impl IntoElement {
+    div().id(id).child(button).context_menu(move |menu, _, _| {
+        menu.item(
+            PopupMenuItem::new(LINK_CONTROLLER).on_click(move |_, window, cx| {
+                let target = LinkTarget::Action(LinkAction::Transport(control));
+                crate::link_dialog::open_link(target, window, cx);
+            }),
+        )
+    })
 }
 
 /// Stop. A double-click also stops all sound, as FL's Stop does.
@@ -74,6 +105,11 @@ fn play_mode(mode: PlayMode, cx: &App) -> impl IntoElement {
         .hover(move |s| s.bg(colors.hover))
         .active(move |s| s.bg(colors.active))
         .cursor_pointer()
+        .control(Role::Button, cx)
+        .aria_value(match mode {
+            PlayMode::Pattern => PATTERN_MODE_VALUE,
+            PlayMode::Song => SONG_MODE_VALUE,
+        })
         .child(half(FlIcon::PatternMode, mode == PlayMode::Pattern))
         .child(half(FlIcon::SongMode, mode == PlayMode::Song))
         .action_tip(PLAY_MODE_HINT, Some(std::rc::Rc::new(ToggleSongMode)))
@@ -129,6 +165,8 @@ impl Render for Position {
             .items_start()
             .gap(px(BUTTON_GAP))
             .cursor_pointer()
+            .control(Role::Button, cx)
+            .aria_value(text.clone())
             .child(Lcd::new("song-position", text.into()).min_chars(POSITION_CHARS))
             .child(
                 div()
@@ -221,6 +259,15 @@ fn cpu_percent(cx: &App) -> u32 {
     (cpu * PERCENT).round() as u32
 }
 
+/// The underrun count beside the CPU load: nothing until there is one.
+fn xrun_text(xruns: u32) -> Option<String> {
+    match xruns {
+        0 => None,
+        1..=XRUN_SHOWN_MAX => Some(format!("{xruns} {XRUN_LABEL}")),
+        _ => Some(format!("{XRUN_SHOWN_MAX}+ {XRUN_LABEL}")),
+    }
+}
+
 /// Share of a full bar, clamped to one.
 fn fill(percent: u32) -> f32 {
     (percent as f32 / PERCENT).min(1.0)
@@ -230,6 +277,12 @@ impl Render for Cpu {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let colors = theme(cx).colors;
         let percent = self.percent();
+        let xruns = AppState::global(cx).engine.read(cx).xruns();
+        let hint = if xruns == 0 {
+            CPU_HINT.to_owned()
+        } else {
+            format!("{CPU_HINT}. {xruns} {XRUN_HINT}")
+        };
         let bar = if percent > PERCENT as u32 {
             colors.meter_high
         } else {
@@ -261,7 +314,11 @@ impl Render for Cpu {
                             .size(px(CPU_GLYPH))
                             .color(colors.text_muted),
                     )
-                    .child(format!("{percent}%")),
+                    .child(format!("{percent}%"))
+                    .children(
+                        xrun_text(xruns)
+                            .map(|text| div().ml_auto().text_color(colors.meter_high).child(text)),
+                    ),
             )
             .child(
                 div()
@@ -278,7 +335,7 @@ impl Render for Cpu {
                         .bg(colors.text_muted)
                 }),
             ))
-            .tip(CPU_HINT)
+            .tip(hint)
     }
 }
 
@@ -329,6 +386,14 @@ mod tests {
         assert_eq!(cpu.history.len(), CPU_HISTORY);
         assert_eq!(cpu.history.front(), Some(&2));
         assert_eq!(cpu.percent(), CPU_HISTORY as u32 + 1);
+    }
+
+    #[test]
+    fn the_underrun_count_shows_once_there_is_one_and_stays_short() {
+        assert_eq!(xrun_text(0), None);
+        assert_eq!(xrun_text(3).as_deref(), Some("3 xr"));
+        assert_eq!(xrun_text(99).as_deref(), Some("99 xr"));
+        assert_eq!(xrun_text(4_000).as_deref(), Some("99+ xr"));
     }
 
     #[test]

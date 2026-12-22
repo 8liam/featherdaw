@@ -4,7 +4,10 @@
 
 use std::borrow::Cow;
 
-use super::types::{CurveFn, LayoutWidth, Widget};
+use super::types::{
+    BlobCurveFn, BlobWriteFn, CurveFn, EditableCurve, EditorAccent, FramesFn, GraphStyle, KeysFn,
+    LayoutWidth, MeterSet, SampleFn, SplitsFn, StepsFn, Widget,
+};
 
 /// A name used in a layout.
 pub type Name = Cow<'static, str>;
@@ -18,13 +21,40 @@ pub enum ItemSpec {
         name: Name,
         /// Widget override.
         widget: Option<Widget>,
+        /// Label shown instead of the name.
+        label: Option<Name>,
+        /// Unit written after a value that has none of its own.
+        unit: &'static str,
     },
     /// An ADSR picture from attack, decay, sustain and release names.
     Envelope([Name; 4]),
     /// A curve the processor computes.
     Curve(CurveFn),
+    /// A curve with draggable points, each named by its across and up
+    /// parameters.
+    Points(CurveFn, Vec<[Name; 2]>),
     /// A curve the processor computes, over its live spectrum.
     Analyzer(CurveFn),
+    /// A frequency split over the live spectrum, with draggable crossovers.
+    Crossovers(CurveFn, SplitsFn),
+    /// One cycle of a waveform the processor computes.
+    Wave(CurveFn),
+    /// A row of sequencer steps.
+    Steps(StepsFn),
+    /// A keyboard strip.
+    Keys(KeysFn),
+    /// The loaded sample with playback markers.
+    Sample(SampleFn),
+    /// The wavetable of one oscillator.
+    Frames(FramesFn, usize),
+    /// A curve the processor computes, drawn in a style.
+    Graph(CurveFn, GraphStyle),
+    /// A strip of live meters.
+    Meters(MeterSet),
+    /// The processor's named gain meters, this many.
+    GainMeters(usize),
+    /// A breakpoint curve kept in the blob, edited by clicking.
+    Editable(EditableCurve),
 }
 
 /// A titled box of rows, by name.
@@ -56,6 +86,31 @@ pub struct LayoutSpec {
     pub width: LayoutWidth,
     /// Pages.
     pub tabs: Vec<TabSpec>,
+    /// The editor's own accent, or the theme's.
+    pub accent: Option<EditorAccent>,
+    /// Labels show parameter names as they are, for processors that word
+    /// their own. Otherwise labels read in sentence case.
+    pub keep_names: bool,
+}
+
+impl ItemSpec {
+    /// Shows `text` under a parameter instead of its name, for a name that
+    /// repeats its section's title. Pictures have no label.
+    pub fn label(mut self, text: impl Into<Name>) -> Self {
+        if let Self::Param { label, .. } = &mut self {
+            *label = Some(text.into());
+        }
+        self
+    }
+
+    /// Writes `text` after the value of a parameter that has no unit of its
+    /// own, such as ":1" for a ratio.
+    pub fn unit(mut self, text: &'static str) -> Self {
+        if let Self::Param { unit, .. } = &mut self {
+            *unit = text;
+        }
+        self
+    }
 }
 
 impl LayoutSpec {
@@ -63,8 +118,14 @@ impl LayoutSpec {
     pub fn new(width: LayoutWidth) -> Self {
         Self {
             width,
-            tabs: Vec::new(),
+            ..Self::default()
         }
+    }
+
+    /// Draws the editor in `accent` instead of the theme's.
+    pub fn accent(mut self, accent: EditorAccent) -> Self {
+        self.accent = Some(accent);
+        self
     }
 
     /// Adds a page.
@@ -115,6 +176,8 @@ pub fn param(name: impl Into<Name>) -> ItemSpec {
     ItemSpec::Param {
         name: name.into(),
         widget: None,
+        label: None,
+        unit: "",
     }
 }
 
@@ -123,6 +186,8 @@ pub fn with_widget(name: impl Into<Name>, widget: Widget) -> ItemSpec {
     ItemSpec::Param {
         name: name.into(),
         widget: Some(widget),
+        label: None,
+        unit: "",
     }
 }
 
@@ -161,7 +226,99 @@ pub fn curve(draw: CurveFn) -> ItemSpec {
     ItemSpec::Curve(draw)
 }
 
+/// A curve with a draggable point for each `[across, up]` pair of
+/// parameter names. The curve must pass through the points at the
+/// parameters' normalised values.
+pub fn point_curve<const N: usize>(draw: CurveFn, handles: [[&'static str; 2]; N]) -> ItemSpec {
+    ItemSpec::Points(
+        draw,
+        handles
+            .into_iter()
+            .map(|pair| pair.map(Cow::Borrowed))
+            .collect(),
+    )
+}
+
 /// A curve the processor computes, drawn over its live spectrum.
 pub fn analyzer(draw: CurveFn) -> ItemSpec {
     ItemSpec::Analyzer(draw)
+}
+
+/// A frequency split drawn over the live spectrum, with a draggable handle at
+/// each crossover `splits` returns.
+pub fn crossovers(draw: CurveFn, splits: SplitsFn) -> ItemSpec {
+    ItemSpec::Crossovers(draw, splits)
+}
+
+/// One cycle of a waveform the processor computes, drawn around a centre
+/// line.
+pub fn wave(draw: CurveFn) -> ItemSpec {
+    ItemSpec::Wave(draw)
+}
+
+/// A row of sequencer steps.
+pub fn steps(draw: StepsFn) -> ItemSpec {
+    ItemSpec::Steps(draw)
+}
+
+/// A keyboard strip with the keys and zones that play.
+pub fn keys(draw: KeysFn) -> ItemSpec {
+    ItemSpec::Keys(draw)
+}
+
+/// The loaded sample's overview with playback markers.
+pub fn sample(draw: SampleFn) -> ItemSpec {
+    ItemSpec::Sample(draw)
+}
+
+/// The wavetable of oscillator `oscillator` as a stack of frames.
+pub fn frames(draw: FramesFn, oscillator: usize) -> ItemSpec {
+    ItemSpec::Frames(draw, oscillator)
+}
+
+/// A curve drawn in `style`.
+pub fn graph(draw: CurveFn, style: GraphStyle) -> ItemSpec {
+    ItemSpec::Graph(draw, style)
+}
+
+/// A level transfer curve, with the live input level marked on it.
+pub fn transfer(draw: CurveFn) -> ItemSpec {
+    graph(draw, GraphStyle::Transfer)
+}
+
+/// A frequency response on a log axis.
+pub fn response(draw: CurveFn) -> ItemSpec {
+    graph(draw, GraphStyle::Response)
+}
+
+/// A shape over time.
+pub fn timeline(draw: CurveFn) -> ItemSpec {
+    graph(draw, GraphStyle::Time)
+}
+
+/// Separate stems, such as a delay's echoes.
+pub fn taps(draw: CurveFn) -> ItemSpec {
+    graph(draw, GraphStyle::Taps)
+}
+
+/// A waveshape from -1 to 1 on both axes.
+pub fn shape(draw: CurveFn) -> ItemSpec {
+    graph(draw, GraphStyle::Shape)
+}
+
+/// A strip of live meters.
+pub fn meters(set: MeterSet) -> ItemSpec {
+    ItemSpec::Meters(set)
+}
+
+/// The first `count` gain meters the processor names itself
+/// (`Readout::Gain`), such as the clipping and punch of a drum bus.
+pub fn gain_meters(count: usize) -> ItemSpec {
+    ItemSpec::GainMeters(count)
+}
+
+/// A breakpoint curve kept in the blob, read with `read` and saved with
+/// `write`, that the user edits by clicking.
+pub fn editable(read: BlobCurveFn, write: BlobWriteFn) -> ItemSpec {
+    ItemSpec::Editable(EditableCurve { read, write })
 }

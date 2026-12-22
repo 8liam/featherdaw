@@ -51,6 +51,7 @@ fn scans_and_renders() {
                 channel: 0,
                 note_id: None,
                 glide: Default::default(),
+                fine_pitch: 0.0,
             };
             let events = [Event {
                 offset: 10,
@@ -79,6 +80,7 @@ fn scans_and_renders() {
             let saved = ProcessorState {
                 params: Vec::new(),
                 blob: instance.controller.save_blob().expect("state saves"),
+                chain: None,
             };
             factory.create_prepared(&saved, &SETUP).unwrap();
             let blob = instance
@@ -120,6 +122,7 @@ fn render_bent(factory: &dyn ProcessorFactory, bend: f32) -> Vec<f32> {
                 channel: 0,
                 note_id: None,
                 glide: Default::default(),
+                fine_pitch: 0.0,
             }),
         },
     ];

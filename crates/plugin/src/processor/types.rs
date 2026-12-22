@@ -1,15 +1,17 @@
 //! The `Processor` trait and its block, event and setup types.
 
+use std::time::Instant;
+
 use crate::config::{
-    CHANNELS, MIDI_DATA_BITS, MIDI_DATA_MASK, MIDI_PITCH_BEND_CENTER, MIDI_PITCH_BEND_MAX,
-    SECONDS_PER_MINUTE,
+    CENTS_PER_SEMITONE, CHANNELS, MIDI_DATA_BITS, MIDI_DATA_MASK, MIDI_PITCH_BEND_CENTER,
+    MIDI_PITCH_BEND_MAX, SECONDS_PER_MINUTE,
 };
 use crate::param::ParamId;
 
 /// Fixed facts a processor is prepared for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ProcessSetup {
-    /// Frames per second.
+    /// Frames per second, at least `config::MIN_SAMPLE_RATE`.
     pub sample_rate: u32,
     /// Most frames in one `process` call.
     pub max_block_frames: usize,
@@ -89,6 +91,67 @@ pub struct NoteEvent {
     /// How a note on moves in pitch: FL's Porta and Slide note flags. Plain
     /// for note offs and for hosted plugins, which ignore it.
     pub glide: NoteGlide,
+    /// Detune of this note alone in cents, FL's note fine pitch. 0.0 for
+    /// note offs and live notes. Hosted CLAP and VST3 plugins get it as the
+    /// note's tuning; Audio Units and MIDI-only CLAP plugins ignore it.
+    pub fine_pitch: f32,
+}
+
+impl NoteEvent {
+    /// The pitch the note sounds at, in fractional MIDI keys: its key plus
+    /// its fine pitch.
+    pub fn pitch(&self) -> f64 {
+        f64::from(self.key) + f64::from(self.fine_pitch) / CENTS_PER_SEMITONE
+    }
+}
+
+/// What a note expression changes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ExpressionKind {
+    /// Pitch bend of the note alone, in semitones.
+    Bend,
+    /// Key pressure, 0.0 (none) to 1.0.
+    Pressure,
+    /// Timbre or brightness (MPE slide, CC74), 0.0 to 1.0; 0.5 is neutral.
+    Timbre,
+}
+
+impl ExpressionKind {
+    /// Every kind.
+    pub const ALL: [Self; 3] = [Self::Bend, Self::Pressure, Self::Timbre];
+
+    /// The value that leaves a note as it is.
+    pub const fn neutral(self) -> f32 {
+        match self {
+            Self::Bend | Self::Pressure => 0.0,
+            Self::Timbre => 0.5,
+        }
+    }
+}
+
+/// A change to one sounding note.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct NoteExpressionEvent {
+    /// The key the note started with.
+    pub key: u8,
+    /// MIDI channel the note started on.
+    pub channel: u8,
+    /// Host id of the note, when the host has one.
+    pub note_id: Option<u32>,
+    /// What changes.
+    pub kind: ExpressionKind,
+    /// New value, in the kind's unit.
+    pub value: f32,
+}
+
+impl NoteExpressionEvent {
+    /// Whether this is for the note `start` began.
+    pub fn is_for(&self, start: &NoteEvent) -> bool {
+        match self.note_id {
+            Some(id) => start.note_id == Some(id),
+            None => start.channel == self.channel && start.key == self.key,
+        }
+    }
 }
 
 /// The pitch move of a note on, from the note's Porta or Slide flag. The
@@ -132,6 +195,10 @@ pub enum EventKind {
         /// -1.0 (full down) to 1.0 (full up); 0.0 is centered.
         value: f32,
     },
+    /// Bend one note or change its pressure or timbre from this frame on. A
+    /// note starts neutral. Instruments without per-note expression ignore
+    /// it.
+    NoteExpression(NoteExpressionEvent),
     /// Set a parameter to a plain value from this frame on.
     Param {
         /// Which parameter.
@@ -208,11 +275,50 @@ pub trait Processor: Send {
         0
     }
 
+    /// Whether the latency moved for another reason than a parameter change
+    /// since the last call. The host asks after `process`.
+    fn take_latency_change(&mut self) -> bool {
+        false
+    }
+
+    /// The notes an instrument sends on, after `process`: a host that
+    /// forwards the channel's notes to a mixer track forwards these instead.
+    /// `None` sends the notes the instrument received.
+    fn note_output(&self) -> Option<&[Event]> {
+        None
+    }
+
     /// Whether the processor has a sidechain input bus. The host fills
     /// `ProcessBlock::sidechain` only for processors that return true.
     fn sidechain_input(&self) -> bool {
         false
     }
+
+    /// Whether an effect reads note events, such as a pitch corrector that
+    /// follows MIDI target notes. The host forwards the notes of a channel
+    /// routed to the effect's mixer track only to effects that return true.
+    /// Instruments always get their notes and ignore this.
+    fn accepts_notes(&self) -> bool {
+        false
+    }
+
+    /// Tells the processor when the host needs the next block. Called on the
+    /// audio thread before `process`. Only a processor that waits for another
+    /// process uses it: it gives up at `deadline`, plays silence and returns
+    /// true from `missed_deadline`.
+    fn set_deadline(&mut self, deadline: Instant) {
+        let _ = deadline;
+    }
+
+    /// Whether the last block was silent because it came too late. The host
+    /// counts it as an xrun.
+    fn missed_deadline(&self) -> bool {
+        false
+    }
+
+    /// Tells the processor it renders to a file, so a block may take as long
+    /// as it needs. Called on the UI thread before the first `process`.
+    fn set_offline(&mut self) {}
 
     /// Whether `process`, `reset` and `set_param` never allocate.
     fn realtime_safe(&self) -> bool {

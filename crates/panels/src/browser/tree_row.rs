@@ -1,12 +1,12 @@
 //! Browser tree rows and drag sources.
 
 use gpui::component::menu::{ContextMenuExt as _, PopupMenuItem};
-use studio_ui::TooltipExt as _;
+use studio_ui::{ControlExt as _, TooltipExt as _};
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, AppContext as _, Context, FontWeight, InteractiveElement as _, IntoElement,
-    MouseButton, MouseDownEvent, ParentElement as _, Render, SharedString,
+    MouseButton, MouseDownEvent, ParentElement as _, Render, Role, SharedString,
     StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 use studio_library::EntryKind;
@@ -81,8 +81,13 @@ impl Browser {
         } else {
             colors.text_muted
         };
+        // The arrow keys move through the rows, so a row is not a tab stop.
         let mut element = div()
             .id(("browser-row", ix))
+            .role(Role::TreeItem)
+            .aria_label(name.clone())
+            .aria_selected(selected)
+            .when(folder, |element| element.aria_expanded(row.expanded))
             .debug_selector({
                 let name = name.clone();
                 move || format!("browser-row-{name}")
@@ -171,7 +176,12 @@ impl Browser {
             );
         }
         if file {
-            element = element.child(Self::favorite_button(menu_path.clone(), favorite, cx));
+            element = element.child(Self::favorite_button(
+                menu_path.clone(),
+                favorite,
+                self.cursor_row() == Some(ix),
+                cx,
+            ));
         }
         if selected {
             element = element.bg(colors.selected);
@@ -228,6 +238,7 @@ impl Browser {
     pub(super) fn favorite_button(
         star_path: std::path::PathBuf,
         favorite: bool,
+        tab_stop: bool,
         cx: &Context<Self>,
     ) -> impl IntoElement {
         let colors = theme(cx).colors;
@@ -254,6 +265,8 @@ impl Browser {
             } else {
                 ADD_FAVORITE
             })
+            .when(tab_stop, |star| star.control(Role::Button, cx))
+            .aria_toggled(favorite.into())
             .on_click(cx.listener(move |this, _, _, cx| {
                 cx.stop_propagation();
                 this.toggle_favorite(&star_path, cx);

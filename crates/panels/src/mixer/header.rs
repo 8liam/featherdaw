@@ -1,11 +1,11 @@
 //! Mixer controls for the floating panel title bar.
 
-use gpui::component::button::{Button, ButtonVariants as _};
+use gpui::component::button::ButtonVariants as _;
 use gpui::component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
 use gpui::component::{Selectable as _, Sizable as _};
 use gpui::{
-    AnyView, App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, Styled as _, Subscription, WeakEntity, Window, div, px,
+    AnyView, App, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render,
+    Styled as _, Subscription, WeakEntity, Window, div, px,
 };
 use studio_ui::TooltipExt as _;
 use studio_ui::{FlGlyph, FlIcon, theme};
@@ -48,7 +48,7 @@ impl Render for MixerHeader {
             .upgrade()
             .is_some_and(|mixer| mixer.read(cx).inspector_visible);
         let toggle = self.mixer.clone();
-        let inspector_button = Button::new("mixer-inspector")
+        let inspector_button = studio_ui::button("mixer-inspector")
             .ghost()
             .xsmall()
             .size(px(HEADER_BUTTON_SIZE))
@@ -66,18 +66,17 @@ impl Render for MixerHeader {
             .on_click(move |_, _, cx| {
                 let _ = toggle.update(cx, |mixer, cx| mixer.toggle_inspector(cx));
             });
-        let menu_button = Button::new("mixer-menu")
+        let menu_button = studio_ui::button("mixer-menu")
             .ghost()
             .xsmall()
             .size(px(HEADER_BUTTON_SIZE))
+            .tip(MIXER_MENU)
             .child(
-                div().id("mixer-menu-glyph").tip(MIXER_MENU).child(
-                    FlGlyph::new(FlIcon::MenuTriangle)
-                        .size(px(HEADER_GLYPH_SIZE))
-                        .color(colors.text),
-                ),
+                FlGlyph::new(FlIcon::MenuTriangle)
+                    .size(px(HEADER_GLYPH_SIZE))
+                    .color(colors.text),
             )
-            .dropdown_menu(move |menu, _, _| {
+            .dropdown_menu(move |menu, _, cx| {
                 let commands: [(&'static str, MixerCommand); 7] = [
                     (MENU_RENAME, |mixer, window, cx| mixer.rename(window, cx)),
                     (MENU_SOLO, |mixer, _, cx| mixer.toggle_solo(cx)),
@@ -94,6 +93,21 @@ impl Render for MixerHeader {
                 let menu = commands
                     .into_iter()
                     .fold(menu, |menu, item| command_item(menu, &mixer, item));
+                let widths = mixer.upgrade().map(|mixer| mixer.read(cx).strip_width);
+                let menu = STRIP_WIDTHS
+                    .iter()
+                    .fold(menu.separator(), |menu, &(label, width)| {
+                        let mixer = mixer.clone();
+                        menu.item(
+                            PopupMenuItem::new(label)
+                                .checked(widths == Some(px(width)))
+                                .on_click(move |_, _, cx| {
+                                    let _ = mixer.update(cx, |mixer, cx| {
+                                        mixer.set_strip_width(px(width), cx)
+                                    });
+                                }),
+                        )
+                    });
                 let toggle = mixer.clone();
                 menu.separator().item(
                     PopupMenuItem::new(MENU_INSPECTOR)
@@ -104,6 +118,7 @@ impl Render for MixerHeader {
                 )
             });
         div()
+            .size_full()
             .flex()
             .items_center()
             .gap_1()

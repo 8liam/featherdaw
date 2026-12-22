@@ -47,14 +47,14 @@ pub fn tagged<T: DeserializeOwned>(args: Value, tag: &str, value: &str) -> Resul
         Value::Object(object) => object,
         Value::Null => JsonObject::new(),
         other => {
-            return Err(ToolError::Arguments(format!(
+            return Err(ToolError::Schema(format!(
                 "expected an object, got {other}"
             )));
         }
     };
     object.insert(tag.into(), Value::String(value.into()));
     serde_json::from_value(Value::Object(object))
-        .map_err(|error| ToolError::Arguments(error.to_string()))
+        .map_err(|error| ToolError::Schema(error.to_string()))
 }
 
 /// One variant tool: tool name, variant name, description, effect.
@@ -105,6 +105,8 @@ pub fn run(studio: &mut Studio, payload: RequestPayload) -> Result<Value, ToolEr
     let mut result = serde_json::to_value(&response)?;
     if let (Some(command), Some(prepared)) = (command, prepared) {
         readback::attach(studio, &command, prepared, &response, &mut result);
+    } else {
+        readback::attach_audio(studio, &response, &mut result);
     }
     if let Some(live) = navigation {
         readback::attach_ui(studio, &live, &mut result);

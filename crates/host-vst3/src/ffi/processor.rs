@@ -2,19 +2,24 @@
 
 use std::sync::Arc;
 
-use studio_plugin::{EventKind, NoteEvent, ParamId, ProcessBlock, ProcessSetup, Processor};
+use studio_plugin::{
+    EventKind, ExpressionKind, NoteEvent, NoteExpressionEvent, ParamId, ProcessBlock, ProcessSetup,
+    Processor,
+};
 use vst3::ComWrapper;
 use vst3::Steinberg::Vst::{
     AudioBusBuffers, AudioBusBuffers__type0, Event, Event__type0, IAudioProcessorTrait, IEventList,
-    IParameterChanges, NoteOffEvent, NoteOnEvent, ProcessContext, ProcessData,
+    IParameterChanges, NoteExpressionValueEvent, NoteOffEvent, NoteOnEvent, PolyPressureEvent,
+    ProcessContext, ProcessData,
 };
 
 use super::host::{EventList, ParameterChanges, raw};
 use super::plugin::Plugin;
 use crate::config::{
-    CONTEXT_CONT_TIME, CONTEXT_PLAYING, CONTEXT_VALID, EVENT_CAPACITY, MIDI_CHANNELS, MIDI_KEYS,
-    NO_NOTE_ID, NOTE_OFF, NOTE_ON, PARAM_QUEUES, PROCESS_REALTIME, QUEUE_POINTS, SAMPLE_32,
-    TIME_SIGNATURE_DENOMINATOR,
+    CONTEXT_CONT_TIME, CONTEXT_PLAYING, CONTEXT_VALID, EVENT_CAPACITY, EXPRESSION_BRIGHTNESS,
+    EXPRESSION_TUNING, EXPRESSION_TUNING_SPAN, MIDI_CHANNELS, MIDI_KEYS, NO_NOTE_ID,
+    NOTE_EXPRESSION_VALUE, NOTE_OFF, NOTE_ON, PARAM_QUEUES, POLY_PRESSURE, PROCESS_REALTIME,
+    QUEUE_POINTS, SAMPLE_32, TIME_SIGNATURE_DENOMINATOR,
 };
 use crate::params::{BendParams, bend_normalized, to_normalized};
 
@@ -189,14 +194,7 @@ impl Vst3Processor {
             (
                 NOTE_ON,
                 Event__type0 {
-                    noteOn: NoteOnEvent {
-                        channel: i16::from(note.channel),
-                        pitch: i16::from(note.key),
-                        tuning: 0.0,
-                        velocity: note.velocity,
-                        length: 0,
-                        noteId: note_id,
-                    },
+                    noteOn: note_on_event(&note, note_id),
                 },
             )
         } else {
@@ -227,6 +225,7 @@ impl Vst3Processor {
                             channel: channel as u8,
                             note_id: None,
                             glide: Default::default(),
+                            fine_pitch: 0.0,
                         },
                         false,
                         offset,
@@ -235,6 +234,51 @@ impl Vst3Processor {
             }
         }
     }
+}
+
+/// The VST3 note on for a note: its key, with its fine pitch as the event's
+/// tuning in cents. 0 cents leaves the tuning at 0.0, as before fine pitch.
+fn note_on_event(note: &NoteEvent, note_id: i32) -> NoteOnEvent {
+    NoteOnEvent {
+        channel: i16::from(note.channel),
+        pitch: i16::from(note.key),
+        tuning: note.fine_pitch,
+        velocity: note.velocity,
+        length: 0,
+        noteId: note_id,
+    }
+}
+
+/// The VST3 event for a note expression: a tuning or brightness value, or
+/// poly pressure. VST3 finds the note by id, so one without an id only gets
+/// its pressure.
+fn expression_event(event: &NoteExpressionEvent) -> Option<(u16, Event__type0)> {
+    let id = event.note_id.and_then(|id| i32::try_from(id).ok());
+    let value = f64::from(event.value);
+    let (type_id, value) = match event.kind {
+        ExpressionKind::Pressure => {
+            let pressure = PolyPressureEvent {
+                channel: i16::from(event.channel),
+                pitch: i16::from(event.key),
+                pressure: event.value,
+                noteId: id.unwrap_or(NO_NOTE_ID),
+            };
+            let body = Event__type0 {
+                polyPressure: pressure,
+            };
+            return Some((POLY_PRESSURE, body));
+        }
+        ExpressionKind::Bend => (EXPRESSION_TUNING, 0.5 + value / EXPRESSION_TUNING_SPAN),
+        ExpressionKind::Timbre => (EXPRESSION_BRIGHTNESS, value),
+    };
+    let body = Event__type0 {
+        noteExpressionValue: NoteExpressionValueEvent {
+            typeId: type_id,
+            noteId: id?,
+            value: value.clamp(0.0, 1.0),
+        },
+    };
+    Some((NOTE_EXPRESSION_VALUE, body))
 }
 
 impl Processor for Vst3Processor {
@@ -274,6 +318,11 @@ impl Processor for Vst3Processor {
                 EventKind::NoteOn(note) => self.note(note, true, event.offset),
                 EventKind::NoteOff(note) => self.note(note, false, event.offset),
                 EventKind::AllNotesOff => self.release_all(event.offset),
+                EventKind::NoteExpression(expression) => {
+                    if let Some((kind, body)) = expression_event(&expression) {
+                        self.push_event(event.offset, kind, body);
+                    }
+                }
                 // VST3 has no pitch bend event: it moves the parameter the
                 // plugin maps to MIDI pitch bend, if any.
                 EventKind::PitchBend { channel, value } => {
@@ -379,5 +428,60 @@ mod tests {
         let count = unsafe { changes.getParameterCount() };
         assert_eq!(usize::try_from(count).unwrap(), params);
         assert_eq!(queue_count(1), PARAM_QUEUES);
+    }
+
+    fn note(fine_pitch: f32) -> NoteEvent {
+        NoteEvent {
+            key: 60,
+            velocity: 0.5,
+            channel: 2,
+            note_id: Some(9),
+            glide: Default::default(),
+            fine_pitch,
+        }
+    }
+
+    #[test]
+    fn fine_pitch_is_sent_as_the_note_on_tuning_in_cents() {
+        for (fine_pitch, tuning) in [(0.0, 0.0), (50.0, 50.0)] {
+            let event = note_on_event(&note(fine_pitch), 9);
+            assert_eq!(event.tuning.to_bits(), f32::to_bits(tuning));
+            assert_eq!(event.pitch, 60);
+            assert_eq!(event.channel, 2);
+            assert_eq!(event.velocity, 0.5);
+            assert_eq!(event.length, 0);
+            assert_eq!(event.noteId, 9);
+        }
+    }
+
+    #[test]
+    fn note_expression_becomes_tuning_pressure_and_brightness() {
+        let event = |kind, value| NoteExpressionEvent {
+            key: 60,
+            channel: 2,
+            note_id: Some(9),
+            kind,
+            value,
+        };
+        let (kind, body) = expression_event(&event(ExpressionKind::Bend, 12.0)).unwrap();
+        assert_eq!(kind, NOTE_EXPRESSION_VALUE);
+        // SAFETY: the event kind says which field was written.
+        let tuning = unsafe { body.noteExpressionValue };
+        assert_eq!((tuning.typeId, tuning.noteId), (EXPRESSION_TUNING, 9));
+        assert!((tuning.value - 0.55).abs() < 1e-9);
+        let (kind, body) = expression_event(&event(ExpressionKind::Pressure, 0.5)).unwrap();
+        assert_eq!(kind, POLY_PRESSURE);
+        // SAFETY: as above.
+        let pressure = unsafe { body.polyPressure };
+        assert_eq!((pressure.pitch, pressure.pressure), (60, 0.5));
+        let (_, body) = expression_event(&event(ExpressionKind::Timbre, 0.75)).unwrap();
+        // SAFETY: as above.
+        let timbre = unsafe { body.noteExpressionValue };
+        assert_eq!((timbre.typeId, timbre.value), (EXPRESSION_BRIGHTNESS, 0.75));
+        let unnamed = NoteExpressionEvent {
+            note_id: None,
+            ..event(ExpressionKind::Bend, 1.0)
+        };
+        assert!(expression_event(&unnamed).is_none());
     }
 }

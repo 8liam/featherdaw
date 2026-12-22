@@ -186,10 +186,10 @@ fn clip_menu_glyph_opens_the_menu_and_its_actions_apply(cx: &mut TestAppContext)
     let clip = place_clip(&editor, 0, cx).expect("clip placed");
     let glyph = cx.update(|_, cx| {
         let this = editor.read(cx);
-        let item = this.model.items[0];
+        let item = this.model.items[0].clone();
         let bounds = this
             .model
-            .item_bounds(item, this.layout.get(), this.viewport);
+            .item_bounds(&item, this.layout.get(), this.viewport);
         bounds.origin + point(px(4.0), px(4.0))
     });
     cx.simulate_click(glyph, Modifiers::default());
@@ -199,7 +199,7 @@ fn clip_menu_glyph_opens_the_menu_and_its_actions_apply(cx: &mut TestAppContext)
     let second = place_clip(&editor, 1, cx).expect("second clip placed");
     cx.update(|_, cx| {
         editor.update(cx, |editor, _| {
-            let item = editor.model.items[0];
+            let item = editor.model.items[0].clone();
             editor.select_similar(item);
         })
     });
@@ -221,7 +221,7 @@ fn clip_menu_glyph_opens_the_menu_and_its_actions_apply(cx: &mut TestAppContext)
     });
     cx.update(|_, cx| {
         editor.update(cx, |editor, cx| {
-            let item = editor.model.items[0];
+            let item = editor.model.items[0].clone();
             editor.set_clip_source(
                 item,
                 ClipSource::Pattern {
@@ -293,6 +293,7 @@ fn picker_choice_sets_what_draw_places(cx: &mut TestAppContext) {
                     shape: CurveShape::Single,
                     tension: 0.0,
                 }],
+                pattern: None,
             };
             store
                 .apply(
@@ -340,4 +341,333 @@ fn edit_patterns_in_overrides_the_automatic_rule(cx: &mut TestAppContext) {
         assert!(panels.is_visible(PanelKind::PianoRoll));
         assert!(!panels.is_visible(PanelKind::ChannelRack));
     });
+}
+
+#[gpui::test]
+fn chop_cuts_a_clip_on_each_beat_as_one_undo_step(cx: &mut TestAppContext) {
+    let (project, editor, cx) = playlist(cx);
+    let clip = place_clip(&editor, 0, cx).expect("clip placed");
+    let (clips, beats) = cx.update(|_, cx| {
+        let project = project.read(cx).project();
+        let beat = studio_core::ChopGrid::Beat.ticks(project.time_signature);
+        (
+            project.playlist.clips.len(),
+            clip.length.0.div_ceil(beat.0) as usize,
+        )
+    });
+    assert!(beats > 1, "the placed clip spans several beats");
+
+    cx.update(|_, cx| {
+        editor.update(cx, |editor, cx| {
+            editor.chop(clip.id, studio_core::ChopGrid::Beat, cx)
+        })
+    });
+    cx.update(|_, cx| {
+        let project = project.read(cx).project();
+        assert_eq!(project.playlist.clips.len(), clips + beats - 1);
+        let total: u64 = project.playlist.clips.iter().map(|c| c.length.0).sum();
+        assert_eq!(total, clip.length.0);
+        let mut offsets: Vec<u64> = project
+            .playlist
+            .clips
+            .iter()
+            .filter_map(|c| match c.source {
+                ClipSource::Pattern { offset, .. } => Some(offset.0 + clip.start.0),
+                _ => None,
+            })
+            .collect();
+        offsets.sort_unstable();
+        let starts: Vec<u64> = {
+            let mut starts: Vec<u64> = project.playlist.clips.iter().map(|c| c.start.0).collect();
+            starts.sort_unstable();
+            starts
+        };
+        assert_eq!(offsets, starts, "each piece plays on from where it starts");
+    });
+
+    cx.update(|_, cx| {
+        project.update(cx, |store, cx| {
+            assert_eq!(store.undo_labelled(cx).as_deref(), Some("Chop"));
+        })
+    });
+    cx.update(|_, cx| assert_eq!(project.read(cx).project().playlist.clips.len(), clips));
+}
+
+#[gpui::test]
+fn previewing_a_pattern_clip_loops_its_pattern(cx: &mut TestAppContext) {
+    let (_project, editor, cx) = playlist(cx);
+    let clip = place_clip(&editor, 0, cx).expect("clip placed");
+    let pattern = match clip.source {
+        ClipSource::Pattern { pattern, .. } => Some(pattern),
+        _ => None,
+    };
+    assert!(pattern.is_some(), "Draw places the current pattern");
+    cx.update(|_, cx| {
+        let workspace = AppState::global(cx).workspace.clone();
+        workspace.update(cx, |workspace, cx| {
+            workspace.set_play_mode(studio_core::PlayMode::Song, cx)
+        });
+        Editor::preview_clip(clip, cx);
+        let workspace = workspace.read(cx);
+        assert_eq!(workspace.play_mode, studio_core::PlayMode::Pattern);
+        assert_eq!(Some(workspace.current_pattern), pattern);
+    });
+}
+
+#[gpui::test]
+fn double_clicking_an_audio_clip_title_opens_its_channel_settings(cx: &mut TestAppContext) {
+    let (project, editor, cx) = playlist(cx);
+    let _ = position(&editor, 0, 0, cx);
+    let clip = cx.update(|_, cx| {
+        project.update(cx, |store, cx| {
+            store.place_audio_file(
+                std::path::Path::new("/tmp/loop.wav"),
+                // Ten seconds: wide enough that the title's middle is clear
+                // of the clip menu and fade handles.
+                480_000,
+                48_000,
+                Tick::ZERO,
+                "Place",
+                cx,
+            )
+        })
+    });
+    let clip = clip.expect("audio clip placed");
+    let (channel, title) = cx.update(|_, cx| {
+        let this = editor.read(cx);
+        let item = this
+            .model
+            .items
+            .iter()
+            .find(|item| item.id() == clip.0)
+            .expect("the clip is drawn");
+        let bounds = this
+            .model
+            .item_bounds(item, this.layout.get(), this.viewport);
+        let channel = match project.read(cx).project().clip(clip).map(|c| c.source) {
+            Some(ClipSource::Audio { channel, .. }) => Some(channel),
+            _ => None,
+        };
+        (channel, point(bounds.center().x, bounds.top() + px(4.0)))
+    });
+    let opened = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let _subscription = cx.update(|_, cx| {
+        let opened = opened.clone();
+        let workspace = AppState::global(cx).workspace.clone();
+        cx.subscribe(&workspace, move |_, event, _| {
+            if let studio_state::WorkspaceEvent::OpenChannelSettings(channel) = event {
+                opened.borrow_mut().push(*channel);
+            }
+        })
+    });
+    double_click(title, Modifiers::default(), cx);
+    assert_eq!(opened.borrow().first().copied(), channel);
+}
+
+#[gpui::test]
+fn mute_switch_solos_and_locks_like_fl(cx: &mut TestAppContext) {
+    let (project, editor, cx) = playlist(cx);
+    let _ = position(&editor, 0, 0, cx);
+    let switch = |row: usize, cx: &mut VisualTestContext| {
+        let cell = position(&editor, 0, row, cx);
+        cx.update(|_, cx| {
+            point(
+                editor.read(cx).layout.get().grid().left() - px(10.0),
+                cell.y,
+            )
+        })
+    };
+    let mutes = |cx: &mut VisualTestContext| -> Vec<bool> {
+        cx.update(|_, cx| {
+            let tracks = &project.read(cx).project().playlist.tracks;
+            tracks.iter().take(3).map(|track| track.muted).collect()
+        })
+    };
+
+    let lock = switch(2, cx);
+    cx.simulate_click(lock, Modifiers::shift());
+    cx.update(|_, cx| assert!(project.read(cx).project().playlist.tracks[2].mute_locked));
+
+    let solo = switch(0, cx);
+    let control = secondary(cx);
+    cx.simulate_click(solo, control);
+    assert_eq!(
+        mutes(cx),
+        vec![false, true, false],
+        "locked track 3 keeps playing"
+    );
+
+    cx.simulate_mouse_down(solo, MouseButton::Right, Modifiers::default());
+    cx.simulate_mouse_up(solo, MouseButton::Right, Modifiers::default());
+    assert_eq!(
+        mutes(cx),
+        vec![false, false, false],
+        "a second solo unsolos"
+    );
+    assert!(
+        !has_menu(&editor, cx),
+        "right-click on the switch solos, no menu"
+    );
+}
+
+#[gpui::test]
+fn track_menu_groups_auto_names_and_alt_mutes_the_group(cx: &mut TestAppContext) {
+    let (project, editor, cx) = playlist(cx);
+    let clip = place_clip(&editor, 0, cx).expect("clip placed");
+    let ids: Vec<_> = cx.update(|_, cx| {
+        let tracks = &project.read(cx).project().playlist.tracks;
+        tracks.iter().take(3).map(|track| track.id).collect()
+    });
+    cx.update(|_, cx| {
+        editor.update(cx, |editor, cx| {
+            editor.toggle_track_group(ids[1], cx);
+            editor.auto_name_track(ids[0], cx);
+            let field =
+                studio_core::PlaylistTrackField::Icon(Some(studio_core::ChannelIcon::Drums));
+            editor.set_track_field("Icon", ids[0], field, cx);
+        })
+    });
+    cx.update(|_, cx| {
+        let project = project.read(cx).project();
+        let ClipSource::Pattern { pattern, .. } = clip.source else {
+            return;
+        };
+        let name = project.pattern(pattern).map(|p| p.name.clone());
+        let track = &project.playlist.tracks[0];
+        assert_eq!(Some(track.name.clone()), name);
+        assert_eq!(track.icon, Some(studio_core::ChannelIcon::Drums));
+        assert!(project.playlist.tracks[1].grouped);
+    });
+
+    let cell = position(&editor, 0, 0, cx);
+    let switch = cx.update(|_, cx| {
+        point(
+            editor.read(cx).layout.get().grid().left() - px(10.0),
+            cell.y,
+        )
+    });
+    cx.simulate_click(switch, Modifiers::alt());
+    cx.update(|_, cx| {
+        let tracks = &project.read(cx).project().playlist.tracks;
+        let mutes: Vec<bool> = tracks.iter().take(3).map(|track| track.muted).collect();
+        assert_eq!(mutes, vec![true, true, false], "Alt+click mutes the group");
+    });
+}
+
+#[gpui::test]
+fn picker_transpose_moves_a_patterns_notes_as_one_step(cx: &mut TestAppContext) {
+    let (project, _editor, cx) = playlist(cx);
+    let (pattern, channel) = cx.update(|_, cx| {
+        let project = project.read(cx).project();
+        (project.patterns[0].id, project.channels[0].id)
+    });
+    let note = studio_core::Note {
+        id: studio_core::NoteId(1),
+        start: Tick::ZERO,
+        length: Tick(24),
+        key: 60,
+        velocity: 0.8,
+        pan: 0.0,
+        muted: false,
+        expr: Default::default(),
+    };
+    cx.update(|_, cx| {
+        project.update(cx, |store, cx| {
+            store
+                .apply(
+                    Edit::AddNotes {
+                        pattern,
+                        channel,
+                        notes: vec![note],
+                    },
+                    cx,
+                )
+                .expect("note added");
+        });
+        crate::playlist::pattern_picker::transpose(pattern, 12, cx);
+    });
+    let key = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            let project = project.read(cx).project();
+            project
+                .pattern(pattern)
+                .and_then(|p| p.lane(channel))
+                .map(|l| l.notes[0].key)
+        })
+    };
+    assert_eq!(key(cx), Some(72));
+    cx.update(|_, cx| project.update(cx, |store, cx| store.undo(cx)));
+    assert_eq!(key(cx), Some(60));
+}
+
+#[gpui::test]
+fn shift_q_snaps_selected_clip_starts_to_the_grid(cx: &mut TestAppContext) {
+    let (project, editor, cx) = playlist(cx);
+    let clip = place_clip(&editor, 0, cx).expect("clip placed");
+    cx.update(|_, cx| {
+        project.update(cx, |store, cx| {
+            let mut moved = store.project().clip(clip.id).copied().unwrap();
+            moved.start = Tick(clip.start.0 + 7);
+            store
+                .apply(Edit::ReplaceClips { clips: vec![moved] }, cx)
+                .unwrap();
+        });
+    });
+    cx.run_until_parked();
+    cx.update(|window, cx| {
+        let focus = editor.read(cx).focus.clone();
+        focus.focus(window, cx);
+    });
+    cx.simulate_keystrokes("secondary-a shift-q");
+    cx.update(|_, cx| {
+        let start = project.read(cx).project().clip(clip.id).unwrap().start;
+        assert_eq!(start, clip.start, "the start snaps back to the grid");
+    });
+}
+
+#[gpui::test]
+fn time_signature_markers_change_the_playlist_bars(cx: &mut TestAppContext) {
+    use studio_core::{MarkerField, Snap, SnapRound, TimeSignature};
+    let (project, editor, cx) = playlist(cx);
+    let _ = position(&editor, 0, 0, cx);
+    cx.update(|_, cx| editor.update(cx, |editor, cx| editor.add_marker(Tick(384), cx)));
+    let marker = cx.update(|_, cx| project.read(cx).project().playlist.markers[0].id);
+    let three_four = TimeSignature {
+        numerator: 3,
+        denominator: 4,
+    };
+    cx.update(|_, cx| {
+        project.update(cx, |store, cx| {
+            let edit = Edit::SetMarker {
+                id: marker,
+                field: MarkerField::Signature(Some(three_four)),
+            };
+            store.apply(edit, cx).unwrap();
+        });
+    });
+    cx.run_until_parked();
+    cx.update(|_, cx| {
+        let meter = &editor.read(cx).model.meter;
+        let segments: Vec<_> = meter
+            .segments()
+            .iter()
+            .map(|segment| (segment.start, segment.signature, segment.first_bar))
+            .collect();
+        assert_eq!(
+            segments,
+            vec![
+                (Tick(0), TimeSignature::default(), 0),
+                (Tick(384), three_four, 1)
+            ]
+        );
+        // Bars of 288 ticks from the marker.
+        assert_eq!(
+            meter.snap(Tick(384 + 300), Snap::Bar, SnapRound::Floor),
+            Tick(384 + 288)
+        );
+    });
+    let on_marker = ruler(&editor, 384, cx);
+    cx.simulate_mouse_down(on_marker, MouseButton::Right, Modifiers::default());
+    cx.simulate_mouse_up(on_marker, MouseButton::Right, Modifiers::default());
+    assert!(has_menu(&editor, cx));
 }

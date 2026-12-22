@@ -21,4 +21,13 @@ pub(super) const BLACKMAN_A1: f64 = 0.5;
 pub(super) const BLACKMAN_A2: f64 = 0.08;
 
 /// Width of the soft knee of every band compressor, in dB.
-pub(super) const BAND_KNEE_DB: f32 = 6.0;
+pub(in crate::builtin) const BAND_KNEE_DB: f32 = 6.0;
+
+/// Most an upward stage lifts a band, in dB.
+pub(super) const MAX_LIFT_DB: f32 = 36.0;
+/// Below this detector level the upward lift starts fading out, in dBFS,
+/// so silence and noise floors are not pulled up.
+pub(super) const LIFT_FLOOR_DB: f32 = -70.0;
+/// Width of that fade, in dB. Below `LIFT_FLOOR_DB - LIFT_FADE_DB` there is
+/// no lift.
+pub(super) const LIFT_FADE_DB: f32 = 10.0;

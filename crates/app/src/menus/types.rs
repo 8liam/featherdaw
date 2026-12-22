@@ -3,7 +3,7 @@
 use gpui::Action;
 pub(crate) use studio_state::actions::{
     AddChannel, AddPlaylistTrack, ClearRecent, ExportWav24, Minimize, OpenCommandPalette,
-    RestartAudio, ShowPlugins, ToggleDebugOverlay,
+    RestartAudio, ShowPluginPicker, ShowPlugins, ToggleDebugOverlay,
 };
 pub(crate) use studio_state::menu::MenuCommand;
 

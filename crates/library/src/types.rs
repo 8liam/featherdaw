@@ -60,7 +60,7 @@ pub enum EntryKind {
     Audio(AudioFormat),
     /// A `.ospreset` file.
     Preset,
-    /// A `.osp` project file.
+    /// A `.osp` project file, or an FL Studio `.flp` one.
     Project,
 }
 

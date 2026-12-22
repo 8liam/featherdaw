@@ -8,16 +8,18 @@ use std::sync::Arc;
 
 use studio_core::audio::{LaunchTarget, RenderLaunchContent, RenderLaunchSlot};
 use studio_core::{
-    ArpChord, ArpDirection, ArpSettings, AutomationPoint, AutomationScale, Bpm, ChannelParam,
-    CurveShape, EngineCommand, EngineControl, MixerParam, PlayMode, PreviewRequest, ProcessorBox,
+    ArpChord, ArpDirection, ArpSettings, AutomationPoint, AutomationScale, Bpm, ChannelId,
+    ChannelParam, CurveKey, CurvePoint, CurveShape, EngineCommand, EngineControl, ExpressionKind,
+    MixerParam, NoteCurves, NoteId, PatternId, PlayMode, PreviewRequest, ProcessorBox,
     RenderAutomation, RenderAutomationSpan, RenderAutomationTarget, RenderController,
-    RenderControllerKind, RenderControllerTarget, RenderEffect, RenderSend, RenderSong, Tick,
+    RenderControllerKind, RenderControllerTarget, RenderCurve, RenderEffect, RenderSend,
+    RenderSong, Tick,
 };
 use studio_core::{LaunchMode, LaunchQuantize, MAX_LAUNCH_LANES, PlaylistTrackId};
-use studio_core::{MAX_MONITOR_ROUTES, MonitorInput, MonitorRoute};
+use studio_core::{MAX_MONITOR_ROUTES, MonitorInput, MonitorRoute, PrintCapture};
 use studio_engine::Renderer;
 use studio_engine::config::{DEFAULT_BUFFER_FRAMES, DEFAULT_SAMPLE_RATE, MAX_BLOCK_FRAMES};
-use studio_engine::monitor::monitor_ring;
+use studio_engine::monitor::{monitor_ring, print_ring};
 use studio_plugin::{ParamId, ProcessSetup, ProcessorConfig, ProcessorId, Registry, builtin};
 use support::{sample, song};
 
@@ -38,6 +40,12 @@ const LIMITER_SLOT: u32 = EFFECT_SLOT + DELAYS as u32 + 1;
 const COMPRESSOR_SLOT: u32 = LIMITER_SLOT + 1;
 /// Insert that holds the keyed compressor.
 const KEYED_TRACK: usize = 7;
+/// A pitch corrector on the first monitored insert, which is printed.
+const CORRECTOR_SLOT: u32 = COMPRESSOR_SLOT + 1;
+/// The monitored insert the corrector sits on.
+const VOCAL_TRACK: u16 = 1;
+/// The corrector's low latency switch.
+const LOW_LATENCY_PARAM: ParamId = ParamId(7);
 
 /// A built-in processor, created and prepared outside the no-allocation scope.
 #[allow(clippy::expect_used, reason = "test setup")]
@@ -92,6 +100,18 @@ fn automation() -> Vec<RenderAutomation> {
         (RenderAutomationTarget::MixerVolume(2), linear(0.0, 2.0)),
         (RenderAutomationTarget::MixerPan(3), linear(-1.0, 1.0)),
         (
+            RenderAutomationTarget::MixerSend { track: 1, to: 5 },
+            linear(0.0, 2.0),
+        ),
+        (
+            RenderAutomationTarget::EffectMix { track: 1, index: 0 },
+            linear(0.0, 1.0),
+        ),
+        (
+            RenderAutomationTarget::EffectEnabled { track: 2, index: 0 },
+            linear(0.0, 1.0),
+        ),
+        (
             RenderAutomationTarget::Processor {
                 slot: 0,
                 param: ParamId(5),
@@ -131,6 +151,29 @@ fn hosted(seed: u64) -> RenderSong {
         channel.sample = None;
         channel.instrument = Some(index);
     }
+    // Every note of the synths bends as it sounds.
+    let line = |to: f32| {
+        let point = |at, value| CurvePoint {
+            at: Tick(at),
+            value,
+        };
+        vec![point(0, 0.0), point(48, to)]
+    };
+    song.curves = vec![RenderCurve {
+        key: CurveKey {
+            pattern: PatternId(1),
+            channel: ChannelId(1),
+            note: NoteId(1),
+        },
+        curves: Arc::new(NoteCurves {
+            bend: line(12.0),
+            pressure: line(1.0),
+            timbre: line(1.0),
+        }),
+    }];
+    for note in song.patterns.iter_mut().flat_map(|p| &mut p.notes) {
+        note.curve = (note.channel < INSTRUMENTS).then_some(0);
+    }
     // Voice rules: cut groups across samplers and an instrument, mono with
     // portamento, and arpeggios on a sampler and an instrument.
     for index in [0, 4, 5, 6] {
@@ -150,11 +193,10 @@ fn hosted(seed: u64) -> RenderSong {
         };
     }
     for track in 1..=DELAYS {
-        song.mixer[usize::from(track)].effects[0] = Some(RenderEffect {
-            slot: EFFECT_SLOT + u32::from(track),
-            mix: 0.5,
-        });
+        song.mixer[usize::from(track)].effects[0] =
+            Some(RenderEffect::on(EFFECT_SLOT + u32::from(track), 0.5));
     }
+    song.mixer[usize::from(VOCAL_TRACK)].effects[1] = Some(RenderEffect::on(CORRECTOR_SLOT, 1.0));
     // Sends, including a send into a track that routes elsewhere.
     song.mixer[1].sends[0] = Some(RenderSend {
         to: 5,
@@ -172,10 +214,7 @@ fn hosted(seed: u64) -> RenderSong {
         sidechain: false,
     });
     song.mixer[5].route_to = 6;
-    song.mixer[5].effects[0] = Some(RenderEffect {
-        slot: LIMITER_SLOT,
-        mix: 1.0,
-    });
+    song.mixer[5].effects[0] = Some(RenderEffect::on(LIMITER_SLOT, 1.0));
     // A sidechain send into a keyed compressor, and a peak controller that
     // follows insert 1 and drives a mixer volume and a processor parameter.
     song.mixer[3].sends[0] = Some(RenderSend {
@@ -183,10 +222,7 @@ fn hosted(seed: u64) -> RenderSong {
         level: 1.0,
         sidechain: true,
     });
-    song.mixer[KEYED_TRACK].effects[0] = Some(RenderEffect {
-        slot: COMPRESSOR_SLOT,
-        mix: 1.0,
-    });
+    song.mixer[KEYED_TRACK].effects[0] = Some(RenderEffect::on(COMPRESSOR_SLOT, 1.0));
     // The compressor's threshold, in dB.
     let threshold = AutomationScale::Linear {
         min: -60.0,
@@ -317,7 +353,14 @@ fn installs() -> Vec<EngineCommand> {
         slot: COMPRESSOR_SLOT,
         processor: builtin(builtin::COMPRESSOR_ID),
     };
-    synths.chain(delays).chain([limiter, compressor]).collect()
+    let corrector = EngineCommand::InstallProcessor {
+        slot: CORRECTOR_SLOT,
+        processor: builtin(builtin::PITCH_CORRECTOR_ID),
+    };
+    synths
+        .chain(delays)
+        .chain([limiter, compressor, corrector])
+        .collect()
 }
 
 /// A command of every kind, chosen by callback number.
@@ -330,11 +373,19 @@ fn command(step: usize) -> Vec<EngineCommand> {
             buffer: sample(2_000),
             max_frames: (step.is_multiple_of(3)).then_some(500),
         })],
-        2 => vec![EngineCommand::NoteOn {
-            channel,
-            key: 64,
-            velocity: 0.8,
-        }],
+        2 => vec![
+            EngineCommand::NoteOn {
+                channel,
+                key: 64,
+                velocity: 0.8,
+            },
+            EngineCommand::NoteExpression {
+                channel,
+                key: 64,
+                kind: ExpressionKind::ALL[step % ExpressionKind::ALL.len()],
+                value: 0.7,
+            },
+        ],
         3 => vec![EngineCommand::NoteOff {
             channel: (step - 1) as u32 % CHANNELS,
             key: 64,
@@ -430,7 +481,25 @@ fn render_does_not_allocate() {
     handle
         .send(EngineCommand::SetMonitorRoutes(routes))
         .expect("queue");
-    let input = vec![0.01_f32; frames * 2];
+    // The corrected vocal is printed while recording, read off the thread.
+    let (sink, mut printed) = print_ring(frames * 64);
+    handle
+        .send(EngineCommand::SetPrintCapture(Some(PrintCapture {
+            track: VOCAL_TRACK,
+            sink: Box::new(sink),
+        })))
+        .expect("queue");
+    handle
+        .send(EngineCommand::StartRecording {
+            count_in_bars: 0,
+            loop_song: false,
+        })
+        .expect("queue");
+    let mut drained = Vec::with_capacity(frames * 64);
+    let mut total_printed = 0_usize;
+    let input: Vec<f32> = (0..frames * 2)
+        .map(|index| 0.2 * (index as f32 * 0.03).sin())
+        .collect();
 
     let mut heard = 0_usize;
     for step in 0..SECONDS * DEFAULT_SAMPLE_RATE as usize / frames {
@@ -438,7 +507,18 @@ fn render_does_not_allocate() {
             handle.send(next).expect("queue");
         }
         feeder.push(&input);
+        if step % 50 == 25 {
+            handle
+                .send(EngineCommand::SetProcessorParam {
+                    slot: CORRECTOR_SLOT,
+                    param: LOW_LATENCY_PARAM,
+                    value: f64::from(u8::from(step % 100 == 25)),
+                })
+                .expect("queue");
+        }
         assert_no_alloc(|| renderer.render(&mut block));
+        drained.clear();
+        total_printed += printed.drain_into(&mut drained);
         heard += usize::from(block.iter().any(|sample| *sample != 0.0));
         // Drain rarely, so the ring fills up and the holding slots are used.
         if step.is_multiple_of(64) {
@@ -446,6 +526,7 @@ fn render_does_not_allocate() {
         }
     }
     assert!(heard > 1_000, "the song was mostly silent: {heard}");
+    assert!(total_printed > 0, "nothing was printed");
 }
 
 /// The hosted song with a launch grid wider than the engine's lanes: patterns
@@ -553,10 +634,7 @@ fn unsafe_processors_run_inside_an_allocation_permit() {
     let (mut renderer, mut handle) = Renderer::new(DEFAULT_SAMPLE_RATE, MAX_BLOCK_FRAMES);
     let mut block = vec![0.0_f32; DEFAULT_BUFFER_FRAMES as usize * 2];
     let mut song = song(1, 0);
-    song.mixer[0].effects[0] = Some(RenderEffect {
-        slot: EFFECT_SLOT,
-        mix: 1.0,
-    });
+    song.mixer[0].effects[0] = Some(RenderEffect::on(EFFECT_SLOT, 1.0));
     for command in [
         EngineCommand::InstallProcessor {
             slot: EFFECT_SLOT,
@@ -596,10 +674,7 @@ fn growing_and_shrinking_delay_lines_does_not_allocate_on_the_audio_thread() {
     let mut block = vec![0.0_f32; DEFAULT_BUFFER_FRAMES as usize * 2];
     let mut song = song(4, 0);
     // Half wet, so the dry signal gets a delay line too.
-    song.mixer[1].effects[0] = Some(RenderEffect {
-        slot: EFFECT_SLOT,
-        mix: 0.5,
-    });
+    song.mixer[1].effects[0] = Some(RenderEffect::on(EFFECT_SLOT, 0.5));
     for command in [
         EngineCommand::InstallProcessor {
             slot: EFFECT_SLOT,
@@ -621,4 +696,60 @@ fn growing_and_shrinking_delay_lines_does_not_allocate_on_the_audio_thread() {
         handle.collect_garbage();
     }
     assert!(block.iter().any(|sample| *sample != 0.0));
+}
+
+/// Hands its callbacks to the test instead of a device.
+#[derive(Default)]
+struct Captured(std::sync::Mutex<Option<studio_engine::StreamCallbacks>>);
+
+impl studio_engine::OutputBackend for Captured {
+    fn open(
+        &self,
+        config: &studio_engine::EngineConfig,
+        connect: studio_engine::Connect<'_>,
+    ) -> Result<studio_engine::OutputStream, studio_engine::EngineError> {
+        let format = studio_engine::StreamFormat {
+            sample_rate: config.preferred_sample_rate,
+            channels: 6,
+            device_name: None,
+        };
+        *self
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(connect(&format));
+        Ok(Box::new(()))
+    }
+
+    fn devices(&self) -> Result<Vec<studio_engine::DeviceInfo>, studio_engine::EngineError> {
+        Ok(Vec::new())
+    }
+}
+
+/// The panic guard, channel spreading and event reports around the renderer.
+#[test]
+fn the_device_callback_does_not_allocate() {
+    use studio_engine::{AudioEngine, EngineConfig, StreamEvent, StreamFault};
+
+    let backend = Captured::default();
+    let (_engine, mut handle) = AudioEngine::start_on(&backend, &EngineConfig::default()).unwrap();
+    let mut callbacks = backend.0.lock().unwrap().take().unwrap();
+    handle
+        .send(EngineCommand::SwapSong(Box::new(song(CHANNELS, 1))))
+        .unwrap();
+    handle.send(EngineCommand::Play).unwrap();
+    let mut out = vec![0.0_f32; 1_000 * 6];
+    for _ in 0..200 {
+        assert_no_alloc(|| (callbacks.render)(&mut out, std::time::Instant::now()));
+        handle.collect_garbage();
+    }
+    for event in [
+        StreamEvent::Xrun,
+        StreamEvent::Rerouted,
+        StreamEvent::FormatChanged,
+        StreamEvent::DeviceLost,
+    ] {
+        assert_no_alloc(|| (callbacks.event)(event));
+    }
+    assert!(handle.latest_state().playing);
+    assert_eq!(handle.signals().take_fault(), Some(StreamFault::DeviceLost));
 }

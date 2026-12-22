@@ -6,11 +6,12 @@
 use std::collections::HashMap;
 
 use gpui::{
-    AnyElement, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
+    AnyElement, InteractiveElement as _, IntoElement, ParentElement as _, Role, SharedString,
     StatefulInteractiveElement as _, Styled as _, div, prelude::FluentBuilder as _, px,
 };
 use studio_core::ProcessorKey;
 use studio_plugin::{ParamDescriptor, ParamId, ParamKind, ProcessorConfig};
+use studio_ui::ControlExt as _;
 use studio_ui::{KnobSize, ThemeColors};
 
 use super::config::*;
@@ -24,6 +25,9 @@ pub(super) struct View<'a> {
     pub index: ParamIndex<'a>,
     pub text: HashMap<ParamId, String>,
     pub theme: ThemeColors,
+    pub palette: Palette,
+    /// Values of controls under drag.
+    pub live: Vec<(ParamId, f64)>,
 }
 
 impl<'a> View<'a> {
@@ -31,8 +35,12 @@ impl<'a> View<'a> {
         self.index.get(name)
     }
 
-    /// The value of `param` in the project, or its default.
+    /// The value of `param` under drag, else in the project, else its
+    /// default.
     pub(super) fn value_of(&self, param: &ParamDescriptor) -> f64 {
+        if let Some((_, value)) = self.live.iter().find(|(id, _)| *id == param.id) {
+            return *value;
+        }
         self.config.state.param(param.id).unwrap_or(param.default)
     }
 
@@ -52,16 +60,22 @@ impl<'a> View<'a> {
 }
 
 /// A small caption.
-pub(super) fn caption(text: impl Into<SharedString>) -> gpui::Div {
+pub(super) fn caption(palette: Palette, text: impl Into<SharedString>) -> gpui::Div {
     div()
         .text_xs()
         .line_height(px(LINE))
-        .text_color(PALETTE.muted)
+        .text_color(palette.muted)
         .child(text.into())
 }
 
 /// A control over its name and, for knobs, its value.
-fn cell(control: AnyElement, label: &str, value: String, width: f32) -> AnyElement {
+fn cell(
+    palette: Palette,
+    control: AnyElement,
+    label: &str,
+    value: String,
+    width: f32,
+) -> AnyElement {
     div()
         .w(px(width))
         .flex()
@@ -69,7 +83,12 @@ fn cell(control: AnyElement, label: &str, value: String, width: f32) -> AnyEleme
         .items_center()
         .gap(px(1.0))
         .child(control)
-        .child(caption(label.to_owned()).w_full().text_center().truncate())
+        .child(
+            caption(palette, label.to_owned())
+                .w_full()
+                .text_center()
+                .truncate(),
+        )
         .when(!value.is_empty(), |cell| {
             cell.child(
                 div()
@@ -78,7 +97,7 @@ fn cell(control: AnyElement, label: &str, value: String, width: f32) -> AnyEleme
                     .text_xs()
                     .line_height(px(LINE))
                     .truncate()
-                    .text_color(PALETTE.text)
+                    .text_color(palette.text)
                     .child(value),
             )
         })
@@ -86,7 +105,7 @@ fn cell(control: AnyElement, label: &str, value: String, width: f32) -> AnyEleme
 }
 
 /// The space of a control whose parameter is missing.
-fn missing(label: &str, width: f32) -> AnyElement {
+fn missing(palette: Palette, label: &str, width: f32) -> AnyElement {
     div()
         .w(px(width))
         .flex()
@@ -95,42 +114,50 @@ fn missing(label: &str, width: f32) -> AnyElement {
         .gap(px(1.0))
         .opacity(MISSING_OPACITY)
         .child(div().h(px(KNOB_SPACE)))
-        .child(caption(label.to_owned()).w_full().text_center().truncate())
+        .child(
+            caption(palette, label.to_owned())
+                .w_full()
+                .text_center()
+                .truncate(),
+        )
         .into_any_element()
 }
 
 /// A knob for `name`.
 pub(super) fn knob_cell(view: &View<'_>, name: &str, label: &str) -> AnyElement {
     let Some(param) = view.param(name) else {
-        return missing(label, CELL_WIDTH);
+        return missing(view.palette, label, CELL_WIDTH);
     };
     let value = view.value_of(param);
     let control = knob(view.key, param.clone(), value)
         .size(KnobSize::Small)
+        .colors(view.theme)
         .into_any_element();
-    cell(control, label, view.text(param), CELL_WIDTH)
+    cell(view.palette, control, label, view.text(param), CELL_WIDTH)
 }
 
 /// A vertical fader for `name`.
 pub(super) fn fader_cell(view: &View<'_>, name: &str, label: &str) -> AnyElement {
     let Some(param) = view.param(name) else {
-        return missing(label, CELL_WIDTH);
+        return missing(view.palette, label, CELL_WIDTH);
     };
     let value = view.value_of(param);
-    let control = slider(view.key, param.clone(), value).into_any_element();
-    cell(control, label, view.text(param), CELL_WIDTH)
+    let control = slider(view.key, param.clone(), value, view.text(param))
+        .colors(view.theme)
+        .into_any_element();
+    cell(view.palette, control, label, view.text(param), CELL_WIDTH)
 }
 
 /// A dragged value display for `name`.
 pub(super) fn lcd_cell(view: &View<'_>, name: &str, label: &str) -> AnyElement {
     let Some(param) = view.param(name) else {
-        return missing(label, CELL_WIDTH);
+        return missing(view.palette, label, CELL_WIDTH);
     };
     let control = lcd(view.key, param.clone(), view.text(param));
     automatable(
         view.key,
         param.id,
-        cell(control, label, String::new(), CELL_WIDTH),
+        cell(view.palette, control, label, String::new(), CELL_WIDTH),
     )
 }
 
@@ -167,7 +194,7 @@ pub(super) fn labeled_choice(view: &View<'_>, name: &str, label: &str, width: f3
             cell.opacity(MISSING_OPACITY)
         })
         .child(choice_cell(view, name, width))
-        .child(caption(label.to_owned()))
+        .child(caption(view.palette, label.to_owned()))
         .into_any_element()
 }
 
@@ -175,7 +202,7 @@ pub(super) fn labeled_choice(view: &View<'_>, name: &str, label: &str, width: f3
 pub(super) fn switch(view: &View<'_>, name: &str, label: &str) -> AnyElement {
     let text = div()
         .text_xs()
-        .text_color(PALETTE.text)
+        .text_color(view.palette.text)
         .child(label.to_owned());
     let Some(param) = view.param(name) else {
         return div()
@@ -194,6 +221,7 @@ pub(super) fn switch(view: &View<'_>, name: &str, label: &str) -> AnyElement {
             (SEGMENT_ID, param.id.0 as usize * SEGMENT_STRIDE),
             view.key,
             param.id,
+            label.to_owned().into(),
             value,
             view.theme,
         ))
@@ -218,6 +246,7 @@ pub(super) fn segments(view: &View<'_>, name: &str, labels: Option<&[&str]>) -> 
             label,
             index == current,
             SEGMENT_WIDTH,
+            view.theme,
         )
         .on_click(move |_, _, cx| set(key, id, min + index as f64, cx))
     });
@@ -238,7 +267,9 @@ pub(super) fn button(
     label: &str,
     active: bool,
     width: f32,
+    colors: ThemeColors,
 ) -> gpui::Stateful<gpui::Div> {
+    let palette = Palette::of(colors);
     div()
         .id(id.into())
         .min_w(px(width))
@@ -251,15 +282,18 @@ pub(super) fn button(
         .rounded(px(CORNER / 2.0))
         .text_xs()
         .cursor_pointer()
+        .control_in(Role::Button, colors)
+        .aria_label(label.to_owned())
+        .aria_toggled(active.into())
         .bg(if active {
-            PALETTE.accent
+            palette.accent
         } else {
-            PALETTE.button
+            palette.button
         })
         .text_color(if active {
-            PALETTE.accent_ink
+            palette.accent_ink
         } else {
-            PALETTE.text
+            palette.text
         })
         .child(label.to_owned())
 }
@@ -299,7 +333,7 @@ pub(super) fn strip(
         Some(switch) => switch,
         None => div()
             .text_xs()
-            .text_color(PALETTE.text)
+            .text_color(view.palette.text)
             .child(title.to_owned())
             .into_any_element(),
     };
@@ -309,9 +343,9 @@ pub(super) fn strip(
         .gap(px(CELL_GAP))
         .p(px(PADDING))
         .rounded(px(CORNER))
-        .bg(PALETTE.strip)
+        .bg(view.palette.strip)
         .border_1()
-        .border_color(PALETTE.border)
+        .border_color(view.palette.border)
         .child(header)
         .child(
             div()

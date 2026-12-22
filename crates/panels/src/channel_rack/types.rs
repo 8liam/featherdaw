@@ -5,13 +5,16 @@ use std::collections::HashMap;
 use std::ops::RangeInclusive;
 
 use gpui::component::input::InputState;
-use gpui::{App, Context, Entity, FocusHandle, MouseButton, Subscription};
+use gpui::{App, Context, Entity, FocusHandle, MouseButton, SharedString, Subscription};
 use studio_core::config::{CHANNEL_VOLUME_MAX, DEFAULT_CHANNEL_VOLUME};
 use studio_core::{ChannelId, ChannelKind, Edit, EditLabel, Note, PatternId};
 use studio_state::{AppState, ChannelSelection, ProjectStore, StateError};
 
 use super::channel_row::RowViews;
-use super::config::{GRAPH_MOD_X, GRAPH_MOD_Y, GRAPH_PAN, GRAPH_RELEASE, GRAPH_VELOCITY, MIDI_MAX};
+use super::config::{
+    GRAPH_ACCENT, GRAPH_FINE_PITCH, GRAPH_MOD_X, GRAPH_MOD_Y, GRAPH_NOTE, GRAPH_PAN, GRAPH_RELEASE,
+    GRAPH_SHIFT, GRAPH_SLIDE, GRAPH_VELOCITY, MIDI_MAX,
+};
 use super::graph::GraphLane;
 
 pub(super) type WorkspaceSelection = (PatternId, ChannelSelection);
@@ -24,6 +27,10 @@ pub struct ChannelRack {
     pub(super) rename: Option<(ChannelId, Entity<InputState>, Subscription)>,
     pub(super) views: HashMap<ChannelId, RowViews>,
     pub(super) grid_revision: u64,
+    /// Step the keyboard edits, on the first selected channel.
+    pub(super) step_cursor: Option<u32>,
+    /// Scrolls to the channel the arrow keys select.
+    pub(super) reveal: studio_ui::Reveal,
     pub(super) clipboard: Vec<Vec<Note>>,
     pub(super) solo: Option<Solo>,
     /// Graph editor visibility and target.
@@ -32,12 +39,41 @@ pub struct ChannelRack {
     pub(super) graph_lane: Option<Entity<GraphLane>>,
     /// Channel index and key of a Ctrl+click preview that is sounding.
     pub(super) preview: Option<(u32, u8)>,
+    /// The color last picked from the channel menu, for F3 in the rename field.
+    pub(super) last_color: Option<studio_core::Rgb>,
+    /// Display filter: the rack shows only channels in this group. `None`
+    /// shows every channel.
+    pub(super) filter: Option<RackFilter>,
+    /// The filter group being renamed in the title bar and its name field.
+    pub(super) group_rename: Option<(SharedString, Entity<InputState>, Subscription)>,
     pub(super) _subscriptions: Vec<Subscription>,
+}
+
+/// A rack display filter.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RackFilter {
+    /// Channels with no group.
+    Unsorted,
+    /// Channels in this group.
+    Group(SharedString),
+}
+
+impl RackFilter {
+    /// Whether a channel in `group` passes.
+    pub fn shows(&self, group: Option<&str>) -> bool {
+        match self {
+            Self::Unsorted => group.is_none(),
+            Self::Group(name) => group == Some(name.as_ref()),
+        }
+    }
 }
 
 /// Which step value the graph editor shows and edits.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum GraphTarget {
+    /// Step key around the channel's root key, -1 to 1 of
+    /// `GRAPH_NOTE_RANGE` semitones.
+    Note,
     /// Note velocity, 0 to 1.
     #[default]
     Velocity,
@@ -49,16 +85,29 @@ pub enum GraphTarget {
     ModX,
     /// Modulation Y (FL: filter resonance), 0 to 1.
     ModY,
+    /// Fine pitch as a share of the largest detune, -1 to 1.
+    FinePitch,
+    /// Start delay inside the step as a share of a step, 0 to 1.
+    Shift,
+    /// Slide (FL's slide note) on or off.
+    Slide,
+    /// Accent on or off.
+    Accent,
 }
 
 impl GraphTarget {
     /// Every target, in menu order.
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 10] = [
+        Self::Note,
         Self::Velocity,
         Self::Pan,
         Self::Release,
         Self::ModX,
         Self::ModY,
+        Self::FinePitch,
+        Self::Shift,
+        Self::Slide,
+        Self::Accent,
     ];
 
     /// Menu label.
@@ -69,12 +118,22 @@ impl GraphTarget {
             Self::Release => GRAPH_RELEASE,
             Self::ModX => GRAPH_MOD_X,
             Self::ModY => GRAPH_MOD_Y,
+            Self::FinePitch => GRAPH_FINE_PITCH,
+            Self::Shift => GRAPH_SHIFT,
+            Self::Note => GRAPH_NOTE,
+            Self::Slide => GRAPH_SLIDE,
+            Self::Accent => GRAPH_ACCENT,
         }
     }
 
     /// Whether values run from -1 to 1 around a center line.
     pub fn bipolar(self) -> bool {
-        self == Self::Pan
+        matches!(self, Self::Note | Self::Pan | Self::FinePitch)
+    }
+
+    /// Whether each bar is a switch, on at full height and off at none.
+    pub fn toggle(self) -> bool {
+        matches!(self, Self::Slide | Self::Accent)
     }
 }
 

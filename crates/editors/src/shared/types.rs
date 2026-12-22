@@ -40,46 +40,46 @@ pub(crate) enum Kind {
     PianoRoll,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Item {
     Clip { clip: Clip, row: usize },
     Note(Note),
 }
 
 impl Item {
-    pub(crate) fn id(self) -> u64 {
+    pub(crate) fn id(&self) -> u64 {
         match self {
             Self::Clip { clip, .. } => clip.id.0,
             Self::Note(note) => note.id.0,
         }
     }
 
-    pub(crate) fn start(self) -> Tick {
+    pub(crate) fn start(&self) -> Tick {
         match self {
             Self::Clip { clip, .. } => clip.start,
             Self::Note(note) => note.start,
         }
     }
 
-    pub(crate) fn length(self) -> Tick {
+    pub(crate) fn length(&self) -> Tick {
         match self {
             Self::Clip { clip, .. } => clip.length,
             Self::Note(note) => note.length,
         }
     }
 
-    pub(crate) fn end(self) -> Tick {
+    pub(crate) fn end(&self) -> Tick {
         self.start().saturating_add(self.length())
     }
 
-    pub(crate) fn row(self) -> usize {
+    pub(crate) fn row(&self) -> usize {
         match self {
-            Self::Clip { row, .. } => row,
+            Self::Clip { row, .. } => *row,
             Self::Note(note) => usize::from(MAX_KEY.saturating_sub(note.key)),
         }
     }
 
-    pub(crate) fn muted(self) -> bool {
+    pub(crate) fn muted(&self) -> bool {
         match self {
             Self::Clip { clip, .. } => clip.muted,
             Self::Note(note) => note.muted,
@@ -137,6 +137,12 @@ impl Layout {
 pub(super) struct Model {
     pub(super) items: Vec<Item>,
     pub(super) spans: Spans,
+    /// The later passes of a looped piano roll channel: copies of its notes
+    /// that play but cannot be edited, sorted by start.
+    pub(super) repeats: Vec<Item>,
+    pub(super) repeat_spans: Spans,
+    /// How often the piano roll channel's lane repeats in the pattern.
+    pub(super) lane_loop: Option<Tick>,
     /// Other channels' notes in the piano roll pattern, sorted by start.
     pub(super) ghosts: Vec<Item>,
     pub(super) ghost_spans: Spans,
@@ -146,9 +152,22 @@ pub(super) struct Model {
     pub(super) tracks: Vec<studio_core::PlaylistTrackId>,
     pub(super) track_names: Vec<gpui::SharedString>,
     pub(super) signature: TimeSignature,
+    /// Bars of the timeline: time signature markers change them in the
+    /// playlist.
+    pub(super) meter: crate::shared::meter::Meter,
     /// Song ticks to seconds. Read for the playlist only.
     pub(super) tempo: TempoMap,
     pub(super) pattern_end: Tick,
+    /// The piano roll pattern's automation of the piano roll channel, one
+    /// per channel setting, for the event lane.
+    pub(super) envelopes: Vec<LaneEnvelope>,
+}
+
+/// A pattern envelope of the piano roll channel.
+pub(super) struct LaneEnvelope {
+    pub(super) id: studio_core::AutomationId,
+    pub(super) param: studio_core::ChannelAutomation,
+    pub(super) points: Vec<studio_core::AutomationPoint>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -158,6 +177,10 @@ pub(super) struct Settings {
     pub(super) snap: Snap,
     pub(super) tool: EditTool,
     pub(super) typing_piano: bool,
+    /// Whether ghost notes show.
+    pub(super) ghosts: bool,
+    /// The workspace ghost settings revision this model was read with.
+    pub(super) ghost_revision: u64,
 }
 
 pub(super) struct Gesture {
@@ -195,6 +218,21 @@ pub(super) enum Mode {
     Lane {
         note: Note,
     },
+    /// Drawing (or with `erase`, removing) points of one note's curve in
+    /// the event lane.
+    Curve {
+        note: Note,
+        kind: studio_core::ExpressionKind,
+        erase: bool,
+        /// Semitones the lane spans up and down, fixed for the drag.
+        span: f32,
+    },
+    /// Drawing (or with `erase`, removing) pattern automation events of
+    /// `param` in the event lane.
+    Envelope {
+        param: studio_core::ChannelAutomation,
+        erase: bool,
+    },
     /// Ctrl+drag on the playlist ruler: the time selection from `anchor`.
     RulerSelect {
         anchor: Tick,
@@ -206,6 +244,8 @@ pub(super) enum Mode {
         item: Item,
         edge: crate::playlist::fades::FadeEdge,
     },
+    /// Dragging an audio clip's gain handle.
+    Gain(Item),
 }
 
 #[derive(Default)]
@@ -216,6 +256,8 @@ pub(super) struct Preview {
     pub(super) slice_x: Option<Pixels>,
     /// Time selection while it is dragged on the ruler.
     pub(super) loop_region: Option<studio_core::LoopRegion>,
+    /// Pattern automation events while they are drawn in the event lane.
+    pub(super) envelope: Option<Vec<studio_core::AutomationPoint>>,
 }
 
 #[derive(Clone, Copy)]

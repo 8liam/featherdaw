@@ -13,8 +13,8 @@ pub(super) mod test_signals;
 #[cfg(test)]
 mod tests;
 
-pub(super) use band_engine::{BandEngine, BandSettings};
-pub(super) use config::{MAX_BANDS, MAX_CROSSOVERS};
+pub(super) use band_engine::{BandEngine, BandSettings, BandSums, limit_lift};
+pub(super) use config::{BAND_KNEE_DB, MAX_BANDS, MAX_CROSSOVERS};
 pub(super) use crossover::BandSplitter;
 pub(super) use oversampler::{Factor, Oversampler};
 pub(super) use peak_limiter::PeakLimiter;

@@ -2,16 +2,19 @@
 
 use std::path::PathBuf;
 
-use studio_core::{ClipId, MixerTrackIndex, PlaylistTrackId, Project, Tick};
-use studio_engine::{ExportReport, RenderRange};
+use studio_core::{ClipId, MixerTrackIndex, PatternId, PlaylistTrackId, Project};
+use studio_engine::{ExportReport, LevelMode, RenderRange};
 
+use crate::apply::{Applied, apply_batch};
 use crate::command::Command;
-use crate::config::{DEFAULT_MP3_KBPS, DEFAULT_OGG_QUALITY};
+use crate::config::{DEFAULT_DITHER, DEFAULT_MP3_KBPS, DEFAULT_OGG_QUALITY};
+use crate::error::ControlError;
 use crate::model::{AudioFormatSpec, BitDepthSpec, RangeSpec, TailSpec};
-use crate::view::{Response, StemReport};
+use crate::session::{ResampleModeSpec, ResampleSourceSpec};
+use crate::view::{LoudnessReport, Response, StemReport};
 
 /// How to render, apart from where.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct RenderOptions {
     /// Frames per second of the file.
     pub sample_rate: u32,
@@ -27,10 +30,18 @@ pub struct RenderOptions {
     pub mp3_kbps: u32,
     /// Ogg Vorbis quality, -1 to 10.
     pub ogg_quality: i8,
+    /// TPDF dither when reducing to 16 or 24 bits (WAV and FLAC).
+    pub dither: bool,
+    /// Gain applied once the whole render is measured.
+    pub level: LevelMode,
+    /// Render only this pattern from its start (FL's pattern mode) instead
+    /// of the playlist.
+    pub pattern: Option<PatternId>,
 }
 
 impl RenderOptions {
-    /// 16-bit WAV of the whole song at `sample_rate`, with a one second tail.
+    /// Dithered 16-bit WAV of the whole song at `sample_rate`, with a one
+    /// second tail and the level left alone.
     pub fn new(sample_rate: u32) -> Self {
         Self {
             sample_rate,
@@ -40,12 +51,15 @@ impl RenderOptions {
             range: RangeSpec::default(),
             mp3_kbps: DEFAULT_MP3_KBPS,
             ogg_quality: DEFAULT_OGG_QUALITY,
+            dither: DEFAULT_DITHER,
+            level: LevelMode::Off,
+            pattern: None,
         }
     }
 }
 
 /// Where and how to render.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct RenderSettings {
     /// File to write. Its extension must match `options.format`.
     pub path: PathBuf,
@@ -54,7 +68,7 @@ pub struct RenderSettings {
 }
 
 /// Where and how to render one file per mixer track plus the master.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct StemSettings {
     /// Existing folder the files go into.
     pub dir: PathBuf,
@@ -88,6 +102,7 @@ impl StemJob {
             frames: report.frames,
             seconds: super::render::seconds(report.frames, sample_rate),
             peak: report.peak,
+            loudness: LoudnessReport::from(report),
         }
     }
 }
@@ -108,30 +123,63 @@ pub struct Consolidation {
     pub track: PlaylistTrackId,
     /// Clips replaced by the audio clip; empty for a pattern bounce.
     pub clips: Vec<ClipId>,
+    /// Name of the undo step.
+    pub label: &'static str,
+}
+
+/// What a finished render measured.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Rendered {
+    /// Frames per channel.
+    pub frames: u64,
+    /// Largest absolute sample.
+    pub peak: f32,
+    /// Frames per second.
+    pub sample_rate: u32,
+}
+
+/// A bounce to audio: a song copy to render, then a change to the project
+/// that uses the file.
+pub trait Bounce: Send + 'static {
+    /// What to render, and into which file.
+    fn song(&self) -> &Consolidation;
+
+    /// Puts the rendered file to use as one undo step. On error the project
+    /// is unchanged and the caller removes the file.
+    fn apply(&self, project: &mut Project, rendered: Rendered) -> Result<Applied, ControlError>;
+}
+
+impl Bounce for Consolidation {
+    fn song(&self) -> &Consolidation {
+        self
+    }
+
+    fn apply(&self, project: &mut Project, _: Rendered) -> Result<Applied, ControlError> {
+        let label = Some(self.label.to_owned());
+        let applied = apply_batch(project, label, self.commands())?;
+        Ok(Applied {
+            response: self.response(applied.response),
+            undo: applied.undo,
+        })
+    }
+}
+
+/// A resample worked out but not yet rendered.
+#[derive(Debug, Clone)]
+pub struct Resample {
+    /// What to render. Its track and clips are not used.
+    pub render: Consolidation,
+    pub(super) mode: ResampleModeSpec,
+    pub(super) source: ResampleSourceSpec,
+    /// Playlist track asked for.
+    pub(super) track: Option<PlaylistTrackId>,
 }
 
 impl Consolidation {
-    /// Start of the audio clip.
-    pub fn start(&self) -> Tick {
-        self.range.start
-    }
-
-    /// The reply to a consolidate, built from the batch reply to
-    /// `commands()`. Any other reply is passed through.
-    pub fn response(&self, applied: Response) -> Response {
-        let placed = match &applied {
-            Response::Batch { responses } => responses.iter().find_map(|response| match response {
-                Response::AudioClipPlaced {
-                    clip,
-                    channel,
-                    length,
-                    ..
-                } => Some((*clip, *channel, *length)),
-                _ => None,
-            }),
-            _ => None,
-        };
-        match placed {
+    /// The reply, built from the batch reply to `commands()`. Any other reply
+    /// is passed through.
+    fn response(&self, applied: Response) -> Response {
+        match applied.placed_clip() {
             Some((clip, channel, length)) => Response::Consolidated {
                 path: self.path.clone(),
                 clip,
@@ -147,7 +195,7 @@ impl Consolidation {
 
     /// Commands that delete the chosen clips, if any, and place the
     /// rendered file, to apply as one batch once the file exists.
-    pub fn commands(&self) -> Vec<Command> {
+    fn commands(&self) -> Vec<Command> {
         let delete = (!self.clips.is_empty()).then(|| Command::DeleteClips {
             clips: self.clips.clone(),
         });

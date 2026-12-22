@@ -4,11 +4,12 @@ use cpal::traits::{DeviceTrait, HostTrait};
 use gpui::component::IndexPath;
 use gpui::component::select::SelectState;
 use gpui::{App, AppContext as _, SharedString, Window};
-use studio_project::{AudioSettings, load_settings, save_settings};
+use studio_project::{AudioSettings, update_settings};
 
 use super::config::*;
 use super::types::{Choice, Devices};
-use crate::audio::{self, input, midi};
+use crate::audio::midi::{Backend as _, Midir};
+use crate::audio::{self, input};
 
 /// Device, rate and buffer choices for the current audio settings.
 pub(super) fn devices(current: &AudioSettings, window: &mut Window, cx: &mut App) -> Devices {
@@ -21,7 +22,11 @@ pub(super) fn devices(current: &AudioSettings, window: &mut Window, cx: &mut App
     let input = input::input_devices().unwrap_or_default();
     let output_default = default_label(host.default_output_device());
     let input_default = default_label(host.default_input_device());
+    let latency = f64::from(current.record_offset_us) / MICROS_PER_MS;
     Devices {
+        latency: cx.new(|cx| {
+            gpui::component::input::InputState::new(window, cx).default_value(latency.to_string())
+        }),
         output: device_choice(
             output,
             current.device_name.clone(),
@@ -45,7 +50,12 @@ pub(super) fn devices(current: &AudioSettings, window: &mut Window, cx: &mut App
 
 /// MIDI ports by id and name. Chosen ports that are gone stay listed.
 pub(super) fn midi_ports(current: &AudioSettings) -> Vec<(String, String)> {
-    let mut ports = midi::ports().unwrap_or_default();
+    let mut ports: Vec<(String, String)> = Midir
+        .inputs()
+        .unwrap_or_default()
+        .into_iter()
+        .map(|port| (port.id, port.name))
+        .collect();
     for id in current.midi_inputs.iter().flatten() {
         if !ports.iter().any(|(port, _)| port == id) {
             ports.push((id.clone(), format!("{id} {MIDI_DISCONNECTED}")));
@@ -69,9 +79,7 @@ pub(super) fn read_devices(devices: &Devices, cx: &App) -> AudioSettings {
 }
 
 pub(super) fn persist(audio: &AudioSettings) -> Result<(), studio_project::ProjectError> {
-    let mut settings = load_settings()?;
-    settings.audio = audio.clone();
-    save_settings(&settings)
+    update_settings(|settings| settings.audio = audio.clone())
 }
 
 fn default_label(device: Option<cpal::Device>) -> SharedString {

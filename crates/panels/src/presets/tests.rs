@@ -1,7 +1,7 @@
 use gpui::TestAppContext;
 use studio_core::{Channel, ChannelId, Edit, ProcessorKey};
 use studio_library::packs;
-use studio_plugin::builtin::{DELAY_ID, SAMPLER_ID, SYNTH_ID, sample_name};
+use studio_plugin::builtin::{DELAY_ID, FILAMENT_ID, SAMPLER_ID, SYNTH_ID, sample_name};
 use studio_plugin::{Preset, ProcessorConfig, ProcessorId, StateBlob};
 use studio_project::{PresetSource, list_presets, load_preset};
 use studio_state::AppState;
@@ -165,6 +165,27 @@ fn load_sample_keeps_the_settings_and_undoes(cx: &mut TestAppContext) {
     undo(cx);
     assert_eq!(config(key, cx), with_preset);
 
+    let filament = ProcessorKey::Channel(add_instrument(FILAMENT_ID, cx));
+    let old = config(filament, cx);
+    cx.update(|cx| load_sample(filament, &kick, cx)).unwrap();
+    // Nothing changes until the file has been analyzed.
+    assert_eq!(config(filament, cx), old);
+    let progress = cx.update(|cx| {
+        let engine = AppState::global(cx).engine.read(cx);
+        assert_eq!(engine.loading(filament), Some(kick.as_path()));
+        engine.analysis_progress(&kick)
+    });
+    assert_eq!(progress, Some(0.0));
+    cx.run_until_parked();
+    assert!(!cx.update(|cx| AppState::global(cx).engine.read(cx).analyzing()));
+    let loaded = config(filament, cx);
+    assert_eq!(sample_name(&loaded.state.blob), "Kick - Deep.wav");
+    assert_eq!(loaded.state.params.len(), 1, "only Source changed");
+    let gone = packs::root().unwrap().join("gone.png");
+    cx.update(|cx| load_sample(filament, &gone, cx)).unwrap();
+    cx.run_until_parked();
+    assert_eq!(config(filament, cx), loaded);
+
     let text = packs::root().unwrap().join("LICENSE.txt");
     let error = cx.update(|cx| load_sample(key, &text, cx)).unwrap_err();
     assert_eq!(error, NOT_AUDIO);
@@ -189,4 +210,56 @@ fn saving_writes_a_preset_the_list_finds(cx: &mut TestAppContext) {
             .any(|entry| entry.path == path && entry.source == PresetSource::User)
     );
     assert_eq!(load_preset(&path).unwrap(), saved);
+}
+
+#[gpui::test]
+fn randomize_changes_the_sound_in_one_undo_step_and_keeps_levels(cx: &mut TestAppContext) {
+    init(cx);
+    let key = ProcessorKey::Channel(add_instrument(SYNTH_ID, cx));
+    let before = config(key, cx);
+    cx.update(|cx| randomize(key, studio_plugin::RandomAmount::Wild, cx))
+        .unwrap();
+    let after = config(key, cx);
+    assert_ne!(after, before);
+    for param in studio_plugin::builtin_params(&after).unwrap() {
+        if studio_plugin::is_level_param(&param) {
+            assert_eq!(after.state.param(param.id), None, "{}", param.name);
+        }
+    }
+    undo(cx);
+    assert_eq!(config(key, cx), before);
+}
+
+#[gpui::test]
+fn compare_recall_is_skipped_when_nothing_changes(cx: &mut TestAppContext) {
+    init(cx);
+    let key = ProcessorKey::Channel(add_instrument(SYNTH_ID, cx));
+    let before = config(key, cx);
+    let history = |cx: &mut TestAppContext| {
+        cx.update(|cx| AppState::global(cx).project.read(cx).history_len())
+    };
+    let steps = history(cx);
+    cx.update(|cx| set_config(key, before.clone(), COMPARE, cx))
+        .unwrap();
+    assert_eq!(history(cx), steps);
+    let preset = first_factory(SYNTH_ID);
+    cx.update(|cx| set_config(key, preset.config.clone(), COMPARE, cx))
+        .unwrap();
+    assert_eq!(config(key, cx), preset.config);
+    assert_eq!(history(cx), steps + 1);
+}
+
+#[gpui::test]
+fn save_user_writes_a_named_tagged_preset(cx: &mut TestAppContext) {
+    init(cx);
+    let key = ProcessorKey::Channel(add_instrument(SYNTH_ID, cx));
+    let tags = ["Pad".to_owned(), " soft ".to_owned()];
+    let (path, preset) = cx
+        .update(|cx| save_user(key, "Editor Pad", &tags, cx))
+        .unwrap();
+    assert_eq!(preset.tags, ["pad", "soft"]);
+    assert_eq!(load_preset(&path).unwrap(), preset);
+    let error = cx.update(|cx| save_user(key, "  ", &tags, cx)).unwrap_err();
+    assert!(error.contains("name"), "{error}");
+    studio_project::delete_user_preset(&path).unwrap();
 }

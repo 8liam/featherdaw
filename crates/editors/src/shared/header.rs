@@ -2,7 +2,7 @@
 
 use gpui::component::{
     Selectable as _, Sizable as _,
-    button::{Button, ButtonVariants as _},
+    button::ButtonVariants as _,
     menu::{DropdownMenu as _, PopupMenu, PopupMenuItem},
 };
 use gpui::{
@@ -14,6 +14,7 @@ use smallvec::smallvec;
 use studio_core::Glide;
 use studio_state::{AppState, EditTool};
 use studio_ui::TooltipExt as _;
+use studio_ui::focus_after_click;
 use studio_ui::{FlGlyph, FlIcon, ToolButton, ToolStyle, theme};
 
 use super::actions::Command;
@@ -30,7 +31,8 @@ use crate::piano_roll::menus::{
 use crate::piano_roll::paint::group_color;
 use crate::piano_roll::view::PianoView;
 use crate::playlist::config::{
-    EDIT_PATTERNS_IN, PATTERN_EDIT_TARGETS, RULER_BUTTON_ID, RULER_TIME_LABEL, RULER_TOOLTIP, SLIP,
+    EDIT_PATTERNS_IN, PATTERN_EDIT_TARGETS, RULER_BUTTON_ID, RULER_TIME_LABEL, RULER_TOOLTIP,
+    SCROLL_TO_POSITION_ITEM, SLIP,
 };
 use crate::playlist::ruler::RulerMode;
 
@@ -88,7 +90,7 @@ fn glyph_menu(
     } else {
         colors.text_muted
     };
-    Button::new(id)
+    studio_ui::button(id)
         .ghost()
         .compact()
         .xsmall()
@@ -149,8 +151,8 @@ fn tool_buttons(state: &HeaderState) -> impl Iterator<Item = AnyElement> + '_ {
                 .style(ToolStyle::Flat)
                 .tip(label.into())
                 .shortcut(tool_action(state.kind, tool))
-                .on_click(move |_, window, cx| {
-                    focus.focus(window, cx);
+                .on_click(move |event, window, cx| {
+                    focus_after_click(event, &focus, window, cx);
                     Editor::set_tool(tool, cx);
                 })
                 .into_any_element()
@@ -175,7 +177,7 @@ fn piano_title(settings: Settings, cx: &App) -> SharedString {
 /// "Piano roll - <channel>" with a caret menu that picks the target channel.
 /// The mouse wheel over it steps through the channels, as in FL.
 fn channel_menu(editor: WeakEntity<Editor>, settings: Settings, cx: &App) -> AnyElement {
-    let button = Button::new(TITLE_BUTTON_ID)
+    let button = studio_ui::button(TITLE_BUTTON_ID)
         .ghost()
         .compact()
         .xsmall()
@@ -222,7 +224,7 @@ fn channel_menu(editor: WeakEntity<Editor>, settings: Settings, cx: &App) -> Any
 
 /// FL's event editor target selector: the lane's property with a menu of the others.
 fn lane_target_menu(view: PianoView, editor: WeakEntity<Editor>) -> AnyElement {
-    Button::new(LANE_TARGET_BUTTON_ID)
+    studio_ui::button(LANE_TARGET_BUTTON_ID)
         .ghost()
         .compact()
         .xsmall()
@@ -252,7 +254,7 @@ fn color_menu(view: PianoView, editor: WeakEntity<Editor>, cx: &App) -> AnyEleme
         muted: false,
         expr: view.new_expression(),
     };
-    Button::new(COLOR_BUTTON_ID)
+    studio_ui::button(COLOR_BUTTON_ID)
         .ghost()
         .compact()
         .xsmall()
@@ -262,10 +264,40 @@ fn color_menu(view: PianoView, editor: WeakEntity<Editor>, cx: &App) -> AnyEleme
             div()
                 .size(px(COLOR_SWATCH_SIZE))
                 .rounded_sm()
-                .bg(group_color(probe, colors.note)),
+                .bg(group_color(&probe, colors.note)),
         )
         .dropdown_menu(move |menu, _, _| color_items(menu, view, &editor))
         .into_any_element()
+}
+
+/// FL's ghost channel panel: every other channel, checked while its notes
+/// show as ghosts.
+fn ghost_channel_items(
+    menu: PopupMenu,
+    settings: Settings,
+    editor: &WeakEntity<Editor>,
+    cx: &App,
+) -> PopupMenu {
+    let state = AppState::global(cx);
+    let hidden = &state.workspace.read(cx).ghost_notes.hidden;
+    let channels: Vec<_> = state
+        .project
+        .read(cx)
+        .project()
+        .channels
+        .iter()
+        .filter(|channel| settings.channel != Some(channel.id))
+        .map(|channel| {
+            (
+                channel.id,
+                channel.name.clone(),
+                !hidden.contains(&channel.id),
+            )
+        })
+        .collect();
+    channels.into_iter().fold(menu, |menu, (id, name, shown)| {
+        menu.item(item(name, shown, editor, Command::GhostChannel(id)))
+    })
 }
 
 fn piano_items(state: &HeaderState, cx: &App) -> Vec<AnyElement> {
@@ -288,6 +320,7 @@ fn piano_items(state: &HeaderState, cx: &App) -> Vec<AnyElement> {
                 let scale = menu_editor.clone();
                 let chord = menu_editor.clone();
                 let lane = menu_editor.clone();
+                let ghost_editor = menu_editor.clone();
                 menu.submenu(NOTES_SUBMENU, window, cx, move |menu, window, cx| {
                     notes_items(menu, view, &notes, window, cx)
                 })
@@ -303,10 +336,13 @@ fn piano_items(state: &HeaderState, cx: &App) -> Vec<AnyElement> {
                 .separator()
                 .item(item(
                     GHOSTS_ITEM,
-                    view.ghosts,
+                    settings.ghosts,
                     &menu_editor,
                     Command::Ghosts,
                 ))
+                .submenu(GHOST_CHANNELS_SUBMENU, window, cx, move |menu, _, cx| {
+                    ghost_channel_items(menu, settings, &ghost_editor, cx)
+                })
                 .item(item(
                     VELOCITY_ITEM,
                     velocity,
@@ -338,7 +374,10 @@ fn piano_items(state: &HeaderState, cx: &App) -> Vec<AnyElement> {
             SCALE_BUTTON_ID,
             FlIcon::ScaleNote,
             view.snap_to_scale,
-            format!("{SCALE_TIP}{TITLE_SEPARATOR}{}", view.scale.label()),
+            format!(
+                "{SCALE_TIP}{TITLE_SEPARATOR}{}",
+                crate::piano_roll::scale::label(view.scale)
+            ),
             cx,
             move |menu, window, cx| scale_items(menu, view, &scale_editor, window, cx),
         ),
@@ -365,15 +404,19 @@ fn piano_items(state: &HeaderState, cx: &App) -> Vec<AnyElement> {
     items.push(color_menu(view, state.editor.clone(), cx));
     // Pushes ghost to the right in the full-width editor row; collapses in the panel header.
     items.push(div().flex_1().into_any_element());
-    items.push(ghost_toggle(view, state.editor.clone()).into_any_element());
+    items.push(ghost_toggle(settings.ghosts, state.editor.clone()).into_any_element());
     items
 }
 
 /// FL Studio's "Edit patterns in" choices, checked at the current one.
 fn edit_patterns_in_items(menu: PopupMenu, cx: &App) -> PopupMenu {
     let workspace = AppState::global(cx).workspace.clone();
-    let current = workspace.read(cx).edit_patterns_in;
-    PATTERN_EDIT_TARGETS
+    let (current, scroll) = {
+        let state = workspace.read(cx);
+        (state.edit_patterns_in, state.scroll_to_position)
+    };
+    let toggle = workspace.clone();
+    let menu = PATTERN_EDIT_TARGETS
         .into_iter()
         .fold(menu, |menu, (target, label)| {
             let workspace = workspace.clone();
@@ -386,7 +429,16 @@ fn edit_patterns_in_items(menu: PopupMenu, cx: &App) -> PopupMenu {
                         })
                     }),
             )
-        })
+        });
+    menu.separator().item(
+        PopupMenuItem::new(SCROLL_TO_POSITION_ITEM)
+            .checked(scroll)
+            .on_click(move |_, _, cx| {
+                toggle.update(cx, |workspace, cx| {
+                    workspace.set_scroll_to_position(!scroll, cx)
+                })
+            }),
+    )
 }
 
 fn playlist_items(state: &HeaderState, cx: &App) -> Vec<AnyElement> {
@@ -438,7 +490,7 @@ fn playlist_items(state: &HeaderState, cx: &App) -> Vec<AnyElement> {
     );
     let editor = state.editor.clone();
     items.push(
-        Button::new(RULER_BUTTON_ID)
+        studio_ui::button(RULER_BUTTON_ID)
             .xsmall()
             .h(px(GLYPH_BUTTON_SIZE))
             .label(RULER_TIME_LABEL)
@@ -486,7 +538,7 @@ impl Render for EditorHeader {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let state = self.editor.read(cx).header_state(self.editor.downgrade());
         div()
-            .h_full()
+            .size_full()
             .flex()
             .items_center()
             .gap(px(TOOL_GAP))

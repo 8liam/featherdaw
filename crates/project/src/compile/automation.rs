@@ -5,14 +5,16 @@ use std::sync::Arc;
 
 use studio_core::{
     AutomationId, AutomationScale, AutomationTarget, CHANNEL_PITCH_RANGE, CHANNEL_VOLUME_MAX,
-    ChannelAutomation, ChannelId, ClipSource, ControllerKind, Lfo, MAX_AUTOMATION_LANES,
-    MAX_PEAK_CONTROLLER_TARGETS, MAX_PEAK_CONTROLLERS, MixerAutomation, Project, RenderAutomation,
-    RenderAutomationSpan, RenderAutomationTarget, RenderController, RenderControllerKind,
-    RenderControllerTarget, TEMPO_AUTOMATION_MAX, TEMPO_AUTOMATION_MIN, parse_formula,
+    ChannelAutomation, ChannelId, Clip, ClipSource, ControllerKind, Lfo, MAX_AUTOMATION_LANES,
+    MAX_PEAK_CONTROLLER_TARGETS, MAX_PEAK_CONTROLLERS, MIXER_SEND_LEVEL_MAX, MixerAutomation,
+    PatternId, Project, RenderAutomation, RenderAutomationSpan, RenderAutomationTarget,
+    RenderController, RenderControllerKind, RenderControllerTarget, SlotAutomation,
+    TEMPO_AUTOMATION_MAX, TEMPO_AUTOMATION_MIN, Tick, parse_formula,
 };
 use studio_plugin::ParamDescriptor;
 
-use crate::config::MIXER_VOLUME_MAX;
+use super::compile::effect_position;
+use crate::config::{MAX_PATTERN_ENVELOPE_LOOPS, MIXER_VOLUME_MAX};
 use crate::processors::ProcessorSlots;
 
 /// How envelope values map to a target's plain value. Processor targets
@@ -32,9 +34,85 @@ pub fn automation_scale(
             MixerAutomation::Volume => linear(0.0, f64::from(MIXER_VOLUME_MAX)),
             MixerAutomation::Pan => linear(-1.0, 1.0),
         },
+        AutomationTarget::SendLevel { .. } => linear(0.0, f64::from(MIXER_SEND_LEVEL_MAX)),
+        AutomationTarget::EffectSlot { .. } => linear(0.0, 1.0),
         AutomationTarget::Processor { .. } => param.cloned().map(AutomationScale::Param),
         AutomationTarget::Tempo => linear(TEMPO_AUTOMATION_MIN, TEMPO_AUTOMATION_MAX),
     }
+}
+
+/// A target's own setting as a knob position, 0 to 1, as "init from
+/// current value" starts an envelope. A processor target needs its
+/// parameter's descriptor. `None` when the target is gone.
+pub fn automation_current(
+    project: &Project,
+    target: AutomationTarget,
+    param: Option<&ParamDescriptor>,
+) -> Option<f32> {
+    let plain = match target {
+        AutomationTarget::Channel { channel, param } => {
+            let channel = project.channel(channel)?;
+            match param {
+                ChannelAutomation::Volume => f64::from(channel.volume),
+                ChannelAutomation::Pan => f64::from(channel.pan),
+                ChannelAutomation::Pitch => 0.0,
+            }
+        }
+        AutomationTarget::MixerTrack { track, param } => {
+            let strip = project.mixer_track(track)?;
+            match param {
+                MixerAutomation::Volume => f64::from(strip.volume),
+                MixerAutomation::Pan => f64::from(strip.pan),
+            }
+        }
+        AutomationTarget::SendLevel { track, to } => {
+            let strip = project.mixer_track(track)?;
+            f64::from(strip.sends.iter().find(|send| send.to == to)?.level)
+        }
+        AutomationTarget::EffectSlot { slot, param } => {
+            let effect = project.effect(slot)?;
+            match param {
+                SlotAutomation::Mix => f64::from(effect.mix),
+                SlotAutomation::Enabled => f64::from(u8::from(effect.enabled)),
+            }
+        }
+        AutomationTarget::Processor { owner, param: id } => {
+            let descriptor = param?;
+            let config = project.processor(owner)?;
+            config.state.param(id).unwrap_or(descriptor.default)
+        }
+        AutomationTarget::Tempo => project.tempo.0,
+    };
+    let scale = automation_scale(target, param)?;
+    Some(scale.to_normalized(plain) as f32)
+}
+
+/// The knob position, 0 to 1, the song's automation gives `target` at
+/// song position `tick`, as the engine plays it: the latest audible clip
+/// that starts at or before `tick` wins, and holds its last value after it
+/// ends. `None` before the first clip, or when no clip automates `target`.
+pub fn automation_position(project: &Project, target: AutomationTarget, tick: f64) -> Option<f64> {
+    let tracks = super::compile::audible_tracks(project);
+    let (clip, automation, offset) = project
+        .playlist
+        .clips
+        .iter()
+        .filter(|clip| !clip.muted && clip.length.0 > 0 && tracks.contains(&clip.track))
+        .filter(|clip| clip.start.0 as f64 <= tick)
+        .filter_map(|clip| {
+            let ClipSource::Automation { automation, offset } = clip.source else {
+                return None;
+            };
+            let automation = project
+                .automation
+                .iter()
+                .find(|lane| lane.id == automation && lane.target == target)?;
+            Some((clip, automation, offset))
+        })
+        .max_by_key(|(clip, _, _)| (clip.start, clip.id))?;
+    let end = clip.start.saturating_add(clip.length).0 as f64;
+    let inner = tick.min(end) - clip.start.0 as f64 + offset.0 as f64;
+    studio_core::value_at(&automation.points, inner).map(f64::from)
 }
 
 /// The engine target of an automation target, if it still exists.
@@ -58,6 +136,24 @@ fn resolve(
             match param {
                 MixerAutomation::Volume => RenderAutomationTarget::MixerVolume(track.0),
                 MixerAutomation::Pan => RenderAutomationTarget::MixerPan(track.0),
+            }
+        }
+        AutomationTarget::SendLevel { track, to } => {
+            project
+                .mixer_track(track)?
+                .sends
+                .iter()
+                .find(|send| send.to == to)?;
+            RenderAutomationTarget::MixerSend {
+                track: track.0,
+                to: to.0,
+            }
+        }
+        AutomationTarget::EffectSlot { slot, param } => {
+            let (track, index) = effect_position(project, slot, slots)?;
+            match param {
+                SlotAutomation::Mix => RenderAutomationTarget::EffectMix { track, index },
+                SlotAutomation::Enabled => RenderAutomationTarget::EffectEnabled { track, index },
             }
         }
         AutomationTarget::Processor { owner, param } => RenderAutomationTarget::Processor {
@@ -142,8 +238,25 @@ pub(super) fn compile_controllers(
         .collect()
 }
 
-/// One lane per target that has audible automation clips. Clips of the same
-/// target are cut where the next one starts, so the later clip wins.
+/// The spans a pattern envelope plays under one pattern clip: one per loop
+/// of the pattern inside the clip, each from the envelope start but the
+/// first, which skips the clip's pattern offset.
+fn pattern_spans(clip: &Clip, offset: Tick, loop_length: Tick) -> Vec<(Tick, Tick, Tick)> {
+    let length = loop_length.0.max(1);
+    let end = clip.start.saturating_add(clip.length);
+    let mut spans = Vec::new();
+    let (mut at, mut skip) = (clip.start, offset.0 % length);
+    while at < end && spans.len() < MAX_PATTERN_ENVELOPE_LOOPS {
+        let until = Tick(at.0.saturating_add(length - skip)).min(end);
+        spans.push((at, until, Tick(skip)));
+        (at, skip) = (until, 0);
+    }
+    spans
+}
+
+/// One lane per target that has audible automation clips or pattern
+/// envelopes under audible pattern clips. Spans of the same target are cut
+/// where the next one starts, so the later one wins.
 pub(super) fn compile_automation(
     project: &Project,
     channels: &HashMap<ChannelId, u32>,
@@ -159,28 +272,55 @@ pub(super) fn compile_automation(
             (automation.id, (automation.target, points))
         })
         .collect();
+    let mut by_pattern: HashMap<PatternId, Vec<AutomationId>> = HashMap::new();
+    for automation in project.automation.iter().filter(|a| !a.points.is_empty()) {
+        if let Some(pattern) = automation.pattern {
+            by_pattern.entry(pattern).or_default().push(automation.id);
+        }
+    }
     let mut lanes: Vec<RenderAutomation> = Vec::new();
-    let mut clips: Vec<_> = project
-        .playlist
-        .clips
-        .iter()
-        .filter(|clip| audible(clip))
-        .filter_map(|clip| {
-            let ClipSource::Automation { automation, offset } = clip.source else {
-                return None;
-            };
-            let (target, points) = envelopes.get(&automation)?;
-            Some((*target, clip, offset, Arc::clone(points)))
-        })
-        .collect();
-    clips.sort_by_key(|(_, clip, _, _)| (clip.start, clip.id));
-    for (target, clip, offset, points) in clips {
+    let mut clips: Vec<_> = Vec::new();
+    for clip in project.playlist.clips.iter().filter(|clip| audible(clip)) {
+        match clip.source {
+            ClipSource::Automation { automation, offset } => {
+                if let Some((target, points)) = envelopes.get(&automation) {
+                    let end = clip.start.saturating_add(clip.length);
+                    clips.push((
+                        *target,
+                        clip.start,
+                        end,
+                        clip.id,
+                        offset,
+                        Arc::clone(points),
+                    ));
+                }
+            }
+            ClipSource::Pattern { pattern, offset } => {
+                let (Some(owned), Some(found)) =
+                    (by_pattern.get(&pattern), project.pattern(pattern))
+                else {
+                    continue;
+                };
+                let loop_length = found.length_ticks(project.time_signature);
+                for (start, end, skip) in pattern_spans(clip, offset, loop_length) {
+                    for automation in owned {
+                        if let Some((target, points)) = envelopes.get(automation) {
+                            clips.push((*target, start, end, clip.id, skip, Arc::clone(points)));
+                        }
+                    }
+                }
+            }
+            ClipSource::Audio { .. } => {}
+        }
+    }
+    clips.sort_by_key(|(_, start, _, id, _, _)| (*start, *id));
+    for (target, start, end, _, offset, points) in clips {
         let Some((engine, scale)) = resolve(project, target, channels, slots) else {
             continue;
         };
         let span = RenderAutomationSpan {
-            start: clip.start,
-            end: clip.start.saturating_add(clip.length),
+            start,
+            end,
             offset,
             points,
         };

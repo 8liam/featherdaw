@@ -3,10 +3,11 @@
 use std::path::Path;
 
 use studio_plugin::ProcessorConfig;
-use studio_plugin::builtin::{PADS_ID, PadKit, SLICER_ID, SlicerLoop, slicer_base_key};
+use studio_plugin::builtin::{
+    PADS_ID, PadKit, SLICER_ID, SlicerLoop, move_slice_params, slice_sources, slicer_base_key,
+};
 
-use crate::config::MIDI_KEY_MAX;
-use crate::edit::Edit;
+use crate::edit::{Edit, SplitMix};
 use crate::error::EditError;
 use crate::ids::{ChannelId, PatternId};
 use crate::project::{Note, NoteExpression, ProcessorKey, Project};
@@ -16,7 +17,7 @@ use crate::time::{Tick, frames_per_tick};
 const DUMP_VELOCITY: f32 = 1.0;
 
 /// The processor of `channel` when it is a `kind` instrument.
-fn instrument<'a>(
+pub(super) fn instrument<'a>(
     project: &'a Project,
     channel: ChannelId,
     kind: &'static str,
@@ -29,7 +30,7 @@ fn instrument<'a>(
         .ok_or(EditError::WrongInstrument(channel, kind))
 }
 
-fn set_blob(channel: ChannelId, mut config: ProcessorConfig, layout: Vec<u8>) -> Edit {
+pub(super) fn set_blob(channel: ChannelId, mut config: ProcessorConfig, layout: Vec<u8>) -> Edit {
     config.state.blob.0 = layout;
     Edit::SetProcessor {
         target: ProcessorKey::Channel(channel),
@@ -48,6 +49,21 @@ pub fn load_slicer_loop(
     Ok(set_blob(channel, config, layout.blob().0))
 }
 
+/// Cuts the loop already on `channel` at other `starts`, in frames of the
+/// loop file. Per-slice settings follow their audio: see `slice_sources`.
+pub fn set_slice_starts(
+    project: &Project,
+    channel: ChannelId,
+    starts: &[u64],
+) -> Result<Edit, EditError> {
+    let mut config = instrument(project, channel, SLICER_ID)?.clone();
+    let old = SlicerLoop::from_blob(&config.state.blob).ok_or(EditError::NoSlices(channel))?;
+    let new = old.with_starts(starts);
+    let sources = slice_sources(&old.starts, &new.starts);
+    move_slice_params(&mut config.state, &sources);
+    Ok(set_blob(channel, config, new.blob().0))
+}
+
 /// Sets one sample of a Drum Pads pad on `channel`: every layer when `layer`
 /// is `None`, otherwise that velocity layer. Keeps the pad parameters.
 pub fn load_pad_sample(
@@ -64,48 +80,75 @@ pub fn load_pad_sample(
 }
 
 /// Edits that replace the lane of `channel` in `pattern` with one note per
-/// slice, so the pattern replays the loop at the project tempo. Slice n
-/// plays on base key + n from its start until the next slice starts; slices
-/// past MIDI key 127 are left out.
+/// slice, so the pattern replays the loop at the project tempo. Each slice
+/// plays on its home key from its start until it ends; slices past MIDI key
+/// 127 are left out. With `shuffle` the slices come one after
+/// another in a random order, the same order for the same seed.
 pub fn dump_slices(
     project: &mut Project,
     pattern: PatternId,
     channel: ChannelId,
+    shuffle: Option<u64>,
 ) -> Result<Vec<Edit>, EditError> {
     let config = instrument(project, channel, SLICER_ID)?;
     let layout = SlicerLoop::from_blob(&config.state.blob).ok_or(EditError::NoSlices(channel))?;
     let base = slicer_base_key(&config.state);
-    let found = project
+    project
         .pattern(pattern)
         .ok_or(EditError::PatternNotFound(pattern))?;
-    let removed: Vec<_> = found
-        .lane(channel)
-        .map(|lane| lane.notes.iter().map(|note| note.id).collect())
-        .unwrap_or_default();
     let scale = frames_per_tick(layout.sample_rate, project.tempo);
     let tick = |frame: u64| (frame as f64 / scale).round() as u64;
-    let mut added = Vec::with_capacity(layout.starts.len());
-    for (index, start) in layout.starts.iter().enumerate() {
-        let Some(key) = u8::try_from(index)
-            .ok()
-            .and_then(|index| base.checked_add(index))
-            .filter(|key| *key <= MIDI_KEY_MAX)
-        else {
-            break;
-        };
-        let first = tick(*start);
-        let end = tick(layout.slice_end(index));
-        added.push(Note {
-            id: project.allocate_note_id(),
-            start: Tick(first),
-            length: Tick(end.saturating_sub(first).max(1)),
-            key,
-            velocity: DUMP_VELOCITY,
-            pan: 0.0,
-            muted: false,
-            expr: NoteExpression::default(),
-        });
+    // Slices with their keys, in play order.
+    let mut order: Vec<(usize, u8)> = (0..layout.starts.len())
+        .filter_map(|slice| Some((slice, layout.key_of(base, slice, 0)?)))
+        .collect();
+    if let Some(seed) = shuffle {
+        let mut random = SplitMix(seed);
+        for last in (1..order.len()).rev() {
+            order.swap(last, random.below(last + 1));
+        }
     }
+    let mut at = layout.starts.first().copied().unwrap_or_default();
+    let mut added = Vec::with_capacity(order.len());
+    for (index, key) in order {
+        if shuffle.is_none() {
+            // Pauses between slices stay in the replayed loop.
+            at = layout.starts[index];
+        }
+        let first = tick(at);
+        at += layout.slice_end(index) - layout.starts[index];
+        let end = tick(at);
+        added.push(slice_note(project, Tick(first), Tick(end), key));
+    }
+    Ok(replace_lane(project, pattern, channel, added))
+}
+
+/// A full-velocity note that plays a slice from `start` to `end`.
+pub(super) fn slice_note(project: &mut Project, start: Tick, end: Tick, key: u8) -> Note {
+    Note {
+        id: project.allocate_note_id(),
+        start,
+        length: Tick(end.saturating_sub(start).0.max(1)),
+        key,
+        velocity: DUMP_VELOCITY,
+        pan: 0.0,
+        muted: false,
+        expr: NoteExpression::default(),
+    }
+}
+
+/// Edits that swap every note of `channel` in `pattern` for `notes`.
+pub(super) fn replace_lane(
+    project: &Project,
+    pattern: PatternId,
+    channel: ChannelId,
+    notes: Vec<Note>,
+) -> Vec<Edit> {
+    let removed: Vec<_> = project
+        .pattern(pattern)
+        .and_then(|found| found.lane(channel))
+        .map(|lane| lane.notes.iter().map(|note| note.id).collect())
+        .unwrap_or_default();
     let mut edits = Vec::with_capacity(2);
     if !removed.is_empty() {
         edits.push(Edit::RemoveNotes {
@@ -117,7 +160,7 @@ pub fn dump_slices(
     edits.push(Edit::AddNotes {
         pattern,
         channel,
-        notes: added,
+        notes,
     });
-    Ok(edits)
+    edits
 }

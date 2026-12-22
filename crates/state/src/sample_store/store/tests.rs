@@ -160,3 +160,48 @@ fn a_sample_added_by_an_edit_is_loaded(cx: &mut TestAppContext) {
         assert_eq!(store.buffer(id).unwrap().frames, 400);
     });
 }
+
+#[test]
+fn slices_keep_each_channel_and_stop_at_the_end() {
+    let buffer = studio_core::SampleBuffer {
+        sample_rate: 48_000,
+        channels: 2,
+        frames: 4,
+        data: vec![0.0, 1.0, 2.0, 3.0, 10.0, 11.0, 12.0, 13.0].into(),
+    };
+    let cut = super::slice(&buffer, 1, 10).expect("in range");
+    assert_eq!(cut.frames, 3);
+    assert_eq!(&*cut.data, &[1.0, 2.0, 3.0, 11.0, 12.0, 13.0]);
+    assert!(super::slice(&buffer, 4, 2).is_none());
+}
+
+#[gpui::test]
+async fn a_rate_change_decodes_loaded_samples_again(cx: &mut TestAppContext) {
+    const NEW_RATE: u32 = 24_000;
+    setup(cx);
+    let dir = tempfile::tempdir().unwrap();
+    let path = write_wav(&dir.path().join("kick.wav"), 4_800);
+    let gone = write_wav(&dir.path().join("gone.wav"), 4_800);
+    let store = store(cx);
+    let id = store.update(cx, |store, cx| store.load(path, cx)).await;
+    let id = id.unwrap();
+    let lost = store.update(cx, |store, cx| store.load(gone.clone(), cx));
+    let lost = lost.await.unwrap();
+    std::fs::remove_file(&gone).unwrap();
+
+    cx.update(|cx| {
+        AppState::global(cx)
+            .engine
+            .clone()
+            .update(cx, |engine, _| engine.set_sample_rate(NEW_RATE));
+    });
+    store.update(cx, |store, cx| store.redecode(cx));
+    cx.run_until_parked();
+    store.read_with(cx, |store, _| {
+        let buffer = store.buffer(id).unwrap();
+        assert_eq!(buffer.sample_rate, NEW_RATE);
+        assert!(buffer.frames.abs_diff(2_400) <= 1, "{}", buffer.frames);
+        // A file that is gone keeps playing from the old buffer.
+        assert_eq!(store.buffer(lost).unwrap().sample_rate, RATE);
+    });
+}

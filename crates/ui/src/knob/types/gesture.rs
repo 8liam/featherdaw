@@ -4,10 +4,11 @@ use std::{cell::Cell, rc::Rc};
 
 use gpui::{
     App, DispatchPhase, ElementId, Entity, InteractiveElement as _, MouseButton, MouseMoveEvent,
-    MouseUpEvent, Pixels, Stateful, Styled as _, Window,
+    MouseUpEvent, Pixels, Stateful, StatefulInteractiveElement as _, Styled as _, Window,
 };
 
 use super::ValueHandler;
+use crate::control::{ValueKeys, slider};
 use crate::knob::config::{DETENT, DRAG_GAIN, FINE_GAIN, WHEEL_STEP};
 
 pub(crate) struct ValueGesture {
@@ -40,12 +41,44 @@ pub(crate) struct ValueControl {
     pub(crate) state: Entity<ValueGesture>,
     pub(crate) value: f32,
     pub(crate) default: f32,
+    /// Distance between two settings of a value that only takes some, or zero.
+    pub(crate) step: f32,
+    pub(crate) tab_stop: bool,
     pub(crate) change: Option<ValueHandler>,
     pub(crate) commit: Option<ValueHandler>,
 }
 
 impl ValueControl {
-    pub(crate) fn bind(self, element: Stateful<gpui::Div>) -> Stateful<gpui::Div> {
+    /// Wheel, arrow keys and assistive technology: one change, committed.
+    fn set(&self, value: f32, window: &mut Window, cx: &mut App) {
+        if let Some(change) = &self.change {
+            change(value, window, cx);
+        }
+        if let Some(commit) = &self.commit {
+            commit(value, window, cx);
+        }
+    }
+
+    fn keys(&self) -> ValueKeys {
+        let control = self.clone();
+        ValueKeys::range(
+            self.value,
+            self.default.clamp(0.0, 1.0),
+            self.step,
+            move |value, window, cx| {
+                // A drag in progress owns the value.
+                if control.state.read(cx).active.is_none() {
+                    control.set(value, window, cx);
+                }
+            },
+        )
+    }
+
+    pub(crate) fn bind(self, element: Stateful<gpui::Div>, cx: &App) -> Stateful<gpui::Div> {
+        let element = slider(element, self.keys(), self.tab_stop, cx)
+            .aria_numeric_value(self.value.into())
+            .aria_min_numeric_value(0.0)
+            .aria_max_numeric_value(1.0);
         let down_state = self.state.clone();
         let change = self.change.clone();
         let commit = self.commit.clone();
@@ -83,12 +116,7 @@ impl ValueControl {
                 let direction = f32::from(event.delta.pixel_delta(gpui::px(1.0)).y).signum();
                 let next = (value + direction * WHEEL_STEP).clamp(0.0, 1.0);
                 if next != value {
-                    if let Some(change) = &self.change {
-                        change(next, window, cx);
-                    }
-                    if let Some(commit) = &self.commit {
-                        commit(next, window, cx);
-                    }
+                    self.set(next, window, cx);
                     cx.stop_propagation();
                 }
             })

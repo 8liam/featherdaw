@@ -4,12 +4,12 @@
 
 use std::sync::Arc;
 
-use studio_core::{Glide, MAX_CHANNELS, PlaylistTrackId, RenderSong};
+use studio_core::{CurveKey, Glide, MAX_CHANNELS, PlaylistTrackId, RenderSong};
 use studio_plugin::NoteGlide;
 
 use super::arp::{ArpNote, Arpeggiator};
 use super::pool::VoicePool;
-use super::sampler::{VoiceGlide, VoiceOrigin, VoiceStart, pitch_ratio};
+use super::sampler::{VoiceGlide, VoiceOrigin, VoiceStart, cents_ratio, pitch_ratio};
 use crate::config::MILLIS_PER_SECOND;
 use crate::processors::rack::ProcessorRack;
 use crate::renderer::renderer::trash::Trash;
@@ -67,6 +67,10 @@ pub(crate) struct NotePlay {
     pub(crate) glide: Glide,
     /// Playlist track that launched it in performance mode.
     pub(crate) owner: Option<PlaylistTrackId>,
+    /// Detune in cents. Sampler voices play it; instruments get the key.
+    pub(crate) fine_pitch: f32,
+    /// Expression curves of a scheduled note. Only instruments follow them.
+    pub(crate) curve: Option<CurveKey>,
 }
 
 /// What starting a note drives.
@@ -197,7 +201,7 @@ impl Players<'_> {
                 },
                 (_, None) => NoteGlide::Off,
             };
-            self.processors.note_on(
+            let held = self.processors.note_on(
                 slot,
                 note.offset,
                 note.key,
@@ -205,8 +209,12 @@ impl Players<'_> {
                 note.release,
                 note.length,
                 glide,
+                note.fine_pitch,
                 note.owner,
             );
+            if held && let Some(key) = note.curve {
+                self.processors.attach_curve(key);
+            }
             return;
         }
         let Some(buffer) = &channel.sample else {
@@ -216,7 +224,9 @@ impl Players<'_> {
             from: pitch_ratio(previous, note.key),
             frames: glide_frames,
         });
-        let step = pitch_ratio(note.key, channel.root_key) * f64::from(buffer.sample_rate)
+        let step = pitch_ratio(note.key, channel.root_key)
+            * cents_ratio(note.fine_pitch)
+            * f64::from(buffer.sample_rate)
             / f64::from(self.sample_rate);
         let Some(slot) = self.voices.reserve(self.trash) else {
             return;
@@ -284,6 +294,8 @@ impl Players<'_> {
                 offset,
                 glide: Glide::Off,
                 owner: step.note.owner,
+                fine_pitch: 0.0,
+                curve: None,
             });
         }
     }

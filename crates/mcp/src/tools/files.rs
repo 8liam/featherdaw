@@ -1,4 +1,4 @@
-//! Zipped project packages and templates.
+//! Zipped project packages, templates and user presets.
 
 use studio_control::{RequestPayload, SessionCommand};
 
@@ -28,6 +28,22 @@ const SESSION: &[VariantSpec] = &[
         Effect::Destructive,
     ),
     (
+        "import_flp",
+        "import_flp",
+        "Read an FL Studio .flp project into a new, untitled project, as opening a .flp in the \
+         app does; save_project with a .osp path keeps it. Reads tempo, time signature, title, \
+         channels (name, volume, pan, insert, sampler sample or generator), patterns (notes and \
+         step-sequencer steps), playlist pattern and audio clips (FL 9 pattern blocks become one \
+         track per pattern) and mixer inserts (name, volume, pan, routing, effect slots). Common \
+         FL plugins become the nearest built-in (3x Osc to triosc, Sytrus to hexfm, Fruity \
+         Reverb to reverb, Fruity Limiter to limiter and more) with default settings; others \
+         stay as silent flp:<name> placeholders. Samples are looked for beside the .flp. \
+         warnings lists what did not carry over; missing_samples the sample ids not found. \
+         Plugin settings, automation clips and FL inserts above 32 are not imported. With \
+         unsaved changes it fails unless discard_unsaved is true, which drops them.",
+        Effect::Destructive,
+    ),
+    (
         "new_from_template",
         "new_from_template",
         "Replace the open project with a new, untitled one from a template, like FL's File > New \
@@ -53,9 +69,24 @@ const SESSION: &[VariantSpec] = &[
          new_from_template.",
         Effect::Read,
     ),
+    (
+        "save_preset",
+        "save_preset",
+        "Save a channel's or effect slot's current sound as a user preset with optional tags, \
+         replacing one of the same name for its processor. Returns the .ospreset path for \
+         load_preset.",
+        Effect::Edit,
+    ),
+    (
+        "edit_preset",
+        "edit_preset",
+        "Change a saved preset: change {action: rename, name} or {action: delete} for a user \
+         .ospreset file, or {action: favourite, favourite} to star any preset.",
+        Effect::Destructive,
+    ),
 ];
 
-/// Registers the package and template tools.
+/// Registers the package, template and user preset tools.
 pub fn register(registry: &mut ToolRegistry) {
     add_variants::<SessionCommand>(registry, "op", SESSION, "", RequestPayload::Session);
 }

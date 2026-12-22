@@ -4,4 +4,4 @@ mod config;
 #[allow(clippy::module_inception)]
 mod plugin_menu;
 
-pub(crate) use plugin_menu::{OnPick, add_processors, missing_name};
+pub(crate) use plugin_menu::{OnPick, add_processors, group, missing_name};

@@ -31,7 +31,7 @@ pub(super) const CANONICAL_SHIFT: &str = "shift";
 pub(super) const CANONICAL_JOIN: &str = "-";
 
 /// Area of a binding that no menu lists, by action namespace.
-pub(super) const AREAS: [(&str, &str); 7] = [
+pub(super) const AREAS: [(&str, &str); 8] = [
     ("studio", "General"),
     ("featherdaw", "General"),
     ("Playlist", "Playlist"),
@@ -39,11 +39,17 @@ pub(super) const AREAS: [(&str, &str); 7] = [
     ("channel_rack", "Channel rack"),
     ("mixer", "Mixer"),
     ("browser", "Browser"),
+    ("control", "Controls"),
 ];
+
+const RAISE: &str = "Raise the value";
+const LOWER: &str = "Lower the value";
+const RAISE_FINE: &str = "Raise the value in small steps";
+const LOWER_FINE: &str = "Lower the value in small steps";
 
 /// Labels for actions whose type name reads badly: action name, canonical
 /// key pattern (empty for any key), label.
-pub(super) const LABELS: [LabelOverride; 25] = [
+pub(super) const LABELS: [LabelOverride; 45] = [
     ("studio::OpenSettings", "f10", "MIDI settings"),
     ("studio::OpenSettings", "f11", "Project info"),
     ("studio::ToggleRecord", "", "Arm recording"),
@@ -80,6 +86,54 @@ pub(super) const LABELS: [LabelOverride; 25] = [
         "primary-shift-right",
         "Shift steps right",
     ),
+    ("channel_rack::RackCommand", "left", "Step before"),
+    ("channel_rack::RackCommand", "right", "Step after"),
+    (
+        "channel_rack::RackCommand",
+        "enter",
+        "Turn the step on or off",
+    ),
+    ("channel_rack::RackCommand", "escape", "Leave the steps"),
+    (
+        "channel_rack::RackCommand",
+        "pageup",
+        "Previous display filter",
+    ),
+    (
+        "channel_rack::RackCommand",
+        "pagedown",
+        "Next display filter",
+    ),
+    ("control::AdjustValue", "up", RAISE),
+    ("control::AdjustValue", "right", RAISE),
+    ("control::AdjustValue", "down", LOWER),
+    ("control::AdjustValue", "left", LOWER),
+    ("control::AdjustValue", "shift-up", RAISE_FINE),
+    ("control::AdjustValue", "shift-right", RAISE_FINE),
+    ("control::AdjustValue", "shift-down", LOWER_FINE),
+    ("control::AdjustValue", "shift-left", LOWER_FINE),
+    (
+        "control::AdjustValue",
+        "pageup",
+        "Raise the value in large steps",
+    ),
+    (
+        "control::AdjustValue",
+        "pagedown",
+        "Lower the value in large steps",
+    ),
+    ("control::AdjustValue", "home", "Set the default value"),
+    (
+        "control::FocusNextControl",
+        "",
+        "Next button, knob or fader",
+    ),
+    (
+        "control::FocusPreviousControl",
+        "",
+        "Previous button, knob or fader",
+    ),
+    ("control::LeaveControl", "", "Back to the panel"),
     ("mixer::LinkChannels", "", "Link selected channels"),
 ];
 

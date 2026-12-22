@@ -10,17 +10,14 @@ use gpui::{
     Styled as _, Window, canvas, div,
 };
 use studio_core::{AutomationTarget, Bpm, Edit, EngineCommand, EngineState};
-use studio_state::{
-    AppState, ChangeScope, EngineEvent, ProjectEvent, create_automation_clip,
-    start_controller_learn,
-};
+use studio_state::{AppState, ChangeScope, EngineEvent, ProjectEvent, create_automation_clip};
 
 use crate::automation_menu::{CREATE_AUTOMATION, LINK_CONTROLLER};
 use studio_ui::{Lcd, LcdStyle, ToolButton};
 
 use super::config::{
     SECONDS_PER_MINUTE_F64, TAP, TAP_HINT_PREFIX, TAP_HISTORY, TAP_ITEM, TAP_MIN, TAP_TIMEOUT,
-    TEMPO_PRECISION, TEMPO_PRESET_SUFFIX, TEMPO_PRESETS,
+    TEMPO_FRACTION_LABEL, TEMPO_LABEL, TEMPO_PRECISION, TEMPO_PRESET_SUFFIX, TEMPO_PRESETS,
 };
 
 pub(crate) struct TempoDisplay {
@@ -156,10 +153,17 @@ impl TempoDisplay {
         cx.notify();
     }
 
-    fn digit_control(id: &'static str, text: String, scale: i64, cx: &Context<Self>) -> Lcd {
+    fn digit_control(
+        id: &'static str,
+        label: &'static str,
+        text: String,
+        scale: i64,
+        cx: &Context<Self>,
+    ) -> Lcd {
         let drag = cx.weak_entity();
         let step = drag.clone();
         Lcd::new(id, text.into())
+            .label(label)
             .style(LcdStyle::Pale)
             .min_chars(3)
             .on_drag(move |delta, _, cx| {
@@ -192,12 +196,14 @@ impl Render for TempoDisplay {
             .items_center()
             .child(Self::digit_control(
                 "tempo-whole",
+                TEMPO_LABEL,
                 format!("{whole}."),
                 TEMPO_PRECISION,
                 cx,
             ))
             .child(Self::digit_control(
                 "tempo-fraction",
+                TEMPO_FRACTION_LABEL,
                 format!("{fraction:03}"),
                 1,
                 cx,
@@ -225,9 +231,15 @@ impl Render for TempoDisplay {
                     .item(PopupMenuItem::new(CREATE_AUTOMATION).on_click(|_, _, cx| {
                         create_automation_clip(AutomationTarget::Tempo, cx);
                     }))
-                    .item(PopupMenuItem::new(LINK_CONTROLLER).on_click(|_, _, cx| {
-                        start_controller_learn(AutomationTarget::Tempo, cx);
-                    }))
+                    .item(
+                        PopupMenuItem::new(LINK_CONTROLLER).on_click(|_, window, cx| {
+                            crate::link_dialog::open_link(
+                                AutomationTarget::Tempo.into(),
+                                window,
+                                cx,
+                            );
+                        }),
+                    )
                     .item(PopupMenuItem::new(TAP_ITEM).on_click(move |_, _, cx| {
                         let _ = tap.update(cx, Self::tap);
                     }))

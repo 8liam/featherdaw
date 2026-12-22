@@ -1,10 +1,12 @@
 //! Mixer, tempo, sample pool and panel layout edits.
 
-use crate::config::{MIDI_CHANNELS, MIDI_DATA_MAX, SWING_MAX};
+use crate::config::SWING_MAX;
 use crate::edit::types::{Edit, MixerTrackField};
 use crate::error::EditError;
-use crate::ids::{MixerTrackIndex, SampleId};
-use crate::project::{ControllerLink, MixerSend, PanelLayout, Project, ProjectInfo, SampleRef};
+use crate::ids::{ClipId, MixerTrackIndex, SampleId};
+use crate::project::{
+    ControllerLink, MixerSend, MpeSettings, PanelLayout, PitchEdit, Project, ProjectInfo, SampleRef,
+};
 use crate::time::{Bpm, TimeSignature};
 
 pub(super) fn set_mixer_track(
@@ -78,6 +80,12 @@ fn replace_field(
         MixerTrackField::Monitor(value) => {
             MixerTrackField::Monitor(std::mem::replace(&mut track.monitor, value))
         }
+        MixerTrackField::RecordWet(value) => {
+            MixerTrackField::RecordWet(std::mem::replace(&mut track.record_wet, value))
+        }
+        MixerTrackField::Icon(value) => {
+            MixerTrackField::Icon(std::mem::replace(&mut track.icon, value))
+        }
     })
 }
 
@@ -117,6 +125,15 @@ pub(super) fn set_time_signature(
     })
 }
 
+pub(super) fn set_mpe(project: &mut Project, mpe: MpeSettings) -> Result<Edit, EditError> {
+    if !mpe.is_valid() {
+        return Err(EditError::InvalidMpe);
+    }
+    Ok(Edit::SetMpe {
+        mpe: std::mem::replace(&mut project.mpe, mpe),
+    })
+}
+
 pub(super) fn set_swing(project: &mut Project, swing: f32) -> Result<Edit, EditError> {
     if !swing.is_finite() || !(0.0..=SWING_MAX).contains(&swing) {
         return Err(EditError::InvalidSwing);
@@ -130,17 +147,11 @@ pub(super) fn set_controller_links(
     project: &mut Project,
     links: Vec<ControllerLink>,
 ) -> Result<Edit, EditError> {
-    let valid = |link: &ControllerLink| {
-        link.cc <= MIDI_DATA_MAX
-            && link
-                .midi_channel
-                .is_none_or(|channel| channel < MIDI_CHANNELS)
-    };
     let unique = links
         .iter()
         .enumerate()
         .all(|(index, link)| links[..index].iter().all(|other| !other.same_control(link)));
-    if !links.iter().all(valid) || !unique {
+    if !links.iter().all(ControllerLink::is_valid) || !unique {
         return Err(EditError::InvalidControllerLink);
     }
     Ok(Edit::SetControllerLinks {
@@ -179,4 +190,16 @@ pub(super) fn set_panel_layout(project: &mut Project, layout: PanelLayout) -> Ed
     Edit::SetPanelLayout {
         layout: std::mem::replace(&mut project.panels, layout),
     }
+}
+
+/// Entries stay sorted by clip, so an undo puts them back where they were.
+pub(super) fn set_pitch_edit(project: &mut Project, clip: ClipId, edit: Option<PitchEdit>) -> Edit {
+    let edits = &mut project.pitch_edits;
+    let at = edits.partition_point(|saved| saved.clip < clip);
+    let known = edits.get(at).is_some_and(|saved| saved.clip == clip);
+    let old = known.then(|| edits.remove(at));
+    if let Some(edit) = edit {
+        edits.insert(at, PitchEdit { clip, ..edit });
+    }
+    Edit::SetPitchEdit { clip, edit: old }
 }

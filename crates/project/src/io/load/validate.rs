@@ -6,16 +6,20 @@ use std::hash::Hash;
 use studio_core::{
     CHANNEL_VOLUME_MAX, ChannelKind, ClipSource, Controller, ControllerKind, LaunchSlot,
     MAX_CHANNELS, MAX_EFFECT_SLOTS, MAX_MIXER_SENDS, MAX_MIXER_TRACKS, MAX_PEAK_CONTROLLERS,
-    MIDI_CHANNELS, MIDI_DATA_MAX, MIXER_SEND_LEVEL_MAX, Mixer, MixerTrack, MixerTrackIndex,
-    NOTE_COLOR_GROUPS, Project, STEREO_SEPARATION_MAX, STEREO_SEPARATION_MIN, TEMPO_MAX, TEMPO_MIN,
+    MIXER_SEND_LEVEL_MAX, Mixer, MixerTrack, MixerTrackIndex, NOTE_COLOR_GROUPS,
+    NOTE_FINE_PITCH_MAX, Project, STEREO_SEPARATION_MAX, STEREO_SEPARATION_MIN, TEMPO_MAX,
+    TEMPO_MIN,
 };
 
 use crate::config::{MIDI_KEY_MAX, MIXER_VOLUME_MAX};
 use crate::error::ProjectError;
 
-pub(super) fn validate(project: &mut Project) -> Result<(), ProjectError> {
+pub(crate) fn validate(project: &mut Project) -> Result<(), ProjectError> {
     use ProjectError::InvalidProject;
 
+    if !project.mpe.is_valid() {
+        return Err(InvalidProject("MPE setting is out of range"));
+    }
     if !(TEMPO_MIN..=TEMPO_MAX).contains(&project.tempo.0) {
         return Err(InvalidProject("tempo is out of range"));
     }
@@ -29,11 +33,7 @@ pub(super) fn validate(project: &mut Project) -> Result<(), ProjectError> {
     }
     let links = &project.controller_links;
     let bad_link = links.iter().enumerate().any(|(index, link)| {
-        link.cc > MIDI_DATA_MAX
-            || link
-                .midi_channel
-                .is_some_and(|channel| channel >= MIDI_CHANNELS)
-            || links[..index].iter().any(|other| other.same_control(link))
+        !link.is_valid() || links[..index].iter().any(|other| other.same_control(link))
     });
     if bad_link {
         return Err(InvalidProject("invalid controller link"));
@@ -62,6 +62,7 @@ pub(super) fn validate(project: &mut Project) -> Result<(), ProjectError> {
             .map(|slot| slot.id),
         "duplicate effect slot id",
     )?;
+    drop_orphan_envelopes(project, &patterns);
     let automation = unique(
         project.automation.iter().map(|automation| automation.id),
         "duplicate automation id",
@@ -90,6 +91,15 @@ pub(super) fn validate(project: &mut Project) -> Result<(), ProjectError> {
         .sort_by_key(|marker| (marker.at, marker.id));
     if project
         .playlist
+        .markers
+        .iter()
+        .filter_map(|marker| marker.signature)
+        .any(|signature| !signature.is_valid())
+    {
+        return Err(InvalidProject("invalid time signature marker"));
+    }
+    if project
+        .playlist
         .loop_region
         .is_some_and(|region| region.end <= region.start)
     {
@@ -112,6 +122,15 @@ pub(super) fn validate(project: &mut Project) -> Result<(), ProjectError> {
     for channel in &mut project.channels {
         if let ChannelKind::Instrument { processor } = &mut channel.kind {
             processor.state.normalize();
+        }
+        channel.loop_steps = channel
+            .loop_steps
+            .map(|steps| steps.clamp(1, studio_core::MAX_LOOP_STEPS));
+        if let Some(group) = &mut channel.group {
+            *group = group
+                .chars()
+                .take(studio_core::MAX_CHANNEL_GROUP_CHARS)
+                .collect();
         }
         if !(0.0..=CHANNEL_VOLUME_MAX).contains(&channel.volume)
             || !(-1.0..=1.0).contains(&channel.pan)
@@ -173,15 +192,23 @@ pub(super) fn validate(project: &mut Project) -> Result<(), ProjectError> {
                 {
                     return Err(InvalidProject("note key, velocity, or pan is out of range"));
                 }
-                let expr = note.expr;
+                let expr = &note.expr;
                 if [expr.release, expr.mod_x, expr.mod_y]
                     .iter()
                     .any(|value| !(0.0..=1.0).contains(value))
                     || expr.color.0 >= NOTE_COLOR_GROUPS
+                    || !(-NOTE_FINE_PITCH_MAX..=NOTE_FINE_PITCH_MAX).contains(&expr.fine_pitch)
                 {
                     return Err(InvalidProject(
-                        "note release, modulation, or color is out of range",
+                        "note release, modulation, color, or fine pitch is out of range",
                     ));
+                }
+                if expr
+                    .curves
+                    .as_ref()
+                    .is_some_and(|curves| !curves.is_valid())
+                {
+                    return Err(InvalidProject("note curve is out of order or range"));
                 }
                 max_id = max_id.max(note.id.0);
             }
@@ -235,6 +262,11 @@ pub(super) fn validate(project: &mut Project) -> Result<(), ProjectError> {
                 .iter()
                 .flat_map(|take| take.lanes.iter().flat_map(|lane| lane.notes.iter()));
             for note in notes {
+                if let Some(curves) = &note.expr.curves
+                    && !curves.is_valid()
+                {
+                    return Err(InvalidProject("note curve is out of order or range"));
+                }
                 max_id = max_id.max(note.id.0);
             }
         }
@@ -248,6 +280,38 @@ pub(super) fn validate(project: &mut Project) -> Result<(), ProjectError> {
         return Err(InvalidProject("id counter is out of range"));
     }
     Ok(())
+}
+
+/// Drops the note edits of clips that are gone or play another file now. No
+/// undo can bring those back after a load.
+pub(crate) fn keep_live_pitch_edits(project: &mut Project) {
+    let mut edits = std::mem::take(&mut project.pitch_edits);
+    edits.retain(|edit| {
+        project.clip_sample(edit.clip) == Some(edit.played) && project.sample(edit.source).is_some()
+    });
+    edits.sort_by_key(|edit| edit.clip);
+    edits.dedup_by_key(|edit| edit.clip);
+    project.pitch_edits = edits;
+}
+
+/// Drops envelopes owned by a pattern the file no longer has, with any clip
+/// that plays them.
+fn drop_orphan_envelopes(project: &mut Project, patterns: &HashSet<studio_core::PatternId>) {
+    let (orphans, kept): (Vec<_>, Vec<_>) = std::mem::take(&mut project.automation)
+        .into_iter()
+        .partition(|envelope| envelope.pattern.is_some_and(|id| !patterns.contains(&id)));
+    project.automation = kept;
+    if orphans.is_empty() {
+        return;
+    }
+    let dropped: HashSet<_> = orphans.iter().map(|envelope| envelope.id).collect();
+    project.playlist.clips.retain(|clip| {
+        !matches!(clip.source, ClipSource::Automation { automation, .. } if dropped.contains(&automation))
+    });
+    tracing::warn!(
+        count = orphans.len(),
+        "envelopes of missing patterns dropped"
+    );
 }
 
 /// Whether a peak controller's source exists, its settings are in range and

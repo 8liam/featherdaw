@@ -102,7 +102,7 @@ fn table_display(view: &View<'_>, osc: &str) -> AnyElement {
             table_cycle(table, at.min(1.0), CYCLE_POINTS)
         })
         .collect();
-    draw::wavetable(frames, TABLE_DISPLAY)
+    draw::wavetable(view.palette, frames, TABLE_DISPLAY)
 }
 
 fn sub(view: &View<'_>) -> gpui::Div {
@@ -159,6 +159,7 @@ fn filter_strip(view: &View<'_>, index: usize) -> AnyElement {
         .gap(px(CELL_GAP))
         .child(head)
         .child(draw::curve(
+            view.palette,
             filter_response(kind, cutoff, resonance, CURVE_POINTS),
             FILTER_DISPLAY,
         ))
@@ -187,6 +188,7 @@ fn route_button(view: &View<'_>, filter: usize, source: &str, letter: &str) -> A
         letter,
         active,
         ROUTE_WIDTH,
+        view.theme,
     )
     .on_click(move |_, _, cx| {
         if let Some(next) = next {

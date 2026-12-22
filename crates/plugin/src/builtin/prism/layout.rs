@@ -2,7 +2,9 @@
 //! modulation matrix and effects, one tab each.
 
 use super::config::{ENVELOPES, LFOS, MACROS, MOD_SLOTS};
-use crate::layout::{LayoutSpec, LayoutWidth, SectionSpec, adsr, envelope, param, slider};
+use crate::layout::{
+    EditorAccent, LayoutSpec, LayoutWidth, SectionSpec, adsr, envelope, param, slider,
+};
 
 const OSCILLATOR_NAMES: [&str; 3] = ["A", "B", "C"];
 /// Name prefix and section title of each filter.
@@ -142,6 +144,7 @@ pub(in crate::builtin) fn layout() -> LayoutSpec {
     let mut filters: Vec<SectionSpec> = FILTER_NAMES.map(filter).into();
     filters.push(SectionSpec::new("Routing").params(["Filter Routing"]));
     LayoutSpec::new(LayoutWidth::Wide)
+        .accent(EditorAccent::Aqua)
         .tab("Osc", oscillators)
         .tab("Filter", filters)
         .tab("Env", (0..ENVELOPES).map(envelope_section).collect())

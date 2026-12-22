@@ -16,6 +16,7 @@ mod voice;
 #[cfg(test)]
 mod tests;
 
+use super::dsp::DcBlocker;
 use super::factory::BuiltinFactory;
 use super::instrument::{
     DEFAULT_RATE, Voices, bend_semitones, defaults, descriptors, info, matches_note, output, set,
@@ -174,7 +175,7 @@ impl Engine {
     }
 
     fn note_on(&mut self, note: NoteEvent, params: &[f64; COUNT]) {
-        let key = f64::from(note.key);
+        let key = note.pitch();
         let glides = params[GLIDE] > 0.0;
         let count = Self::unison(params);
         let random_phase = params[RANDOM_PHASE] >= 0.5;
@@ -295,12 +296,28 @@ impl Engine {
     }
 }
 
+/// Takes the DC out of one saturated sample. Once input and output are both
+/// under -120 dBFS the blocker's tail ends in exact zeros instead of
+/// decaying forever, so the effects after it never see a denormal tail.
+fn block_dc(dc: &mut DcBlocker, sample: f32) -> f32 {
+    let blocked = dc.process(sample);
+    if sample.abs() < DC_TAIL_FLOOR && blocked.abs() < DC_TAIL_FLOOR {
+        dc.reset();
+        return 0.0;
+    }
+    blocked.clamp(-OUTPUT_LIMIT, OUTPUT_LIMIT)
+}
+
 struct Stack {
     params: [f64; COUNT],
     engine: Engine,
     arp: arp::Arp,
     rack: fx::Rack,
     transport: TransportInfo,
+    /// Takes out the DC that the voice filters and the output saturation add
+    /// to uneven waves, such as a saw through a resonant low pass. It runs
+    /// last, after the effect rack, so nothing after it can add more.
+    dc: [DcBlocker; CHANNELS],
 }
 
 impl Stack {
@@ -311,7 +328,11 @@ impl Stack {
             arp: arp::Arp::default(),
             rack: fx::Rack::new(),
             transport: TransportInfo::default(),
+            dc: [DcBlocker::new(); CHANNELS],
         };
+        for dc in &mut stack.dc {
+            dc.set_rate(DEFAULT_RATE);
+        }
         for (index, value) in defaults(&SPECS).into_iter().enumerate() {
             stack.rack.set_param(index, value);
         }
@@ -355,6 +376,7 @@ impl Segmented for Stack {
                 self.engine.all_notes_off();
             }
             EventKind::Param { id, value } => self.set_param(id, value),
+            EventKind::NoteExpression(_) => {}
             EventKind::PitchBend { value, .. } => self.engine.bend = bend_semitones(value),
         }
     }
@@ -406,8 +428,11 @@ impl Segmented for Stack {
             }
             done = end;
         }
-        for sample in left.iter_mut().chain(right.iter_mut()) {
-            *sample = output(f64::from(*sample));
+        let [dc_left, dc_right] = &mut self.dc;
+        for (channel, dc) in [(left, dc_left), (right, dc_right)] {
+            for sample in channel.iter_mut() {
+                *sample = block_dc(dc, output(f64::from(*sample)));
+            }
         }
     }
 }
@@ -415,6 +440,9 @@ impl Segmented for Stack {
 impl Processor for Stack {
     fn prepare(&mut self, setup: &ProcessSetup) {
         self.engine.rate = f64::from(setup.sample_rate.max(1));
+        for dc in &mut self.dc {
+            dc.set_rate(self.engine.rate);
+        }
         self.rack.prepare(setup);
     }
 
@@ -422,16 +450,26 @@ impl Processor for Stack {
         self.engine.reset();
         self.arp.clear();
         self.rack.reset();
+        for dc in &mut self.dc {
+            dc.reset();
+        }
     }
 
     fn process(&mut self, block: &mut ProcessBlock<'_>) {
-        self.transport = block.transport;
         let tempo = if block.transport.tempo > 0.0 {
             block.transport.tempo
         } else {
             FALLBACK_TEMPO
         };
         self.engine.beats_per_frame = tempo / SECONDS_PER_MINUTE / self.engine.rate;
+        let was_playing = self.transport.playing;
+        self.transport = block.transport;
+        // Keys held when the transport stops were the song's, or live keys
+        // the host releases on stop. Should a note off go missing, the arp
+        // must not keep looping on its own while stopped.
+        if was_playing && !block.transport.playing {
+            self.release_arp();
+        }
         self.engine.playing = block.transport.playing && block.transport.tempo > 0.0;
         if self.engine.playing {
             self.engine.beats = block.transport.position_beats;

@@ -6,6 +6,14 @@ pub(crate) const BINDING_CONTEXT: &str = "Mixer && !Input";
 // Strip, top to bottom: number cell, name, peak meter, phase, swap and FX
 // switches, mute LED, pan and separation, fader, readout, send switch.
 pub(crate) const STRIP_WIDTH: f32 = 56.0;
+/// Strip width presets of the mixer menu: label and width. The normal
+/// width is `STRIP_WIDTH`; wide gives long names room, narrow fits more
+/// tracks in a docked mixer.
+pub(crate) const STRIP_WIDTHS: [(&str, f32); 3] = [
+    ("Narrow strips", 52.0),
+    ("Normal strips", STRIP_WIDTH),
+    ("Wide strips", 72.0),
+];
 pub(crate) const NUMBER_HEIGHT: f32 = 16.0;
 pub(crate) const NAME_HEIGHT: f32 = 18.0;
 /// Space above and below the peak meter.
@@ -66,6 +74,9 @@ pub(crate) const MONITOR_AUTO_GLYPH: &str = "A";
 pub(crate) const MONITOR_OFF_HINT: &str = "Monitoring off";
 pub(crate) const MONITOR_ON_HINT: &str = "Monitoring on";
 pub(crate) const MONITOR_AUTO_HINT: &str = "Monitor while armed";
+pub(crate) const RECORD_WET_GLYPH: &str = "W";
+pub(crate) const RECORD_DRY_HINT: &str = "Recording dry: effects stay live. Click to print them";
+pub(crate) const RECORD_WET_HINT: &str = "Printing effects into takes. Click to record dry";
 pub(crate) const FX_ON_HINT: &str = "Bypass effects";
 pub(crate) const FX_BYPASSED_HINT: &str = "Enable effects";
 pub(crate) const SEPARATION_LABEL: &str = "Stereo separation";
@@ -83,7 +94,11 @@ pub(crate) const SIDECHAIN_TAG: &str = "SC";
 pub(crate) const PAN_LABEL: &str = "Pan";
 pub(crate) const NAME_HINT: &str = "Track name";
 pub(crate) const RENAME_LABEL: &str = "Rename";
+pub(crate) const RESAMPLE_LABEL: &str = "Resample to audio";
+pub(crate) const RESAMPLE_REPLACE_LABEL: &str = "Replace with audio";
 pub(crate) const COLOR_LABEL: &str = "Color";
+pub(crate) const ICON_LABEL: &str = "Icon";
+pub(crate) const NAME_ICON_SIZE: f32 = 9.0;
 /// Track color presets for the name menu: label and `0xRRGGBB` value.
 pub(crate) const TRACK_COLORS: [(&str, u32); 8] = [
     ("Slate", 0x485056),
@@ -135,7 +150,26 @@ pub(crate) const ROUTE_HINT: &str = "Route track";
 pub(crate) const ROUTE_PREFIX: &str = "To";
 pub(crate) const VOLUME_LABEL: &str = "Volume";
 pub(crate) const PEAK_LABEL: &str = "Peak";
+pub(crate) const RMS_LABEL: &str = "RMS";
+pub(crate) const LUFS_LABEL: &str = "Loudness";
+pub(crate) const LUFS_UNIT: &str = "LUFS";
+/// Shown for loudness under the gate or before 400 ms have played.
+pub(crate) const LUFS_SILENT: &str = "-inf LUFS";
+pub(crate) const LUFS_TITLE: &str = "Master loudness";
+pub(crate) const LUFS_HINT: &str = "Momentary loudness of the master output (400 ms)";
+/// Height of the loudness row above the inspector.
+pub(crate) const LUFS_ROW_HEIGHT: f32 = 18.0;
+pub(crate) const METER_RESET_HINT: &str = "Click to reset peak and clip";
+
+/// Momentary loudness for display, one decimal.
+pub(crate) fn format_lufs(lufs: Option<f32>) -> String {
+    lufs.map_or_else(
+        || LUFS_SILENT.to_owned(),
+        |lufs| format!("{lufs:.1} {LUFS_UNIT}"),
+    )
+}
 pub(crate) const MIX_LABEL: &str = "Mix";
+pub(crate) const DRAG_SLOT_HINT: &str = "Drag to reorder";
 pub(crate) const MOVE_UP_LABEL: &str = "Move up";
 pub(crate) const MOVE_DOWN_LABEL: &str = "Move down";
 pub(crate) const REMOVE_EFFECT_LABEL: &str = "Remove effect";
@@ -149,3 +183,16 @@ pub(crate) const ADD_SEND_LABEL: &str = "Add send";
 pub(crate) const REMOVE_SEND_LABEL: &str = "Remove send";
 pub(crate) const SEND_LEVEL_LABEL: &str = "Send level";
 pub(crate) const SEND_GLYPH_SIZE: f32 = 10.0;
+
+// What feeds the selected track.
+pub(crate) const INPUTS_TITLE: &str = "Inputs";
+pub(crate) const NO_INPUTS_LABEL: &str = "Nothing feeds this track";
+pub(crate) const ROUTE_HERE_LABEL: &str = "Route a track here";
+pub(crate) const INPUT_HINT_SELECT: &str = "Select this track";
+/// Tags of the ways a track can feed another.
+pub(crate) const INPUT_ROUTE_TAG: &str = "Out";
+pub(crate) const INPUT_SEND_TAG: &str = "Send";
+pub(crate) const INPUT_ROW_HEIGHT: f32 = 18.0;
+
+/// Strip opacity while a browser sample is dragged over it.
+pub(crate) const DROP_OPACITY: f32 = 0.6;

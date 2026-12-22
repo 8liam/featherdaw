@@ -7,7 +7,10 @@ use serde::{Deserialize, Serialize};
 use studio_core::{AutomationId, ChannelId, MixerTrackIndex, NoteId, PatternId, Tick};
 
 use super::snapshot::{EffectSummary, MixerTrackTools};
-use crate::model::{AutomationTargetSpec, CurveSpec, GlideSpec, ParamUnitSpec, ProcessorKindSpec};
+use crate::model::{
+    AutomationTargetSpec, CurveSpec, EncoderModeSpec, GlideSpec, LinkCurveSpec, LinkSourceSpec,
+    LinkTargetSpec, ParamUnitSpec, ProcessorKindSpec,
+};
 
 /// Every note of a pattern.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -35,7 +38,7 @@ pub struct LaneDetail {
 }
 
 /// One note.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct NoteView {
     /// Note id.
     #[schemars(with = "u64")]
@@ -64,6 +67,25 @@ pub struct NoteView {
     pub glide: GlideSpec,
     /// Color group, 0 to 15.
     pub color: u8,
+    /// Detune in cents, -120 to 120.
+    #[serde(default)]
+    pub fine_pitch: f32,
+    /// Note group, absent when ungrouped.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<u32>,
+    /// Accent; left out when off.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub accent: bool,
+    /// Bend curve as [ticks after the note start, semitones]; left out when
+    /// empty, as are the next two.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub bend: Vec<(u64, f32)>,
+    /// Pressure curve, 0 to 1.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pressure: Vec<(u64, f32)>,
+    /// Brightness curve, 0 to 1.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub timbre: Vec<(u64, f32)>,
 }
 
 /// One mixer track with effect parameter values.
@@ -254,8 +276,34 @@ pub struct RenderReport {
     pub seconds: f64,
     /// Highest absolute sample value; 1.0 is full scale.
     pub peak: f32,
+    /// Loudness measured after the level gain.
+    pub loudness: LoudnessReport,
     /// Samples whose files could not be decoded and played silent.
     pub skipped_samples: Vec<PathBuf>,
+}
+
+/// BS.1770 loudness of a rendered file, measured on the float mix after
+/// the level gain and before dither and encoding. Lossy formats can move
+/// the true peak a little.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct LoudnessReport {
+    /// Gated integrated loudness in LUFS; null when everything is below the
+    /// -70 LUFS gate.
+    pub integrated_lufs: Option<f32>,
+    /// 4x oversampled true peak in dBTP; null for silence.
+    pub true_peak_dbtp: Option<f32>,
+    /// Gain the level setting applied, in dB.
+    pub gain_db: f32,
+}
+
+impl From<&studio_engine::ExportReport> for LoudnessReport {
+    fn from(report: &studio_engine::ExportReport) -> Self {
+        Self {
+            integrated_lufs: report.loudness.integrated_lufs,
+            true_peak_dbtp: report.loudness.true_peak_dbtp,
+            gain_db: report.gain_db,
+        }
+    }
 }
 
 /// One file of a stem render.
@@ -274,6 +322,8 @@ pub struct StemReport {
     pub seconds: f64,
     /// Highest absolute sample value; 1.0 is full scale.
     pub peak: f32,
+    /// Loudness measured after the level gain.
+    pub loudness: LoudnessReport,
 }
 
 /// What a stem render wrote: the master mix first, then one file per
@@ -307,13 +357,40 @@ pub struct SessionStatus {
 /// One MIDI controller link.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct ControllerLinkView {
-    /// Controller number, 0 to 127.
+    /// Controller number or note key, 0 to 127; 0 for pitch_bend.
     pub cc: u8,
     /// MIDI channel 0 to 15, or null for every channel.
     pub midi_channel: Option<u8>,
-    /// The value the controller moves.
-    pub target: AutomationTargetSpec,
+    /// Kind of message the link listens to.
+    pub source: LinkSourceSpec,
+    /// What the control moves.
+    pub target: LinkTargetSpec,
+    /// Knob position at the control's lowest value.
+    pub min: f32,
+    /// Knob position at the control's highest value.
+    pub max: f32,
+    /// Mapping formula.
+    pub curve: LinkCurveSpec,
+    /// Soft takeover.
+    pub pickup: bool,
+    /// Absolute or relative encoder code.
+    pub encoder: EncoderModeSpec,
+    /// The value is sent back to the controller when it moves.
+    pub feedback: bool,
     /// False when the channel, mixer track or processor it moves is gone;
     /// such a link does nothing.
     pub target_exists: bool,
+}
+
+/// One sung note. Times are seconds in the result.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct PitchNoteView {
+    /// Start.
+    pub start: f64,
+    /// End.
+    pub end: f64,
+    /// Pitch as sung, in MIDI keys.
+    pub sung: f64,
+    /// Pitch after the edits.
+    pub pitch: f64,
 }

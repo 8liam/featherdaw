@@ -4,6 +4,7 @@ use std::path::PathBuf;
 
 use gpui::SharedString;
 use studio_core::{PanelKind, PatternId};
+use studio_engine::StreamFault;
 
 use crate::menu;
 
@@ -50,8 +51,12 @@ pub enum EngineEvent {
     TransportChanged,
     /// Meter values changed.
     MetersUpdated,
-    /// The audio device failed.
-    DeviceError(SharedString),
+    /// The output stream failed and has to be replaced.
+    DeviceFault(StreamFault),
+    /// The system moved the output stream to another device.
+    DeviceRerouted,
+    /// A sandboxed plugin crashed or came back.
+    CrashesChanged,
 }
 
 /// The editing tool of the playlist and piano roll.
@@ -94,6 +99,8 @@ pub struct PanelVisibility {
     pub audio_editor: bool,
     /// Launch grid shown.
     pub performance: bool,
+    /// Pitch editor shown.
+    pub pitch_editor: bool,
 }
 
 impl PanelVisibility {
@@ -107,6 +114,7 @@ impl PanelVisibility {
             PanelKind::Browser => self.browser,
             PanelKind::AudioEditor => self.audio_editor,
             PanelKind::Performance => self.performance,
+            PanelKind::PitchEditor => self.pitch_editor,
         }
     }
 
@@ -120,6 +128,7 @@ impl PanelVisibility {
             PanelKind::Browser => &mut self.browser,
             PanelKind::AudioEditor => &mut self.audio_editor,
             PanelKind::Performance => &mut self.performance,
+            PanelKind::PitchEditor => &mut self.pitch_editor,
         };
         *flag = visible;
     }
@@ -135,6 +144,7 @@ impl Default for PanelVisibility {
             browser: true,
             audio_editor: false,
             performance: false,
+            pitch_editor: false,
         }
     }
 }

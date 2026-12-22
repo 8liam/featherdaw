@@ -4,6 +4,7 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
+use crate::chain::Chain;
 use crate::param::ParamId;
 
 /// Stable string id of a processor kind, saved in projects so the host can
@@ -54,6 +55,10 @@ pub struct ProcessorState {
     /// Data only the processor understands. Empty for most built-ins.
     #[serde(default, skip_serializing_if = "StateBlob::is_empty")]
     pub blob: StateBlob,
+    /// The graph a chain processor plays (`builtin::weave`). `None` for
+    /// every other processor, and for a chain that was never changed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chain: Option<Box<Chain>>,
 }
 
 /// A processor kind plus its saved state: what a project stores per
@@ -65,4 +70,8 @@ pub struct ProcessorConfig {
     /// Its saved state.
     #[serde(default)]
     pub state: ProcessorState,
+    /// Whether a hosted plugin runs in a helper process. `None` follows the
+    /// app's default. Projects saved before this field read as `None`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sandbox: Option<bool>,
 }

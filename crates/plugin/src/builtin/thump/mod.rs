@@ -57,7 +57,9 @@ struct Tone {
 struct Thump {
     rate: f64,
     params: [f64; PARAM_COUNT],
-    held: [u8; HELD_KEYS],
+    /// Held keys, oldest first, each with the pitch it plays at (its key
+    /// plus its fine pitch).
+    held: [(u8, f64); HELD_KEYS],
     held_len: usize,
     /// Pitch bend in semitones.
     bend: f64,
@@ -83,6 +85,7 @@ struct Thump {
     kick_wait: Option<usize>,
     kick_key: u8,
     kick_velocity: f32,
+    kick_fine_pitch: f32,
 }
 
 impl Thump {
@@ -90,7 +93,7 @@ impl Thump {
         Self {
             rate: DEFAULT_RATE,
             params: defaults(&SPECS),
-            held: [0; HELD_KEYS],
+            held: [(0, 0.0); HELD_KEYS],
             held_len: 0,
             bend: 0.0,
             pitch: 0.0,
@@ -112,6 +115,7 @@ impl Thump {
             kick_wait: None,
             kick_key: 0,
             kick_velocity: 0.0,
+            kick_fine_pitch: 0.0,
         }
     }
 
@@ -119,24 +123,24 @@ impl Thump {
         ms * 0.001 * self.rate
     }
 
-    fn last_key(&self) -> Option<u8> {
+    fn last_key(&self) -> Option<(u8, f64)> {
         self.held_len.checked_sub(1).map(|last| self.held[last])
     }
 
-    fn press(&mut self, key: u8) {
+    fn press(&mut self, key: u8, pitch: f64) {
         self.remove(key);
         if self.held_len == HELD_KEYS {
             self.held.copy_within(1.., 0);
             self.held_len -= 1;
         }
-        self.held[self.held_len] = key;
+        self.held[self.held_len] = (key, pitch);
         self.held_len += 1;
     }
 
     fn remove(&mut self, key: u8) {
         if let Some(at) = self.held[..self.held_len]
             .iter()
-            .position(|&held| held == key)
+            .position(|&(held, _)| held == key)
         {
             self.held.copy_within(at + 1..self.held_len, at);
             self.held_len -= 1;
@@ -168,7 +172,7 @@ impl Thump {
 
     fn note_on(&mut self, note: NoteEvent) {
         let sounding = self.stage != Stage::Idle;
-        let key = f64::from(note.key);
+        let key = note.pitch();
         // A slide bends the sounding note and leaves its note off alone.
         if let NoteGlide::Slide { frames } = note.glide
             && sounding
@@ -177,7 +181,7 @@ impl Thump {
             return;
         }
         let legato = self.held_len > 0 && sounding;
-        self.press(note.key);
+        self.press(note.key, key);
         if let NoteGlide::Portamento { from, frames } = note.glide {
             if !sounding {
                 self.pitch = f64::from(from);
@@ -208,16 +212,17 @@ impl Thump {
             let key = i32::from(note.key) + self.params[KICK_PITCH] as i32;
             self.kick_key = key.clamp(0, 127) as u8;
             self.kick_velocity = note.velocity;
+            self.kick_fine_pitch = note.fine_pitch;
             self.kick_wait = Some(self.frames(self.params[KICK_OFFSET]).round() as usize);
         }
     }
 
     fn note_off(&mut self, note: NoteEvent) {
-        let was = self.last_key();
+        let was = self.last_key().map(|(key, _)| key);
         self.remove(note.key);
         match self.last_key() {
             None => self.release(),
-            Some(key) if was == Some(note.key) => self.glide(f64::from(key)),
+            Some((_, pitch)) if was == Some(note.key) => self.glide(pitch),
             Some(_) => {}
         }
     }
@@ -320,8 +325,12 @@ impl Thump {
     fn kick(&mut self, tone: &Tone) -> f64 {
         match self.kick_wait {
             Some(0) => {
-                self.kick
-                    .start(self.kick_key, self.kick_velocity, self.rate);
+                self.kick.start(
+                    self.kick_key,
+                    self.kick_velocity,
+                    self.kick_fine_pitch,
+                    self.rate,
+                );
                 self.kick_wait = None;
             }
             Some(wait) => self.kick_wait = Some(wait - 1),
@@ -342,6 +351,7 @@ impl Segmented for Thump {
                 self.release();
             }
             EventKind::Param { id, value } => self.set_param(id, value),
+            EventKind::NoteExpression(_) => {}
             EventKind::PitchBend { value, .. } => self.bend = bend_semitones(value),
         }
     }

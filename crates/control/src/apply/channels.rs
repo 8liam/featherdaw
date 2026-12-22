@@ -2,15 +2,16 @@
 
 use std::path::Path;
 
+use studio_core::rack::{steps_per_bar, steps_per_signature_beat};
 use studio_core::{
     Channel, ChannelField, ChannelId, ChannelKind, DEFAULT_ROOT_KEY, Edit, MixerTrackIndex,
     ProcessorKey, Project,
 };
 use studio_plugin::builtin::{
-    ATLAS_ID, ATLAS_LAYERS, AtlasPatch, AtlasState, PRISM_ID, check_atlas_patch, check_wavetable,
-    sample_blob, set_prism_wavetable,
+    ATLAS_ID, ATLAS_LAYERS, AtlasPatch, AtlasState, check_atlas_patch, check_wavetable,
+    imports_wavetables, sample_blob, set_wavetable,
 };
-use studio_plugin::{PluginError, ProcessorConfig, ProcessorId, ProcessorState};
+use studio_plugin::{PluginError, ProcessorConfig, ProcessorId, builtin_name};
 
 use super::presets;
 use super::samples::{check_patch_path, sample_for};
@@ -70,15 +71,13 @@ pub(super) fn add_instrument(
     let route = mixer_track.unwrap_or(MixerTrackIndex::MASTER);
     validate::mixer_track(project, route)?;
     let processor_id = ProcessorId::new(processor.clone());
+    let name = name.unwrap_or_else(|| builtin_name(&processor_id).map_or(processor, str::to_owned));
     let config = match preset {
         Some(spec) => presets::config_for(spec, &processor_id)?,
-        None => ProcessorConfig {
-            processor: processor_id,
-            state: ProcessorState::default(),
-        },
+        None => ProcessorConfig::new(processor_id),
     };
     let id = project.allocate_channel_id();
-    let mut channel = Channel::instrument(id, name.unwrap_or(processor), config);
+    let mut channel = Channel::instrument(id, name, config);
     channel.mixer_track = route;
     let edits = vec![Edit::AddChannel {
         channel,
@@ -127,6 +126,7 @@ pub(super) fn set(
             | ChannelSetting::Porta(_)
             | ChannelSetting::SlideMs(_)
             | ChannelSetting::SwingMix(_)
+            | ChannelSetting::TimeShift(_)
             | ChannelSetting::Arp(_)
     );
     if voice_setting && matches!(current, ChannelKind::Layer { .. }) {
@@ -136,6 +136,14 @@ pub(super) fn set(
     let field = match setting {
         ChannelSetting::Name(name) => ChannelField::Name(name),
         ChannelSetting::Color(color) => ChannelField::Color(color),
+        ChannelSetting::Icon(icon) => ChannelField::Icon(icon.into()),
+        ChannelSetting::MuteLocked(locked) => ChannelField::MuteLocked(locked),
+        ChannelSetting::LoopSteps(steps) => ChannelField::LoopSteps(validate::loop_steps(steps)?),
+        ChannelSetting::LoopBars(bars) => loop_units(bars, steps_per_bar(project.time_signature))?,
+        ChannelSetting::LoopBeats(beats) => {
+            loop_units(beats, steps_per_signature_beat(project.time_signature))?
+        }
+        ChannelSetting::Group(group) => ChannelField::Group(validate::channel_group(group)?),
         ChannelSetting::Volume(volume) => ChannelField::Volume(validate::channel_volume(volume)?),
         ChannelSetting::Pan(pan) => ChannelField::Pan(validate::pan(pan)?),
         ChannelSetting::Muted(muted) => ChannelField::Muted(muted),
@@ -189,8 +197,22 @@ pub(super) fn set(
             voice.swing_mix = validate::swing_mix(mix)?;
             ChannelField::Voice(voice)
         }
+        ChannelSetting::TimeShift(shift) => {
+            voice.time_shift = validate::time_shift(shift)?;
+            ChannelField::Voice(voice)
+        }
         ChannelSetting::Arp(spec) => {
             voice.arp = validate::arp(voice.arp, spec)?;
+            ChannelField::Voice(voice)
+        }
+        ChannelSetting::NoteTarget(track) => {
+            if !matches!(current, ChannelKind::Instrument { .. }) {
+                return Err(Invalid::NoteTargetNeedsInstrument.into());
+            }
+            if let Some(track) = track {
+                validate::mixer_track(project, track)?;
+            }
+            voice.note_target = track;
             ChannelField::Voice(voice)
         }
         ChannelSetting::LayerChildren(children) => {
@@ -213,6 +235,12 @@ pub(super) fn set(
     };
     edits.push(Edit::SetChannel { id, field });
     Ok(Built::done(edits))
+}
+
+/// A loop `count` units of `unit` steps long.
+fn loop_units(count: u32, unit: u32) -> Result<ChannelField, Invalid> {
+    let steps = validate::loop_steps(Some(count.saturating_mul(unit)))?;
+    Ok(ChannelField::LoopSteps(steps))
 }
 
 pub(super) fn delete(project: &Project, id: ChannelId) -> Result<Built, ControlError> {
@@ -263,7 +291,7 @@ fn atlas_layer(
     }]))
 }
 
-/// Points one or both Prism oscillators at a wavetable file, or clears it,
+/// Points one or both oscillators of a Prism or Wavetable at a wavetable file, or clears it,
 /// keeping the other parameters. The file is decoded here so a bad one
 /// fails the command instead of falling back to the first table.
 fn prism_wavetable(
@@ -272,10 +300,10 @@ fn prism_wavetable(
     PrismWavetableSpec { oscillator, file }: PrismWavetableSpec,
 ) -> Result<Built, ControlError> {
     let ChannelKind::Instrument { processor } = current else {
-        return Err(Invalid::NotPrism.into());
+        return Err(Invalid::NoWavetables.into());
     };
-    if processor.processor.as_str() != PRISM_ID {
-        return Err(Invalid::NotPrism.into());
+    if !imports_wavetables(processor.processor.as_str()) {
+        return Err(Invalid::NoWavetables.into());
     }
     let reference = match &file {
         Some(path) => {
@@ -292,8 +320,13 @@ fn prism_wavetable(
         None => None,
     };
     let mut config = processor.clone();
-    set_prism_wavetable(&mut config.state, oscillator.index(), reference)
-        .map_err(|error| Invalid::Wavetable(reason(error)))?;
+    set_wavetable(
+        processor.processor.as_str(),
+        &mut config.state,
+        oscillator.index(),
+        reference,
+    )
+    .map_err(|error| Invalid::Wavetable(reason(error)))?;
     Ok(Built::done(vec![Edit::SetProcessor {
         target: ProcessorKey::Channel(id),
         config,

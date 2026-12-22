@@ -2,11 +2,7 @@
 //! Words and bodies come from `studio_state::menu::MAIN_MENU`, like the
 //! native menu bar.
 
-use gpui::component::{
-    Sizable as _,
-    button::{Button, ButtonVariants as _},
-    menu::DropdownMenu as _,
-};
+use gpui::component::{Sizable as _, button::ButtonVariants as _, menu::DropdownMenu as _};
 use gpui::{App, IntoElement, ParentElement as _, Styled as _, div, px};
 use studio_state::menu::{MAIN_MENU, ToggleState};
 use studio_ui::theme;
@@ -28,7 +24,7 @@ pub(crate) fn menu_bar(cx: &App) -> impl IntoElement {
         .bg(colors.panel)
         .children(MAIN_MENU.iter().map(|spec| {
             let entries = spec.entries;
-            Button::new(spec.label)
+            studio_ui::button(spec.label)
                 .xsmall()
                 .h(px(ROW_HEIGHT))
                 .ghost()

@@ -2,25 +2,24 @@
 import { Image } from "astro:assets";
 import { faGithub } from "@fortawesome/free-brands-svg-icons/faGithub";
 import playlist from "../../assets/playlist.png";
-import range from "../../assets/range.webp";
+import cloudSea from "../../assets/cloud-sea.webp";
 import { hero } from "./hero.config";
 import { download, github, mcp } from "../nav/nav.config";
 import Floor from "../floor/floor.astro";
-import Notes from "../notes/notes.astro";
+import Slipstream from "../slipstream/slipstream.astro";
 ---
 
 <section class="hero relative isolate overflow-hidden text-center">
   <div class="scene absolute inset-x-0 top-0 -z-10" aria-hidden="true">
     <Image
-      src={range}
+      src={cloudSea}
       alt=""
       widths={[768, 1440, 2048, 3000]}
       sizes="100vw"
       loading="eager"
       quality={90}
     />
-    <Notes class="notes" />
-    <Notes class="notes right" />
+    <Slipstream class="slipstream" />
     <Floor class="floor" />
   </div>
   <div class="intro">
@@ -113,15 +112,14 @@ import Notes from "../notes/notes.astro";
     color: #536c80;
     mask-image: linear-gradient(transparent, #000 13%, transparent);
   }
-  .notes {
+  .slipstream {
     position: absolute;
-    top: 35%;
-    left: 4%;
-  }
-  .right {
-    left: auto;
-    right: 4%;
-    top: 12%;
+    inset: 0;
+    /* Keep the headline clear: notes fade out towards the centre and floor. */
+    mask-image:
+      linear-gradient(90deg, #000 0 13%, #0000 31% 69%, #000 87%),
+      linear-gradient(#000 72%, transparent);
+    mask-composite: intersect;
   }
   h1 {
     font-size: clamp(48px, 6.25vw, 116px);
@@ -185,7 +183,7 @@ import Notes from "../notes/notes.astro";
     color: #15578b;
   }
   @media (max-width: 900px) {
-    .notes {
+    .slipstream {
       display: none;
     }
     figure {

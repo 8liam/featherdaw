@@ -14,6 +14,10 @@ pub struct ParamEditor {
     pub(crate) title: SharedString,
     /// The last preset loaded or saved here, for the arrows and the menu label.
     pub(crate) current: Option<LoadedPreset>,
+    /// The preset browser under the wrapper bar, while it is open.
+    pub(crate) browser: Option<super::preset_browser::PresetBrowser>,
+    /// The A/B compare slots.
+    pub(crate) ab: super::compare::Compare,
     /// The open tab of the layout.
     pub(crate) tab: usize,
     /// The layout, built once the parameter list is known, with the
@@ -23,7 +27,13 @@ pub struct ParamEditor {
     pub(crate) visual: Option<Box<super::visual_view::VisualState>>,
     /// The open page and source tab of Prism's own editor.
     pub(crate) prism: super::prism::PrismState,
-    pub(crate) _subscriptions: [Subscription; 2],
+    /// Slicing settings and the marker under drag, for the Loop Slicer.
+    pub(crate) slicer: super::slicer_view::SlicerView,
+    /// The shown envelope, grid and drag of Slackline's curve editor.
+    pub(crate) slackline: super::slackline_view::SlacklineView,
+    /// Selection and drag of Weave's graph editor.
+    pub(super) weave: super::weave::WeaveView,
+    pub(crate) _subscriptions: [Subscription; 3],
     /// The pending repaint while a live readout is shown.
     pub(crate) refresh: Option<Task<()>>,
     /// Repaints while the open tab shows a live analyzer.

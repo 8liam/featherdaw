@@ -1,7 +1,13 @@
 use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
-use studio_core::{EngineCommand, EngineControl, ProcessorBox, RenderEffect, RenderSong};
+use studio_core::{
+    ChannelId, CurveKey, CurvePoint, EngineCommand, EngineControl, ExpressionKind, NoteCurves,
+    NoteId, PatternId, ProcessorBox, RenderCurve, RenderEffect, RenderNote, RenderSong, Tick,
+};
 use studio_plugin::{EventKind, ParamId, ProcessBlock, ProcessSetup, Processor};
+
+use crate::config::MAX_BLOCK_FRAMES;
 
 use super::fixture::{LEVEL, RATE, Rig, TICK, first_sound, note, song};
 
@@ -17,6 +23,8 @@ pub(super) struct Probe {
     add: f32,
     held: u32,
     frame: u64,
+    /// Reported by `accepts_notes`.
+    notes: bool,
 }
 
 impl Probe {
@@ -28,6 +36,20 @@ impl Probe {
             add,
             held: 0,
             frame: 0,
+            notes: false,
+        }))
+    }
+
+    /// A pass-through effect that reads forwarded notes.
+    pub(super) fn listener(log: &Log) -> ProcessorBox {
+        ProcessorBox(Box::new(Probe {
+            log: Arc::clone(log),
+            effect: true,
+            gain: 1.0,
+            add: 0.0,
+            held: 0,
+            frame: 0,
+            notes: true,
         }))
     }
 }
@@ -50,7 +72,7 @@ impl Processor for Probe {
                     EventKind::NoteOff(_) => self.held = self.held.saturating_sub(1),
                     EventKind::AllNotesOff => self.held = 0,
                     EventKind::Param { id, value } => self.set_param(id, value),
-                    EventKind::PitchBend { .. } => {}
+                    EventKind::PitchBend { .. } | EventKind::NoteExpression(_) => {}
                 }
             }
             for side in 0..2 {
@@ -71,6 +93,10 @@ impl Processor for Probe {
             self.gain = value as f32;
         }
     }
+
+    fn accepts_notes(&self) -> bool {
+        self.notes
+    }
 }
 
 pub(super) fn install(rig: &mut Rig, slot: u32, processor: ProcessorBox) {
@@ -85,7 +111,7 @@ pub(super) fn instrument_song(notes: Vec<studio_core::RenderNote>) -> RenderSong
     song
 }
 
-fn kinds(log: &Log) -> Vec<(u64, &'static str)> {
+pub(super) fn kinds(log: &Log) -> Vec<(u64, &'static str)> {
     log.lock()
         .unwrap()
         .iter()
@@ -96,6 +122,7 @@ fn kinds(log: &Log) -> Vec<(u64, &'static str)> {
                 EventKind::AllNotesOff => "all off",
                 EventKind::Param { .. } => "param",
                 EventKind::PitchBend { .. } => "bend",
+                EventKind::NoteExpression(_) => "expression",
             };
             (*frame, name)
         })
@@ -148,6 +175,92 @@ fn live_notes_and_params_reach_an_idle_instrument() {
     assert_eq!(kinds(&log), [(0, "on"), (512, "param"), (1024, "off")]);
 }
 
+/// Each expression event the probe saw: frame, key, kind and value.
+fn expressions(log: &Log) -> Vec<(u64, u8, ExpressionKind, f32)> {
+    log.lock()
+        .unwrap()
+        .iter()
+        .filter_map(|(frame, kind)| match kind {
+            EventKind::NoteExpression(event) => Some((*frame, event.key, event.kind, event.value)),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn live_expression_reaches_only_the_held_key() {
+    let log = Log::default();
+    let mut rig = Rig::new(instrument_song(Vec::new()));
+    install(&mut rig, 0, Probe::boxed(&log, false, 1.0, 0.0));
+    let bend = |key| EngineCommand::NoteExpression {
+        channel: 0,
+        key,
+        kind: ExpressionKind::Bend,
+        value: 1.5,
+    };
+    // Nothing holds the key yet.
+    rig.send(bend(60));
+    for key in [60, 64] {
+        rig.send(EngineCommand::NoteOn {
+            channel: 0,
+            key,
+            velocity: 1.0,
+        });
+    }
+    rig.send(bend(64));
+    rig.left(512);
+    assert_eq!(expressions(&log), [(0, 64, ExpressionKind::Bend, 1.5)]);
+}
+
+#[test]
+fn scheduled_curves_bend_each_note_on_its_own() {
+    let curve = |id: u64, to: f32| RenderCurve {
+        key: CurveKey {
+            pattern: PatternId(1),
+            channel: ChannelId(1),
+            note: NoteId(id),
+        },
+        curves: Arc::new(NoteCurves {
+            bend: [(0, 0.0), (16, to)]
+                .map(|(at, value)| CurvePoint {
+                    at: Tick(at),
+                    value,
+                })
+                .to_vec(),
+            ..NoteCurves::default()
+        }),
+    };
+    let voice = |key, curve| RenderNote {
+        key,
+        curve,
+        ..note(0, 32, 0)
+    };
+    let mut song = instrument_song(vec![
+        voice(60, Some(0)),
+        voice(64, Some(1)),
+        voice(67, None),
+    ]);
+    song.curves = vec![curve(1, 2.0), curve(2, -4.0)];
+    let log = Log::default();
+    let mut rig = Rig::new(song);
+    install(&mut rig, 0, Probe::boxed(&log, false, 1.0, 0.0));
+    rig.send(EngineCommand::Play);
+    rig.left(40 * TICK);
+    let seen = expressions(&log);
+    for (key, to) in [(60, 2.0_f32), (64, -4.0)] {
+        let bends: Vec<_> = seen.iter().filter(|(_, k, ..)| *k == key).collect();
+        assert!(bends.len() > 10, "{key} has {} steps", bends.len());
+        for (frame, _, kind, value) in &bends {
+            assert_eq!(*kind, ExpressionKind::Bend);
+            let expected = to * (*frame as f32 / (16 * TICK) as f32).min(1.0);
+            assert!((value - expected).abs() < 1e-3, "{value} vs {expected}");
+        }
+        let (_, _, _, last) = bends[bends.len() - 1];
+        assert!((last - to).abs() < 0.01, "{key} ends at {last}");
+    }
+    assert!(seen.iter().all(|(_, key, ..)| *key != 67));
+}
+
 #[test]
 fn stop_and_panic_end_instrument_notes() {
     let log = Log::default();
@@ -167,6 +280,120 @@ fn stop_and_panic_end_instrument_notes() {
 }
 
 #[test]
+fn stop_and_pause_end_live_notes() {
+    for halt in [EngineCommand::Stop, EngineCommand::Pause] {
+        let log = Log::default();
+        let mut rig = Rig::new(instrument_song(Vec::new()));
+        install(&mut rig, 0, Probe::boxed(&log, false, 1.0, 0.0));
+        rig.send(EngineCommand::Play);
+        rig.send(EngineCommand::NoteOn {
+            channel: 0,
+            key: 60,
+            velocity: 1.0,
+        });
+        rig.left(512);
+        rig.send(halt);
+        assert_eq!(rig.left(512)[511], 0.0);
+        // The key's own note off, arriving late, sends nothing more.
+        rig.send(EngineCommand::NoteOff {
+            channel: 0,
+            key: 60,
+        });
+        rig.left(512);
+        assert_eq!(kinds(&log), [(0, "on"), (512, "off")]);
+    }
+}
+
+#[test]
+fn stop_ends_live_sampler_notes() {
+    let mut rig = Rig::new(song(Vec::new()));
+    rig.send(EngineCommand::NoteOn {
+        channel: 0,
+        key: 60,
+        velocity: 1.0,
+    });
+    assert!(rig.left(512)[511] > 0.0);
+    rig.send(EngineCommand::Stop);
+    let out = rig.left(RATE as usize / 2);
+    assert_eq!(out[out.len() - 1], 0.0);
+}
+
+#[test]
+fn a_swap_that_reroutes_a_live_note_ends_it() {
+    let log = Log::default();
+    let other = Log::default();
+    let mut rig = Rig::new(instrument_song(Vec::new()));
+    install(&mut rig, 0, Probe::boxed(&log, false, 1.0, 0.0));
+    install(&mut rig, 1, Probe::boxed(&other, false, 1.0, 0.0));
+    rig.send(EngineCommand::NoteOn {
+        channel: 0,
+        key: 60,
+        velocity: 1.0,
+    });
+    rig.left(512);
+    // An edit that keeps channel 0 on slot 0 leaves the note alone.
+    rig.send(EngineCommand::SwapSong(Box::new(instrument_song(
+        Vec::new(),
+    ))));
+    rig.left(512);
+    assert_eq!(kinds(&log), [(0, "on")]);
+    // The channels swap places: a note off for channel 0 now reaches slot 1,
+    // and slot 0 plays on as channel 1.
+    let mut moved = instrument_song(Vec::new());
+    let mut second = moved.channels[0].clone();
+    moved.channels[0].instrument = Some(1);
+    second.instrument = Some(0);
+    moved.channels.push(second);
+    rig.send(EngineCommand::SwapSong(Box::new(moved)));
+    rig.left(512);
+    assert_eq!(kinds(&log), [(0, "on"), (1024, "off")]);
+    assert!(kinds(&other).is_empty());
+}
+
+/// A Step Bass with its sequencer on, built the way the app builds it.
+fn step_bass() -> ProcessorBox {
+    let factory = studio_plugin::builtin::factories()
+        .into_iter()
+        .find(|factory| factory.info().id.0 == studio_plugin::builtin::STEPBASS_ID)
+        .unwrap();
+    let setup = ProcessSetup {
+        sample_rate: RATE,
+        max_block_frames: crate::config::MAX_BLOCK_FRAMES,
+    };
+    let mut instance = factory
+        .create_prepared(&Default::default(), &setup)
+        .unwrap();
+    let sequencer = instance
+        .controller
+        .params()
+        .iter()
+        .find(|param| param.name == "Sequencer")
+        .unwrap()
+        .id;
+    instance.processor.set_param(sequencer, 1.0);
+    ProcessorBox(instance.processor)
+}
+
+#[test]
+fn a_held_step_bass_key_falls_silent_after_stop() {
+    let mut rig = Rig::new(instrument_song(Vec::new()));
+    install(&mut rig, 0, step_bass());
+    rig.send(EngineCommand::Play);
+    rig.send(EngineCommand::NoteOn {
+        channel: 0,
+        key: 36,
+        velocity: 1.0,
+    });
+    let playing = rig.left(RATE as usize);
+    assert!(playing.iter().any(|sample| sample.abs() > 0.01));
+    // The key's note off never arrives.
+    rig.send(EngineCommand::Stop);
+    let stopped = rig.left(RATE as usize * 10);
+    let tail = RATE as usize / 5;
+    assert!(stopped[tail..].iter().all(|sample| *sample == 0.0));
+}
+
+#[test]
 fn effects_run_in_chain_order_before_the_fader() {
     let log = Log::default();
     let mut plain = song(vec![note(0, 300, 0)]);
@@ -174,10 +401,10 @@ fn effects_run_in_chain_order_before_the_fader() {
     assert!((dry - LEVEL * std::f32::consts::FRAC_1_SQRT_2).abs() < 1e-4);
 
     plain.mixer[1].volume = 0.5;
-    plain.mixer[1].effects[0] = Some(RenderEffect { slot: 3, mix: 1.0 });
-    plain.mixer[1].effects[1] = Some(RenderEffect { slot: 4, mix: 1.0 });
+    plain.mixer[1].effects[0] = Some(RenderEffect::on(3, 1.0));
+    plain.mixer[1].effects[1] = Some(RenderEffect::on(4, 1.0));
     // An empty slot passes audio through.
-    plain.mixer[1].effects[2] = Some(RenderEffect { slot: 5, mix: 1.0 });
+    plain.mixer[1].effects[2] = Some(RenderEffect::on(5, 1.0));
     let mut rig = Rig::new(plain);
     install(&mut rig, 3, Probe::boxed(&log, true, 2.0, 0.0));
     install(&mut rig, 4, Probe::boxed(&log, true, 1.0, 0.1));
@@ -193,7 +420,7 @@ fn effect_mix_blends_with_the_dry_signal() {
     let log = Log::default();
     let mut half = song(vec![note(0, 300, 0)]);
     let dry = Rig::playing(half.clone()).left(2_000)[1_999];
-    half.mixer[1].effects[0] = Some(RenderEffect { slot: 0, mix: 0.5 });
+    half.mixer[1].effects[0] = Some(RenderEffect::on(0, 0.5));
     let mut rig = Rig::new(half);
     install(&mut rig, 0, Probe::boxed(&log, true, 0.0, 0.0));
     rig.send(EngineCommand::Play);
@@ -273,7 +500,7 @@ fn non_finite_effect_output_preserves_the_dry_signal() {
     for broken in [f32::NAN, f32::INFINITY] {
         for mix in [0.0, 0.5, 1.0] {
             let mut effected = plain.clone();
-            effected.mixer[1].effects[0] = Some(RenderEffect { slot: 0, mix });
+            effected.mixer[1].effects[0] = Some(RenderEffect::on(0, mix));
             let mut rig = Rig::new(effected);
             install(&mut rig, 0, Probe::boxed(&log, true, 1.0, broken));
             rig.send(EngineCommand::Play);
@@ -382,4 +609,75 @@ fn porta_and_slide_notes_reach_the_instrument_with_their_glide() {
             (72, NoteGlide::Slide { frames }),
         ]
     );
+}
+
+/// A note's fine pitch reaches the instrument on its note on only.
+#[test]
+fn fine_pitch_reaches_the_instrument_on_the_note_on() {
+    let log = Log::default();
+    let detuned = studio_core::RenderNote {
+        fine_pitch: 50.0,
+        ..note(4, 4, 0)
+    };
+    let plain = note(12, 4, 0);
+    let mut rig = Rig::new(instrument_song(vec![detuned, plain]));
+    install(&mut rig, 0, Probe::boxed(&log, false, 1.0, 0.0));
+    rig.send(EngineCommand::Play);
+    rig.left(RATE as usize / 4);
+    let pitches: Vec<(&str, f32)> = log
+        .lock()
+        .unwrap()
+        .iter()
+        .filter_map(|(_, kind)| match kind {
+            EventKind::NoteOn(note) => Some(("on", note.fine_pitch)),
+            EventKind::NoteOff(note) => Some(("off", note.fine_pitch)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        pitches,
+        [("on", 50.0), ("off", 0.0), ("on", 0.0), ("off", 0.0)]
+    );
+}
+
+/// Always too late. Keeps the deadlines it got.
+struct Late(Arc<Mutex<Vec<Instant>>>);
+
+impl Processor for Late {
+    fn prepare(&mut self, _: &ProcessSetup) {}
+    fn reset(&mut self) {}
+    fn process(&mut self, _: &mut ProcessBlock<'_>) {}
+    fn set_param(&mut self, _: ParamId, _: f64) {}
+
+    fn set_deadline(&mut self, deadline: Instant) {
+        self.0.lock().unwrap().push(deadline);
+    }
+
+    fn missed_deadline(&self) -> bool {
+        true
+    }
+}
+
+#[test]
+fn late_processors_share_a_deadline_and_count_one_xrun_per_callback() {
+    let deadlines = Arc::default();
+    let mut song = instrument_song(Vec::new());
+    let mut second = song.channels[0].clone();
+    second.instrument = Some(1);
+    song.channels.push(second);
+    let mut rig = Rig::new(song);
+    for slot in [0, 1] {
+        let late = Late(Arc::clone(&deadlines));
+        install(&mut rig, slot, ProcessorBox(Box::new(late)));
+    }
+    let before = rig.state().xruns;
+    let started = Instant::now();
+    rig.left(MAX_BLOCK_FRAMES);
+    rig.left(MAX_BLOCK_FRAMES);
+    let deadlines = deadlines.lock().unwrap().clone();
+    assert_eq!(deadlines.len(), 4);
+    assert_eq!(deadlines[0], deadlines[1]);
+    assert_eq!(deadlines[2], deadlines[3]);
+    assert!(deadlines[0] > started && deadlines[2] > deadlines[0]);
+    assert_eq!(rig.state().xruns - before, 2);
 }

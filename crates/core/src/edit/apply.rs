@@ -107,8 +107,12 @@ fn apply_one(project: &mut Project, edit: Edit) -> Result<Edit, EditError> {
             value,
         } => effects::set_param(project, target, param, value),
         Edit::SetProcessor { target, config } => effects::set_processor(project, target, config),
+        Edit::SetProcessorSandbox { target, sandbox } => {
+            effects::set_sandbox(project, target, sandbox)
+        }
         Edit::SetTempo { tempo } => Ok(settings::set_tempo(project, tempo)),
         Edit::SetTimeSignature { signature } => settings::set_time_signature(project, signature),
+        Edit::SetMpe { mpe } => settings::set_mpe(project, mpe),
         Edit::SetSwing { swing } => settings::set_swing(project, swing),
         Edit::SetControllerLinks { links } => settings::set_controller_links(project, links),
         Edit::SetProjectInfo { author, info } => {
@@ -117,6 +121,7 @@ fn apply_one(project: &mut Project, edit: Edit) -> Result<Edit, EditError> {
         Edit::AddSample { sample } => settings::add_sample(project, sample),
         Edit::RemoveSample { id } => settings::remove_sample(project, id),
         Edit::SetPanelLayout { layout } => Ok(settings::set_panel_layout(project, layout)),
+        Edit::SetPitchEdit { clip, edit } => Ok(settings::set_pitch_edit(project, clip, edit)),
         Edit::Batch { label, edits } => batch(project, label, edits),
     }
 }

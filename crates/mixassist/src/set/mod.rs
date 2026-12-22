@@ -225,6 +225,7 @@ pub fn set_plan(
             },
             points: volume_points(span, level, request.curve),
             place,
+            pattern: None,
         })?;
         if let (Some(filter), Some(slot)) = (&filter, layout.filters[position]) {
             let cutoff = filter.params.id(FILTER_CUTOFF)?;
@@ -249,6 +250,7 @@ pub fn set_plan(
                 },
                 points: bass_swap_points(span, filter.open, filter.closed),
                 place,
+                pattern: None,
             })?;
         }
     }
