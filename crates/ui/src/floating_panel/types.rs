@@ -2,7 +2,7 @@
 
 use std::rc::Rc;
 
-use gpui::{AnyView, App, ClickEvent, Pixels, Point, SharedString, Window};
+use gpui::{AnyView, App, ClickEvent, FocusHandle, Pixels, Point, SharedString, Window};
 use studio_core::PanelGeometry;
 
 /// Called when the title bar menu triangle is clicked.
@@ -28,6 +28,11 @@ pub struct FloatingPanel {
     pub(crate) header: Option<AnyView>,
     pub(crate) on_menu: Option<MenuHandler>,
     pub(crate) state: PanelWindowState,
+    /// Around the title bar and the content.
+    pub(super) focus_handle: FocusHandle,
+    /// Where the panel's controls come in the tab order. It must not follow
+    /// the stacking, which changes as panels take the focus.
+    pub(super) tab_order: isize,
     pub(super) gesture: Option<Gesture>,
 }
 

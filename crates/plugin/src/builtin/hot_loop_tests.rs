@@ -31,11 +31,16 @@ fn instrument_cost(id: &str, events: &[Event]) {
 }
 
 fn effect_cost(name: &str, factory: &dyn ProcessorFactory) {
+    effect_cost_with(name, factory, &[]);
+}
+
+/// `effect_cost` with saved parameter values.
+fn effect_cost_with(name: &str, factory: &dyn ProcessorFactory, params: &[(u32, f64)]) {
     let left = noise(0.5, FRAMES, 3);
     let right = noise(0.5, FRAMES, 5);
     let ns = (0..RUNS)
         .map(|_| {
-            let mut rig = Rig::new(factory);
+            let mut rig = Rig::with_state(factory, params);
             let start = std::time::Instant::now();
             std::hint::black_box(rig.run(&left, &right));
             start.elapsed().as_nanos() as f64 / FRAMES as f64
@@ -72,4 +77,21 @@ fn hot_loop_plate() {
 #[ignore = "timing, run by hand in release"]
 fn hot_loop_reverb() {
     effect_cost("reverb", &super::reverb::factory());
+}
+
+#[test]
+#[ignore = "timing, run by hand in release"]
+fn hot_loop_multiband() {
+    let factory = super::multiband::factory();
+    effect_cost("multiband", &factory);
+    // Five bands, Sidechain on External, and Upward at 75% on each band.
+    let mut busy = vec![(1, 5.0), (12, 1.0)];
+    busy.extend((0..5).map(|band| (201 + band * 10, 0.75)));
+    effect_cost_with("multiband, all on", &factory, &busy);
+}
+
+#[test]
+#[ignore = "timing, run by hand in release"]
+fn hot_loop_maximizer() {
+    effect_cost("maximizer", &super::maximizer::factory());
 }

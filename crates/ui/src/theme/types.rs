@@ -133,6 +133,9 @@ pub struct ThemeColors {
     pub black_key: Hsla,
     /// Finished work and other good news.
     pub success: Hsla,
+    /// Line around the control that holds the keyboard focus. The accent,
+    /// made legible on every surface a control sits on.
+    pub focus: Hsla,
 }
 
 /// Size tokens.

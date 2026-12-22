@@ -8,7 +8,7 @@ pub use config::{BROWSER_KEY, BROWSER_KEY_LABEL};
 
 /// Bindings of the widgets.
 pub fn key_bindings() -> Vec<KeyBinding> {
-    Vec::new()
+    crate::control::key_bindings()
 }
 
 /// Builds a static GPUI shortcut with Cmd on macOS and Ctrl elsewhere.

@@ -61,6 +61,7 @@ impl ParamEditor {
             layout: None,
             visual: None,
             prism: PrismState::default(),
+            slicer: Default::default(),
             refresh: None,
             analyzer_refresh: None,
             _subscriptions: [
@@ -141,7 +142,7 @@ impl Render for ParamEditor {
         let bar = self.wrapper_bar(&config, window_state, colors, cx);
         let browser = self.browser_panel(colors, cx);
         let sampler = self.sampler_row(&config, colors, cx);
-        let slicer = self.slicer_row(&config, colors, cx);
+        let slicer = self.slicer_rows(&config, colors, cx);
         let pads = self.pads_row(&config, cx);
         let atlas = self.atlas_rows(&config, cx);
         // Prism shows its files on a page of its own editor.

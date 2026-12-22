@@ -579,6 +579,17 @@ fn live_mode_talks_to_the_app_and_falls_back_when_it_quits() {
         json!({"pattern": pattern, "channel": slicer}),
     );
     assert_eq!(dumped["notes"].as_array().unwrap().len(), 4, "{dumped}");
+    let recut = client.call(
+        "load_slicer_loop",
+        json!({"channel": slicer,
+               "slicing": {"mode": "markers", "starts_secs": [0.0, 0.5]}}),
+    );
+    assert_eq!(recut["starts_secs"], json!([0.0, 0.5]), "{recut}");
+    let shuffled = client.call(
+        "dump_slices",
+        json!({"pattern": pattern, "channel": slicer, "shuffle": 1}),
+    );
+    assert_eq!(shuffled["notes"].as_array().unwrap().len(), 2, "{shuffled}");
     let pads = client.call(
         "add_instrument_channel",
         json!({"processor": "openstudio.pads"}),

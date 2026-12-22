@@ -255,6 +255,10 @@ pub struct ChannelSummary {
     /// Rack filter group; left out when unsorted.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub group: Option<String>,
+    /// Loop Slicer: start of each slice in seconds; left out for any other
+    /// channel.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub slices_secs: Vec<f64>,
 }
 
 /// What a channel plays.

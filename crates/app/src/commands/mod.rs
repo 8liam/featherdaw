@@ -6,5 +6,5 @@ mod config;
 mod keys;
 mod types;
 
-pub(crate) use catalog::{commands, shortcut_groups};
+pub(crate) use catalog::{commands, matching_shortcuts, shortcut_groups};
 pub(crate) use types::CommandInfo;

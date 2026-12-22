@@ -9,6 +9,9 @@ pub(super) const OUTSIDE_ALPHA: f32 = 0.3;
 pub(super) const REGION_ALPHA: f32 = 0.22;
 /// Width of the start and end markers.
 pub(super) const MARKER_WIDTH: f32 = 2.0;
+/// Width of a slice marker, and of the grip on top of it.
+pub(super) const SLICE_WIDTH: f32 = 1.0;
+pub(super) const SLICE_GRIP: f32 = 5.0;
 /// Size of the flag on top of a marker.
 pub(super) const FLAG: f32 = 6.0;
 /// Height of the loop bar along the top.

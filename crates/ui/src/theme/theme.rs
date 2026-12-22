@@ -8,6 +8,7 @@ use super::component::apply;
 use super::config::{
     CLASSIC, DARK, LAGOON, LIGHT, SELECTION_ALPHA, TIMELINE_SELECTION_ALPHA, sizes,
 };
+use super::contrast::legible_on;
 use super::types::{Palette, Theme, ThemeColors, ThemeSizes, ThemeStatus};
 
 /// Registers the theme global with the default theme. Call after `gpui::init`
@@ -100,6 +101,14 @@ impl Theme {
     }
 
     pub(super) fn new(palette: &Palette) -> Self {
+        let surfaces = [
+            palette.background,
+            palette.panel,
+            palette.panel_header,
+            palette.title_bar,
+            palette.tool_face,
+        ];
+        let accent = hex(palette.accent);
         Self {
             colors: ThemeColors {
                 background: hex(palette.background),
@@ -110,7 +119,7 @@ impl Theme {
                 hover: hex(palette.hover),
                 text: hex(palette.text),
                 text_muted: hex(palette.text_muted),
-                accent: hex(palette.accent),
+                accent,
                 accent_hover: hex(palette.accent_hover),
                 accent_active: hex(palette.accent_active),
                 accent_ink: hex(palette.accent_ink),
@@ -155,6 +164,9 @@ impl Theme {
                 white_key: hex(palette.white_key),
                 black_key: hex(palette.black_key),
                 success: hex(palette.success),
+                focus: surfaces
+                    .into_iter()
+                    .fold(accent, |ink, surface| legible_on(ink, hex(surface))),
             },
             sizes: ThemeSizes {
                 toolbar_height: px(sizes::TOOLBAR_HEIGHT),

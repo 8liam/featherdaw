@@ -82,7 +82,7 @@ pub(super) fn display_size(display: &Display) -> ItemSize {
         Display::Envelope { .. } | Display::Curve(_) | Display::Points { .. } => {
             ItemSize::stretch(DISPLAY_MIN_WIDTH, DISPLAY_WIDTH, DISPLAY_HEIGHT)
         }
-        Display::Analyzer(_) => {
+        Display::Analyzer(_) | Display::Crossovers { .. } => {
             ItemSize::stretch(DISPLAY_MIN_WIDTH, DISPLAY_WIDTH, ANALYZER_HEIGHT)
         }
         Display::Wave(_) => ItemSize::stretch(WAVE_MIN_WIDTH, WAVE_WIDTH, DISPLAY_HEIGHT),
@@ -115,6 +115,7 @@ pub(super) fn fills_height(display: &Display) -> bool {
         | Display::Curve(_)
         | Display::Points { .. }
         | Display::Analyzer(_)
+        | Display::Crossovers { .. }
         | Display::Wave(_)
         | Display::Frames { .. }
         | Display::Sample(_) => true,

@@ -9,7 +9,8 @@ use gpui::component::{Disableable as _, Sizable as _};
 use gpui::{
     App, Bounds, Context, FocusHandle, Focusable, InteractiveElement as _, IntoElement,
     MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement as _, Render,
-    ScrollEvent, SharedString, Styled as _, Window, canvas, div, px,
+    ScrollEvent, SharedString, StatefulInteractiveElement as _, Styled as _, Window, canvas, div,
+    px,
 };
 use studio_media::edit::FrameRange;
 use studio_state::AppState;
@@ -157,7 +158,7 @@ impl AudioEditor {
             DELETE => Some(Rc::new(Delete)),
             _ => None,
         };
-        Button::new(id)
+        studio_ui::button(id)
             .xsmall()
             .label(label)
             .action_tip(tooltip, action)
@@ -243,7 +244,10 @@ impl Render for AudioEditor {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let colors = studio_ui::theme(cx).colors;
         let root = div()
+            .id("audio-editor")
             .key_context(KEY_CONTEXT)
+            .role(gpui::Role::Group)
+            .aria_label(AUDIO_EDITOR_TITLE)
             .track_focus(&self.focus)
             .on_action(cx.listener(|this, _: &Undo, _, cx| this.undo(cx)))
             .on_action(cx.listener(|this, _: &Redo, _, cx| this.redo(cx)))

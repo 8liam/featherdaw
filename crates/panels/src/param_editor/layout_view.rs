@@ -6,9 +6,9 @@ use std::collections::HashMap;
 use gpui::component::Sizable as _;
 use gpui::component::button::Button;
 use gpui::component::menu::{ContextMenuExt as _, DropdownMenu as _, PopupMenuItem};
-use gpui::component::tab::{Tab as TabItem, TabBar};
+use gpui::component::tab::TabBar;
 use gpui::{
-    AnyElement, App, Context, InteractiveElement as _, IntoElement, ParentElement as _,
+    AnyElement, App, Context, InteractiveElement as _, IntoElement, ParentElement as _, Role,
     SharedString, StatefulInteractiveElement as _, Styled as _, div, prelude::FluentBuilder as _,
     px,
 };
@@ -20,6 +20,7 @@ use studio_plugin::layout::{
 use studio_plugin::visual::MeterReading;
 use studio_plugin::{ParamDescriptor, ParamId, ParamKind, ProcessorConfig, Readout};
 use studio_state::{AppState, create_automation_clip};
+use studio_ui::ControlExt as _;
 use studio_ui::{
     ContextAction, CurveView, Fader, KeyStrip, Knob, KnobSize, Lcd, LcdSize, SampleView, StepStrip,
     StripStep, ThemeColors,
@@ -34,6 +35,7 @@ use super::measure::{
     columns, display_size, fills_height, grid_width, is_control_row, section_size, span,
 };
 use super::point_view::{PointParams, point_curve};
+use super::split_view::split_curve;
 use super::types::ParamEditor;
 use crate::automation_menu::{CREATE_AUTOMATION, automation_action, link_action};
 
@@ -143,7 +145,7 @@ impl ParamEditor {
                 .small()
                 .underline()
                 .selected_index(selected)
-                .children(titles.into_iter().map(|title| TabItem::new().label(title)))
+                .children(titles.into_iter().map(|title| studio_ui::tab(title, cx)))
                 .on_click(cx.listener(|this, index: &usize, _, cx| {
                     this.tab = *index;
                     cx.notify();
@@ -235,7 +237,8 @@ fn displays(page: &Tab) -> impl Iterator<Item = &Display> {
 
 /// Whether `page` shows a live analyzer, which reads the spectrum.
 fn has_analyzer(page: &Tab) -> bool {
-    displays(page).any(|display| matches!(display, Display::Analyzer(_)))
+    displays(page)
+        .any(|display| matches!(display, Display::Analyzer(_) | Display::Crossovers { .. }))
 }
 
 /// Whether `page` shows a live display, which needs regular repaints.
@@ -292,9 +295,16 @@ pub(super) fn param_text(
 
 fn section_box(index: usize, section: &Section, values: &Values<'_>) -> AnyElement {
     let colors = values.colors;
-    let enable = section
-        .enable
-        .map(|id| led((ENABLE_ID, index), values.key, id, values.value(id), colors));
+    let enable = section.enable.map(|id| {
+        led(
+            (ENABLE_ID, index),
+            values.key,
+            id,
+            section.title.to_string().into(),
+            values.value(id),
+            colors,
+        )
+    });
     let header = div()
         .flex()
         .items_center()
@@ -471,6 +481,21 @@ fn item_element(item: &Item, fill: bool, values: &Values<'_>) -> AnyElement {
             let imported = values.imported.get(oscillator).map(AsRef::as_ref);
             frame_stack(draw(&|id| values.value(id), imported), values.colors, fill)
         }
+        Item::Display(Display::Crossovers { draw, splits }) => {
+            let value = |id| values.value(id);
+            let params = splits(&value)
+                .iter()
+                .filter_map(|id| values.params.get(id).copied().cloned())
+                .collect();
+            split_curve(
+                values.key,
+                draw(&value),
+                values.spectrum.clone(),
+                params,
+                value,
+                fill,
+            )
+        }
         Item::Display(Display::Points { draw, handles }) => {
             let value = |id| values.value(id);
             let points = handles
@@ -522,6 +547,7 @@ fn item_element(item: &Item, fill: bool, values: &Values<'_>) -> AnyElement {
                 Display::Curve(draw)
                 | Display::Points { draw, .. }
                 | Display::Analyzer(draw)
+                | Display::Crossovers { draw, .. }
                 | Display::Wave(draw)
                 | Display::Graph { draw, .. } => draw(&|id| values.value(id)),
                 Display::Steps(_)
@@ -557,7 +583,7 @@ fn control_element(control: &Control, values: &Values<'_>) -> AnyElement {
             colors,
         ),
         Widget::Slider => labeled(
-            slider(key, param, value).into_any_element(),
+            slider(key, param, value, text.clone()).into_any_element(),
             label,
             text,
             CELL_WIDTH,
@@ -592,7 +618,14 @@ fn control_element(control: &Control, values: &Values<'_>) -> AnyElement {
                 .items_center()
                 .justify_center()
                 .gap(px(CONTROL_GAP))
-                .child(led((TOGGLE_ID, id.0 as usize), key, id, value, colors))
+                .child(led(
+                    (TOGGLE_ID, id.0 as usize),
+                    key,
+                    id,
+                    label.clone().into(),
+                    value,
+                    colors,
+                ))
                 .child(div().text_xs().child(label))
                 .into_any_element();
             automatable(key, id, toggle)
@@ -713,6 +746,7 @@ pub(super) fn knob(key: ProcessorKey, param: ParamDescriptor, value: f64) -> Kno
     Knob::new((PARAM_ID, id.0 as usize), param.to_normalized(value) as f32)
         .default_value(param.to_normalized(param.default) as f32)
         .bipolar(bipolar)
+        .step(setting_step(&param))
         .size(KnobSize::Large)
         .label(param.name.to_string().into())
         .context_action(automation(key, id))
@@ -727,9 +761,23 @@ pub(super) fn knob(key: ProcessorKey, param: ParamDescriptor, value: f64) -> Kno
         })
 }
 
-pub(super) fn slider(key: ProcessorKey, param: ParamDescriptor, value: f64) -> Fader {
+/// Distance on a control between two settings of `param`, or zero for one
+/// that takes any value.
+fn setting_step(param: &ParamDescriptor) -> f32 {
+    let span = (param.max - param.min).abs();
+    if param.is_discrete() && span > 0.0 {
+        span.recip() as f32
+    } else {
+        0.0
+    }
+}
+
+pub(super) fn slider(key: ProcessorKey, param: ParamDescriptor, value: f64, text: String) -> Fader {
     let (live, id) = (param.clone(), param.id);
     Fader::new((PARAM_ID, id.0 as usize), param.to_normalized(value) as f32)
+        .label(param.name.to_string())
+        .value_text(move |_| text.clone().into())
+        .step(setting_step(&param))
         .default_value(param.to_normalized(param.default) as f32)
         .height(px(SLIDER_HEIGHT))
         .context_action(automation(key, id))
@@ -752,6 +800,7 @@ pub(super) fn lcd(key: ProcessorKey, param: ParamDescriptor, text: String) -> An
         (param.max - param.min) / LCD_CONTINUOUS_STEPS
     };
     let id = param.id;
+    let name = param.name.to_string();
     let change = move |delta: i32, cx: &mut App| {
         // Read the value now: drags send many steps before a render.
         let current = AppState::global(cx)
@@ -768,6 +817,7 @@ pub(super) fn lcd(key: ProcessorKey, param: ParamDescriptor, text: String) -> An
     };
     let drag = change.clone();
     Lcd::new((LCD_ID, id.0 as usize), text.into())
+        .label(name)
         .min_chars(LCD_CHARS)
         .size(LcdSize::Compact)
         .on_drag(move |delta, _, cx| drag(delta, cx))
@@ -810,7 +860,7 @@ fn choice_button(
     };
     let selected = (value - param.min).round().max(0.0) as usize;
     let min = param.min;
-    size(Button::new((CHOICE_ID, id.0 as usize)).xsmall())
+    size(studio_ui::button((CHOICE_ID, id.0 as usize)).xsmall())
         .label(text)
         .dropdown_caret(true)
         .dropdown_menu(move |mut menu, _, _| {
@@ -832,6 +882,7 @@ pub(super) fn led(
     element: impl Into<gpui::ElementId>,
     key: ProcessorKey,
     id: ParamId,
+    label: SharedString,
     value: f64,
     colors: ThemeColors,
 ) -> AnyElement {
@@ -845,6 +896,9 @@ pub(super) fn led(
         .border_color(colors.border)
         .bg(if on { colors.led_on } else { colors.led_off })
         .cursor_pointer()
+        .control_in(Role::Switch, colors)
+        .aria_label(label)
+        .aria_toggled(on.into())
         .on_click(move |_, _, cx| set(key, id, if on { 0.0 } else { 1.0 }, cx))
         .into_any_element()
 }

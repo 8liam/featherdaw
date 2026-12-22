@@ -37,6 +37,14 @@ pub(crate) struct LoadedPreset {
 
 /// Undo label of loading a Loop Slicer loop.
 pub(crate) const LOAD_LOOP: &str = "Load loop";
+/// Undo label of cutting the loaded loop again.
+pub(crate) const SLICE_LOOP: &str = "Slice loop";
+/// Undo label of adding, moving or removing a slice marker.
+pub(crate) const EDIT_MARKERS: &str = "Edit slice markers";
+/// Undo label of sending a slice to the playlist.
+pub(crate) const PLACE_SLICE: &str = "Send slice to playlist";
+pub(crate) const MISSING_LOOP: &str = "The loop file is missing.";
+pub(crate) const NO_TRACK: &str = "The playlist has no track for the slice.";
 /// Undo label of loading a Drum Pads sample.
 pub(crate) const LOAD_PAD: &str = "Load pad sample";
 /// Undo label of dumping slices to the piano roll.

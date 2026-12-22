@@ -6,12 +6,11 @@ use studio_ui::TooltipExt as _;
 
 use gpui::component::Sizable as _;
 use gpui::component::WindowExt as _;
-use gpui::component::button::Button;
 use gpui::component::menu::{DropdownMenu as _, PopupMenuItem};
 
 use gpui::{
     AnyElement, App, Context, Div, InteractiveElement as _, IntoElement, ParentElement as _,
-    PathPromptOptions, SharedString, Stateful, StatefulInteractiveElement as _, Styled as _,
+    PathPromptOptions, Role, SharedString, Stateful, StatefulInteractiveElement as _, Styled as _,
     Window, div, prelude::FluentBuilder as _, px,
 };
 use studio_core::ProcessorKey;
@@ -23,6 +22,7 @@ use studio_plugin::builtin::{
 use studio_plugin::{ProcessorConfig, RandomAmount};
 use studio_project::{list_presets, load_preset};
 use studio_state::{AppState, DraggedSample};
+use studio_ui::ControlExt as _;
 use studio_ui::{FlGlyph, FlIcon, ThemeColors};
 
 use super::compare::Slot;
@@ -44,7 +44,7 @@ impl ParamEditor {
         let processor = config.processor.clone();
         let current = self.current.as_ref().map(|loaded| loaded.path.clone());
         let label = self.preset_label(config);
-        let menu = Button::new(PRESET_MENU)
+        let menu = studio_ui::button(PRESET_MENU)
             .xsmall()
             .w(px(PRESET_MENU_WIDTH))
             .label(label)
@@ -102,14 +102,8 @@ impl ParamEditor {
         let key = self.key;
         let title = self.title.clone();
         let detach = window_state.map(|open| {
-            glyph_button(
-                DETACH_ID,
-                FlIcon::Detach,
-                PLUGIN_WINDOW_TOOLTIP,
-                open,
-                colors,
-            )
-            .on_click(move |_, _, cx| toggle_plugin_window(key, &title, cx))
+            glyph_button(DETACH_ID, FlIcon::Detach, PLUGIN_WINDOW_TOOLTIP, open, cx)
+                .on_click(move |_, _, cx| toggle_plugin_window(key, &title, cx))
         });
         div()
             .flex()
@@ -136,7 +130,7 @@ impl ParamEditor {
                     FlIcon::Browser,
                     BROWSE_TOOLTIP,
                     self.browser.is_some(),
-                    colors,
+                    cx,
                 )
                 .on_click(cx.listener(|this, _, window, cx| this.toggle_browser(window, cx))),
             )
@@ -146,30 +140,30 @@ impl ParamEditor {
                     FlIcon::Previous,
                     PREVIOUS_TOOLTIP,
                     false,
-                    colors,
+                    cx,
                 )
                 .on_click(cx.listener(|this, _, _, cx| this.step(-1, cx))),
             )
             .child(menu)
             .child(
-                glyph_button("preset-next", FlIcon::Next, NEXT_TOOLTIP, false, colors)
+                glyph_button("preset-next", FlIcon::Next, NEXT_TOOLTIP, false, cx)
                     .on_click(cx.listener(|this, _, _, cx| this.step(1, cx))),
             )
-            .child(self.compare_buttons(colors, cx))
+            .child(self.compare_buttons(cx))
             .child(self.random_menu())
             .children(detach)
             .child(
-                glyph_button(CLOSE_ID, FlIcon::Close, CLOSE_TOOLTIP, false, colors)
+                glyph_button(CLOSE_ID, FlIcon::Close, CLOSE_TOOLTIP, false, cx)
                     .on_click(|_, window, cx| window.close_dialog(cx)),
             )
             .into_any_element()
     }
 
     /// The A and B compare buttons and the copy button between them.
-    fn compare_buttons(&self, colors: ThemeColors, cx: &mut Context<Self>) -> AnyElement {
+    fn compare_buttons(&self, cx: &mut Context<Self>) -> AnyElement {
         let active = self.ab.active;
         let slot = |id, label, slot: Slot, cx: &mut Context<Self>| {
-            text_button(id, label, COMPARE_TOOLTIP, active == slot, colors)
+            text_button(id, label, COMPARE_TOOLTIP, active == slot, cx)
                 .on_click(cx.listener(move |this, _, _, cx| this.compare(slot, cx)))
         };
         div()
@@ -182,7 +176,7 @@ impl ParamEditor {
                     COMPARE_COPY,
                     COMPARE_COPY_TOOLTIP,
                     false,
-                    colors,
+                    cx,
                 )
                 .on_click(cx.listener(|this, _, _, cx| this.copy_compare(cx))),
             )
@@ -193,7 +187,7 @@ impl ParamEditor {
     /// The randomize menu: a subtle or a wild change.
     fn random_menu(&self) -> AnyElement {
         let key = self.key;
-        Button::new(RANDOM_ID)
+        studio_ui::button(RANDOM_ID)
             .xsmall()
             .w(px(RANDOM_WIDTH))
             .label(RANDOM_LABEL)
@@ -248,7 +242,7 @@ impl ParamEditor {
             .then(|| sample_file(&config.state.blob))
             .flatten();
         let edit = editable.map(|path| {
-            Button::new(EDIT_SAMPLE_ID)
+            studio_ui::button(EDIT_SAMPLE_ID)
                 .small()
                 .label(EDIT_SAMPLE)
                 .tip(EDIT_SAMPLE_TOOLTIP)
@@ -269,7 +263,7 @@ impl ParamEditor {
                     cx.stop_propagation();
                 }))
                 .child(
-                    Button::new("sampler-load")
+                    studio_ui::button("sampler-load")
                         .small()
                         .label(label)
                         .tip(tooltip)
@@ -314,7 +308,7 @@ impl ParamEditor {
                     cx.stop_propagation();
                 }))
                 .child(
-                    Button::new((WAVETABLE_LOAD_ID, index))
+                    studio_ui::button((WAVETABLE_LOAD_ID, index))
                         .small()
                         .label(format!("{LOAD_WAVETABLE} {name}"))
                         .tip(LOAD_WAVETABLE_TOOLTIP)
@@ -323,7 +317,7 @@ impl ParamEditor {
                         })),
                 )
                 .child(
-                    Button::new((WAVETABLE_CLEAR_ID, index))
+                    studio_ui::button((WAVETABLE_CLEAR_ID, index))
                         .small()
                         .label(CLEAR_WAVETABLE)
                         .tip(CLEAR_WAVETABLE_TOOLTIP)
@@ -372,7 +366,7 @@ impl ParamEditor {
                     .as_ref()
                     .map_or_else(|| ATLAS_EMPTY.to_owned(), AtlasPatch::label);
                 let this = this.clone();
-                Button::new((ATLAS_LAYER_ID, index))
+                studio_ui::button((ATLAS_LAYER_ID, index))
                     .small()
                     .w(px(ATLAS_MENU_WIDTH))
                     .label(atlas_layer_label(index, &label))
@@ -672,8 +666,9 @@ fn glyph_button(
     icon: FlIcon,
     tooltip: &'static str,
     active: bool,
-    colors: ThemeColors,
+    cx: &App,
 ) -> Stateful<Div> {
+    let colors = studio_ui::theme(cx).colors;
     div()
         .id(id)
         .flex_shrink_0()
@@ -686,6 +681,7 @@ fn glyph_button(
         .when(active, |button| button.bg(colors.hover))
         .hover(move |style| style.bg(colors.hover))
         .tip(tooltip)
+        .control(Role::Button, cx)
         .child(FlGlyph::new(icon).size(px(GLYPH_SIZE)).color(if active {
             colors.accent
         } else {
@@ -699,8 +695,9 @@ fn text_button(
     label: &'static str,
     tooltip: &'static str,
     active: bool,
-    colors: ThemeColors,
+    cx: &App,
 ) -> Stateful<Div> {
+    let colors = studio_ui::theme(cx).colors;
     div()
         .id(id)
         .flex_shrink_0()
@@ -715,6 +712,7 @@ fn text_button(
         .when(active, |button| button.bg(colors.hover))
         .hover(move |style| style.bg(colors.hover))
         .tip(tooltip)
+        .control(Role::Button, cx)
         .text_color(if active { colors.accent } else { colors.text })
         .child(label)
 }
