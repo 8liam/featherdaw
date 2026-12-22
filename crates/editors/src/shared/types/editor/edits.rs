@@ -52,8 +52,8 @@ impl Editor {
         self.model
             .items
             .iter()
-            .cloned()
             .filter(|item| self.selection.contains(&item.id()))
+            .cloned()
             .collect()
     }
 

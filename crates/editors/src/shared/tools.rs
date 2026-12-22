@@ -53,7 +53,9 @@ pub(super) fn split(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use studio_core::{ChannelId, Clip, ClipId, ClipSource, PlaylistTrackId};
+    use studio_core::{
+        ChannelId, Clip, ClipId, ClipSource, CurvePoint, ExpressionKind, Note, PlaylistTrackId,
+    };
 
     #[test]
     fn slicing_audio_advances_only_the_right_source_offset() {
@@ -152,5 +154,32 @@ mod tests {
             (right_audio.fade_in, right_audio.fade_out),
             (Tick::ZERO, Tick(15))
         );
+    }
+
+    #[test]
+    fn a_split_note_keeps_its_bend_on_both_sides() {
+        let mut note = Note {
+            id: studio_core::NoteId(1),
+            start: Tick(10),
+            length: Tick(100),
+            key: 60,
+            velocity: 0.8,
+            pan: 0.0,
+            muted: false,
+            expr: Default::default(),
+        };
+        crate::piano_roll::curve_lane::draw(&mut note, ExpressionKind::Bend, Tick(10), 0.0);
+        crate::piano_roll::curve_lane::draw(&mut note, ExpressionKind::Bend, Tick(110), 10.0);
+        let (left, right) = split(Item::Note(note), Tick(50), 1.0, Bpm(120.0)).unwrap();
+        let bend = |item: Item| match item {
+            Item::Note(note) => note.expr.curves.unwrap().bend.clone(),
+            Item::Clip { .. } => unreachable!("notes stay notes"),
+        };
+        let point = |at, value| CurvePoint {
+            at: Tick(at),
+            value,
+        };
+        assert_eq!(bend(left), [point(0, 0.0), point(40, 4.0)]);
+        assert_eq!(bend(right), [point(0, 4.0), point(60, 10.0)]);
     }
 }

@@ -204,7 +204,8 @@ mod tests {
     #[test]
     fn heights_and_values_match() {
         for kind in ExpressionKind::ALL {
-            assert_eq!(value(kind, height(kind, 0.25, 12.0), 12.0), 0.25);
+            let back = value(kind, height(kind, 0.25, 12.0), 12.0);
+            assert!((back - 0.25).abs() < 1e-5, "{kind:?}: {back}");
         }
         assert_eq!(height(BEND, 0.0, 12.0), 0.5);
     }

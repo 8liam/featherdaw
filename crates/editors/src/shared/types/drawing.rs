@@ -493,7 +493,6 @@ impl Editor {
         let candidates = self.model.spans.candidates(items, ticks.clone());
         let rest = items[candidates]
             .iter()
-            .cloned()
             .filter(|item| !self.preview.hidden.contains(&item.id()));
         // Built on the first audio clip drawn: crossfade lookups then scan
         // only the clips near each one instead of the whole playlist.
@@ -515,18 +514,18 @@ impl Editor {
                     }
                 }
             }
-            for item in rest.chain(self.preview.items.iter().cloned()) {
+            for item in rest.chain(&self.preview.items) {
                 if item.end() <= ticks.start
                     || item.start() >= ticks.end
                     || !rows.contains(&item.row())
                 {
                     continue;
                 }
-                let bounds = self.model.item_bounds(&item, layout, self.viewport);
+                let bounds = self.model.item_bounds(item, layout, self.viewport);
                 let selected = self.selection.contains(&item.id());
                 match item {
                     Item::Note(note) => {
-                        let color = piano::note_color(&note, selected, palette.colors);
+                        let color = piano::note_color(note, selected, palette.colors);
                         piano::note_face(bounds, color, window);
                         let visible = bounds.intersect(&grid);
                         let show_name = visible.size.width >= px(NOTE_LABEL_MIN_WIDTH);
@@ -534,12 +533,12 @@ impl Editor {
                             continue;
                         }
                         let ink = palette.colors.ink_on(color);
-                        piano::glide_mark(&note, bounds, ink, window);
+                        piano::glide_mark(note, bounds, ink, window);
                         if show_name {
                             labels.push(Label::new(keyboard::note_name(note.key), visible, ink));
                         }
                     }
-                    Item::Clip { clip, row } => {
+                    &Item::Clip { clip, row } => {
                         let muted = clip.muted || project.playlist.tracks[row].muted;
                         let preview = match clip.source {
                             studio_core::ClipSource::Pattern { pattern, .. } => {
@@ -724,7 +723,6 @@ impl Editor {
             .partition_point(|item| item.start() < ticks.end);
         let items = self.model.items[start..end]
             .iter()
-            .cloned()
             .filter(|item| !self.preview.hidden.contains(&item.id()));
         window.with_content_mask(Some(ContentMask { bounds: lane }), |window| {
             // Bars on the same pixel column overlap, so only the tallest is painted.
@@ -738,8 +736,8 @@ impl Editor {
                     window.paint_quad(fill(head, color).corner_radii(head.size.width / 2.0));
                 }
             };
-            for item in items.chain(self.preview.items.iter().cloned()) {
-                let Item::Note(note) = &item else {
+            for item in items.chain(&self.preview.items) {
+                let Item::Note(note) = item else {
                     continue;
                 };
                 let x = self.viewport.x(note.start).floor();

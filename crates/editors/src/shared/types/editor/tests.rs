@@ -515,6 +515,63 @@ fn the_event_lane_draws_and_erases_pattern_automation(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn the_event_lane_draws_and_erases_a_note_bend_curve(cx: &mut TestAppContext) {
+    use crate::piano_roll::lane_target::LaneTarget;
+    let project = init(cx);
+    let (editor, cx) = cx.add_window_view(|window, cx| Editor::new(Kind::PianoRoll, window, cx));
+    let plain = Modifiers::default();
+    let long = cx.update(|_, cx| {
+        editor.update(cx, |editor, cx| {
+            editor.piano.lane = LaneTarget::NoteBend;
+            editor.last_length = Tick(96);
+            cx.notify();
+        });
+        at(editor.read(cx), 0, 63)
+    });
+    cx.simulate_click(long, plain);
+    let lane_at = |tick: u64, height: f32, cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            let view = editor.read(cx);
+            let lane = crate::piano_roll::velocity_lane::bounds(view.layout.get());
+            point(
+                lane.left() + px(view.viewport.x(Tick(tick))) + px(1.0),
+                lane.bottom() - lane.size.height * height,
+            )
+        })
+    };
+    let bend = |cx: &mut VisualTestContext| -> Vec<(u64, f32)> {
+        cx.update(|_, cx| {
+            let project = project.read(cx).project();
+            let note = project.patterns[0]
+                .lanes
+                .iter()
+                .flat_map(|lane| &lane.notes)
+                .find(|note| note.key == 64)
+                .unwrap();
+            let curves = note.expr.curves.as_ref();
+            curves.map_or_else(Vec::new, |curves| {
+                curves.bend.iter().map(|p| (p.at.0, p.value)).collect()
+            })
+        })
+    };
+    let (from, to) = (lane_at(0, 0.5, cx), lane_at(48, 0.75, cx));
+    cx.simulate_mouse_down(from, MouseButton::Left, plain);
+    cx.simulate_mouse_move(to, MouseButton::Left, plain);
+    cx.simulate_mouse_up(to, MouseButton::Left, plain);
+    let drawn = bend(cx);
+    assert_eq!(drawn.len(), 2, "{drawn:?}");
+    assert_eq!((drawn[0].0, drawn[1].0), (0, 48));
+    assert!(drawn[0].1.abs() < 0.3, "{drawn:?}");
+    assert!((drawn[1].1 - 6.0).abs() < 0.3, "{drawn:?}");
+
+    cx.simulate_mouse_down(to, MouseButton::Right, plain);
+    cx.simulate_mouse_up(to, MouseButton::Right, plain);
+    assert_eq!(bend(cx).len(), 1);
+    cx.update(|_, cx| project.update(cx, |store, cx| store.undo(cx)));
+    assert_eq!(bend(cx), drawn);
+}
+
+#[gpui::test]
 fn dragging_pattern_picker_places_clip_on_target_track(cx: &mut TestAppContext) {
     let project = init(cx);
     let (editor, cx) = cx.add_window_view(|window, cx| Editor::new(Kind::Playlist, window, cx));

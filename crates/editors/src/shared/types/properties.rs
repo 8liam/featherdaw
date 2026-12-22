@@ -177,8 +177,8 @@ impl Editor {
             .model
             .items
             .iter()
-            .cloned()
             .find(|item| self.selection.contains(&item.id()))
+            .cloned()
         else {
             return false;
         };

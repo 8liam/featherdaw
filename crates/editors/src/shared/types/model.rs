@@ -241,8 +241,8 @@ impl Model {
         self.items[self.spans.candidates(&self.items, range)]
             .iter()
             .rev()
-            .cloned()
             .find(|item| self.item_bounds(item, layout, view).contains(&position))
+            .cloned()
     }
 
     /// Channel of the ghost note under `position`.

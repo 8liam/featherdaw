@@ -380,8 +380,8 @@ impl Editor {
                         self.model
                             .items
                             .iter()
-                            .cloned()
                             .filter(|item| hidden.contains(&item.id()))
+                            .cloned()
                             .collect(),
                     ),
                 };

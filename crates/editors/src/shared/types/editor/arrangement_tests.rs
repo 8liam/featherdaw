@@ -439,12 +439,11 @@ fn double_clicking_an_audio_clip_title_opens_its_channel_settings(cx: &mut TestA
             .model
             .items
             .iter()
-            .cloned()
             .find(|item| item.id() == clip.0)
             .expect("the clip is drawn");
         let bounds = this
             .model
-            .item_bounds(&item, this.layout.get(), this.viewport);
+            .item_bounds(item, this.layout.get(), this.viewport);
         let channel = match project.read(cx).project().clip(clip).map(|c| c.source) {
             Some(ClipSource::Audio { channel, .. }) => Some(channel),
             _ => None,

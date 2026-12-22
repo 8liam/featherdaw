@@ -479,7 +479,7 @@ impl Editor {
         let bounds = self
             .model
             .item_bounds(item, self.layout.get(), self.viewport);
-        self.kind == Kind::Playlist && crate::playlist::gain::hit(&clip, bounds, position)
+        self.kind == Kind::Playlist && crate::playlist::gain::hit(clip, bounds, position)
     }
 
     /// Whether `position` lands on the menu glyph in `item`'s top-left corner.
