@@ -9,7 +9,7 @@ use gpui::{
     prelude::FluentBuilder as _, px,
 };
 use studio_core::{Edit, SWING_MAX};
-use studio_state::{AppState, ChangeScope, ProjectEvent};
+use studio_state::{AppState, ProjectEvent};
 use studio_ui::TooltipExt as _;
 use studio_ui::{FlGlyph, FlIcon, Knob, KnobSize, Lcd, LcdSize, theme};
 
@@ -25,24 +25,16 @@ pub struct ChannelRackHeader {
 }
 
 impl ChannelRackHeader {
-    /// Header controls that follow `rack` and the project's swing.
+    /// Header controls that follow `rack` and the project.
     pub fn new(rack: &Entity<ChannelRack>, cx: &mut Context<Self>) -> Self {
         let project = AppState::global(cx).project.clone();
         Self {
             rack: rack.downgrade(),
             _subscriptions: [
                 cx.observe(rack, |_, _, cx| cx.notify()),
-                cx.subscribe(&project, |_, _, event, cx| {
-                    if matches!(
-                        event,
-                        ProjectEvent::Loaded
-                            | ProjectEvent::Changed(
-                                ChangeScope::Patterns | ChangeScope::Channels | ChangeScope::All,
-                            )
-                    ) {
-                        cx.notify();
-                    }
-                }),
+                // The length reads the patterns and the time signature, the
+                // filter the channels, and the knob the swing.
+                cx.subscribe(&project, |_, _, _: &ProjectEvent, cx| cx.notify()),
             ],
         }
     }
@@ -72,6 +64,7 @@ impl Render for ChannelRackHeader {
         let step = self.rack.clone();
         div()
             .id("rack-header")
+            .size_full()
             .flex()
             .items_center()
             .gap(px(HEADER_GAP))

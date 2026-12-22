@@ -3,7 +3,7 @@
 use gpui::{
     AnyElement, AnyView, App, ClickEvent, Context, Div, ElementId, InteractiveElement as _,
     IntoElement, MouseButton, ParentElement as _, Role, StatefulInteractiveElement as _,
-    Styled as _, Window, div, px,
+    StyleRefinement, Styled as _, Window, div, px,
 };
 
 use super::{
@@ -58,20 +58,18 @@ pub fn title_bar_row(cx: &App) -> Div {
         .text_size(px(TITLE_TEXT_SIZE))
 }
 
-/// The header controls slot. It takes the free width and stretches the view
-/// across it, so items the view pushes right reach the right edge.
+/// The header controls slot. It takes the free width and gives all of it to
+/// the view, so items the view pushes right reach the right edge. The view is
+/// cached: it has to notify when what it shows changes, and center itself.
 pub fn header_slot(header: AnyView) -> Div {
     div()
         .flex_1()
         .min_w_0()
         .h_full()
         .overflow_hidden()
-        .flex()
-        .flex_col()
-        .justify_center()
         // Clicks on the controls must not start a panel move.
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-        .child(header)
+        .child(header.cached(StyleRefinement::default().size_full()))
 }
 
 impl FloatingPanel {
