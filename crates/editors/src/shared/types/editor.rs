@@ -121,6 +121,8 @@ impl Editor {
         let playhead = cx.new(|cx| Playhead::new(owner, cx));
         let focus = cx.focus_handle();
         let subscriptions = vec![
+            // The surface is cached and paints this view's state.
+            cx.observe_self(|this, cx| this.surface.update(cx, |_, cx| cx.notify())),
             cx.subscribe(&project, |this, _, event, cx| {
                 this.previews.invalidate(*event);
                 this.clips.invalidate(*event);
@@ -238,7 +240,6 @@ impl Editor {
     }
 
     pub(in crate::shared) fn redraw(&self, cx: &mut Context<Self>) {
-        self.surface.update(cx, |_, cx| cx.notify());
         cx.notify();
     }
 
@@ -294,6 +295,13 @@ impl Editor {
             Kind::Playlist => PlayMode::Song,
         };
         (state.mode == mode && (!require_playing || state.playing)).then_some(state.playhead)
+    }
+
+    /// The pixel column of the playhead, right of the grid's left edge, while
+    /// it is in view.
+    fn playhead_column(&self, cx: &App) -> Option<f32> {
+        let x = self.viewport.x(self.playhead_tick(cx, false)?);
+        (x >= 0.0 && x < self.layout.get().width()).then_some(x.floor())
     }
 
     pub(in crate::shared) fn current_playhead(&self, cx: &App) -> Tick {
@@ -394,22 +402,31 @@ impl Render for Surface {
 
 pub(super) struct Playhead {
     owner: WeakEntity<Editor>,
+    /// The pixel column drawn last, if the playhead was in view.
+    drawn: Rc<Cell<Option<f32>>>,
     _events: Subscription,
 }
 
 impl Playhead {
     fn new(owner: WeakEntity<Editor>, cx: &mut Context<Self>) -> Self {
         let engine = AppState::global(cx).engine.clone();
-        let events = cx.subscribe(&engine, |_, _, event, cx| {
+        let events = cx.subscribe(&engine, |this, _, event, cx| {
             if matches!(
                 event,
                 EngineEvent::PlayheadMoved | EngineEvent::TransportChanged
             ) {
-                cx.notify();
+                let column = this
+                    .owner
+                    .upgrade()
+                    .and_then(|owner| owner.read(cx).playhead_column(cx));
+                if column != this.drawn.get() {
+                    cx.notify();
+                }
             }
         });
         Self {
             owner,
+            drawn: Rc::default(),
             _events: events,
         }
     }
@@ -418,17 +435,16 @@ impl Playhead {
 impl Render for Playhead {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         let owner = self.owner.clone();
+        let drawn = self.drawn.clone();
         canvas(
             |_, _, _| (),
             move |_, (), window, cx| {
                 if let Some(owner) = owner.upgrade() {
                     let editor = owner.read(cx);
-                    let Some(tick) = editor.playhead_tick(cx, false) else {
-                        return;
-                    };
-                    let layout = editor.layout.get();
-                    let x = editor.viewport.x(tick);
-                    if x >= 0.0 && x < layout.width() {
+                    let column = editor.playhead_column(cx);
+                    drawn.set(column);
+                    if let Some(x) = column {
+                        let layout = editor.layout.get();
                         let color = theme(cx).colors.playhead;
                         let grid = layout.grid();
                         let ruler = Bounds::new(
