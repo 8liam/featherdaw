@@ -126,6 +126,15 @@ pub fn strip_def_descriptions(schema: &mut JsonObject) {
     }
 }
 
+/// Replaces the shared definition `name`, for a tool whose client passes the
+/// value back as another tool returned it. Call before registration, which
+/// drops the definitions this leaves unused.
+pub fn replace_def(schema: &mut JsonObject, name: &str, with: Value) {
+    if let Some(def) = schema.get_mut(DEFS_KEY).and_then(|defs| defs.get_mut(name)) {
+        *def = with;
+    }
+}
+
 /// Key of a schema's `format`.
 const FORMAT_KEY: &str = "format";
 /// Key of a schema's default value.
