@@ -139,8 +139,9 @@ pub const SHARED_CONVENTION_PHRASES: [&str; 4] = [
 /// measured), then raised from 331_000 for `replace_sample` and the new
 /// `edit_audio_file` ops (323_411 bytes measured), then from 334_000 for
 /// the final feature wave: chop, resample, pitch editor, Slackline and
-/// `edit_chain` (356_244 bytes measured).
-pub const TOOL_LIST_BUDGET_BYTES: usize = 367_000;
+/// `edit_chain` (356_244 bytes measured), then from 367_000 for
+/// `audio_to_midi` and the performance mode tools (367_010 bytes measured).
+pub const TOOL_LIST_BUDGET_BYTES: usize = 378_000;
 
 /// Appended to every mix assistant and set builder tool description; the
 /// full mode rules are in `INSTRUCTIONS`.
