@@ -28,6 +28,7 @@ use crate::config::{
     COMMAND_QUEUE_CAPACITY, CPU_LOAD_SMOOTHING, GARBAGE_QUEUE_CAPACITY, MAX_BLOCK_FRAMES,
     OUTPUT_CHANNELS, XRUN_GAP_FACTOR,
 };
+use crate::driver::StreamSignals;
 use crate::handle::EngineHandle;
 use crate::metronome::click::Metronome;
 use crate::mixer::meter::{decay_over, fall};
@@ -70,10 +71,14 @@ pub struct Renderer {
     block_activity: [f32; MAX_CHANNELS],
     activity: [f32; MAX_CHANNELS],
     cpu_load: f32,
+    /// Underruns seen in the callback timing.
     xruns: u32,
+    signals: Arc<StreamSignals>,
     /// Calls to `render` so far, published as `EngineState::callbacks`.
     callbacks: u64,
-    /// Start and length in seconds of the previous callback.
+    /// Start and length in seconds of the previous callback. Empty after one
+    /// that took too long, so its underrun is not counted again when the
+    /// next callback comes late.
     previous: Option<(Instant, f64)>,
 }
 
@@ -86,6 +91,7 @@ impl Renderer {
         let (garbage_tx, garbage_rx) = rtrb::RingBuffer::new(GARBAGE_QUEUE_CAPACITY);
         let (state_in, state_out) = triple_buffer::triple_buffer(&EngineState::default());
         let (mixer, delay_feeder) = Mixer::new(sample_rate, max_block);
+        let signals = Arc::new(StreamSignals::default());
         let renderer = Renderer {
             sample_rate,
             max_block,
@@ -114,6 +120,7 @@ impl Renderer {
             activity: [0.0; MAX_CHANNELS],
             cpu_load: 0.0,
             xruns: 0,
+            signals: Arc::clone(&signals),
             callbacks: 0,
             previous: None,
         };
@@ -123,6 +130,7 @@ impl Renderer {
             garbage_rx,
             delay_feeder,
             Arc::clone(&renderer.processors.non_finite_output),
+            signals,
         );
         (renderer, handle)
     }
@@ -357,10 +365,11 @@ impl Renderer {
         let late = self.previous.is_some_and(|(previous, period)| {
             started.duration_since(previous).as_secs_f64() > period * XRUN_GAP_FACTOR
         });
-        if late || spent > budget {
+        let overran = spent > budget;
+        if late || overran {
             self.xruns = self.xruns.saturating_add(1);
         }
-        self.previous = Some((started, budget));
+        self.previous = (!overran).then_some((started, budget));
         let load = (spent / budget) as f32;
         self.cpu_load += (load - self.cpu_load) * CPU_LOAD_SMOOTHING;
     }
@@ -387,7 +396,9 @@ impl Renderer {
             started_at: recording.started_at,
         });
         state.cpu_load = self.cpu_load;
-        state.xruns = self.xruns;
+        // The device may report the underruns the timing shows. The larger
+        // count holds either way, and none counts twice.
+        state.xruns = self.xruns.max(self.signals.xruns());
         state.callbacks = self.callbacks;
         self.mixer.meters(&mut state.meters);
         self.mixer.rms(&mut state.rms);

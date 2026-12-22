@@ -583,3 +583,59 @@ fn growing_and_shrinking_delay_lines_does_not_allocate_on_the_audio_thread() {
     }
     assert!(block.iter().any(|sample| *sample != 0.0));
 }
+
+/// Hands its callbacks to the test instead of a device.
+#[derive(Default)]
+struct Captured(std::sync::Mutex<Option<studio_engine::StreamCallbacks>>);
+
+impl studio_engine::OutputBackend for Captured {
+    fn open(
+        &self,
+        config: &studio_engine::EngineConfig,
+        connect: studio_engine::Connect<'_>,
+    ) -> Result<studio_engine::OutputStream, studio_engine::EngineError> {
+        let format = studio_engine::StreamFormat {
+            sample_rate: config.preferred_sample_rate,
+            channels: 6,
+            device_name: None,
+        };
+        *self
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(connect(&format));
+        Ok(Box::new(()))
+    }
+
+    fn devices(&self) -> Result<Vec<studio_engine::DeviceInfo>, studio_engine::EngineError> {
+        Ok(Vec::new())
+    }
+}
+
+/// The panic guard, channel spreading and event reports around the renderer.
+#[test]
+fn the_device_callback_does_not_allocate() {
+    use studio_engine::{AudioEngine, EngineConfig, StreamEvent, StreamFault};
+
+    let backend = Captured::default();
+    let (_engine, mut handle) = AudioEngine::start_on(&backend, &EngineConfig::default()).unwrap();
+    let mut callbacks = backend.0.lock().unwrap().take().unwrap();
+    handle
+        .send(EngineCommand::SwapSong(Box::new(song(CHANNELS, 1))))
+        .unwrap();
+    handle.send(EngineCommand::Play).unwrap();
+    let mut out = vec![0.0_f32; 1_000 * 6];
+    for _ in 0..200 {
+        assert_no_alloc(|| (callbacks.render)(&mut out, std::time::Instant::now()));
+        handle.collect_garbage();
+    }
+    for event in [
+        StreamEvent::Xrun,
+        StreamEvent::Rerouted,
+        StreamEvent::FormatChanged,
+        StreamEvent::DeviceLost,
+    ] {
+        assert_no_alloc(|| (callbacks.event)(event));
+    }
+    assert!(handle.latest_state().playing);
+    assert_eq!(handle.signals().take_fault(), Some(StreamFault::DeviceLost));
+}

@@ -8,5 +8,10 @@ pub(crate) mod midi;
 pub(crate) mod monitor;
 mod types;
 
-pub(crate) use audio::{init, initialized, open, restart, set_settings, settings};
-pub(crate) use types::PendingAudio;
+#[cfg(test)]
+pub(crate) use audio::init_with;
+pub(crate) use audio::{
+    attach, init, initialized, list_devices, monitor_opener, open, open_in_background, open_now,
+    running, set_settings, settings, suspend,
+};
+pub(crate) use types::{Opened, PendingAudio};
