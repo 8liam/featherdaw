@@ -492,6 +492,7 @@ fn graph_positions_round_trip() {
 }
 
 #[test]
+#[ignore = "wall-clock CPU budget, unreliable on a loaded machine: run with `cargo test -p studio-plugin --release -- --ignored`"]
 fn eight_dynamic_bands_fit_the_cpu_budget() {
     for phase in [0.0, 1.0] {
         assert_within_cpu_budget(&mut rig(&everything(phase)));
