@@ -121,11 +121,7 @@ impl ParamEditor {
                     .h(px(height))
                     .min_h_0()
                     .overflow_y_scroll()
-                    .child(
-                        div()
-                            .debug_selector(|| PAGE_ID.into())
-                            .child(rows),
-                    ),
+                    .child(div().debug_selector(|| PAGE_ID.into()).child(rows)),
             )
             .into_any_element()
     }

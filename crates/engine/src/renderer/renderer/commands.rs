@@ -1,8 +1,8 @@
 //! Applying `EngineCommand`s on the audio thread.
 
 use studio_core::{
-    ChannelParam, EngineCommand, Garbage, Glide, MixerParam, PlayMode, RenderAutomationTarget,
-    RenderSong, Tick,
+    ChannelParam, EngineCommand, Garbage, Glide, LaunchQuantize, LaunchTarget, MixerParam,
+    PlayMode, RenderAutomationTarget, RenderSong, Tick,
 };
 
 use std::sync::Arc;
@@ -122,6 +122,16 @@ impl Renderer {
                     }
                 });
             }
+            EngineCommand::Launch { target, quantize } => self.launch(target, quantize),
+            EngineCommand::ReleaseLaunch { target } => {
+                let (scheduler, transport, mut stage) = self.stage(0);
+                scheduler.launcher.release(target, transport, &mut stage);
+            }
+            EngineCommand::StopLaunches { track, quantize } => {
+                self.scheduler
+                    .launcher
+                    .stop(track, quantize, &self.transport, &self.song);
+            }
             EngineCommand::NoteOn {
                 channel,
                 key,
@@ -164,6 +174,21 @@ impl Renderer {
             EngineCommand::SetMonitorInput(input) => self.set_monitor_input(input),
             EngineCommand::SetMonitorRoutes(routes) => self.set_monitor_routes(routes),
             EngineCommand::SetPrintCapture(capture) => self.set_print_capture(capture),
+        }
+    }
+
+    /// Presses a slot or scene, starting a stopped transport. During a
+    /// count-in the launch waits for playback to begin.
+    fn launch(&mut self, target: LaunchTarget, quantize: Option<LaunchQuantize>) {
+        if !self.song.performance.enabled {
+            return;
+        }
+        let launched =
+            self.scheduler
+                .launcher
+                .launch(target, quantize, &self.transport, &self.song);
+        if launched && !self.transport.playing && self.recording.is_none() {
+            self.apply(EngineCommand::Play);
         }
     }
 
@@ -211,7 +236,9 @@ impl Renderer {
         self.processors.release_live();
     }
 
+    /// Ends launched clips and everything else the transport started.
     fn release_scheduled(&mut self) {
+        self.scheduler.launcher.end_all(&self.transport, &self.song);
         self.voices
             .release_where(|voice| voice.origin != VoiceOrigin::Live);
         self.processors.release_held();
@@ -262,7 +289,7 @@ impl Renderer {
     fn jump(&mut self, tick: Tick) {
         self.release_scheduled();
         self.transport.seek(tick.0 as f64);
-        let song_mode = self.transport.mode == PlayMode::Song;
+        let song_mode = self.plays_arrangement();
         self.reset_automation(song_mode);
         if song_mode {
             self.automate(0);
@@ -274,7 +301,10 @@ impl Renderer {
     fn set_mode(&mut self, mode: PlayMode) {
         if self.transport.mode != mode {
             self.transport.mode = mode;
-            self.jump(Tick::ZERO);
+            // Launched clips play on: the mode shows once performance ends.
+            if !self.song.performance.enabled {
+                self.jump(Tick::ZERO);
+            }
         }
     }
 
@@ -283,7 +313,7 @@ impl Renderer {
             return;
         }
         self.transport.pattern = pattern;
-        if self.transport.mode == PlayMode::Pattern {
+        if self.transport.mode == PlayMode::Pattern && !self.song.performance.enabled {
             self.release_scheduled();
             self.reschedule();
         }
@@ -298,6 +328,9 @@ impl Renderer {
         // With nothing sounding there is nothing to ramp from.
         let idle = !self.transport.playing;
         self.keep_processor_automation();
+        if song.performance.enabled != self.song.performance.enabled {
+            self.release_scheduled();
+        }
         let old = std::mem::replace(&mut self.song, song);
         self.release_rerouted(&old);
         self.trash.discard(Garbage::Song(old));
@@ -349,6 +382,10 @@ impl Renderer {
     fn release_removed_clips(&mut self) {
         let song = &self.song;
         self.voices.release_where(|voice| {
+            // The launcher looks after its own.
+            if voice.owner.is_some() {
+                return false;
+            }
             let VoiceOrigin::Clip {
                 start,
                 offset_frames,
@@ -419,6 +456,7 @@ impl Renderer {
             length: None,
             offset: 0,
             glide: Glide::Off,
+            owner: None,
             fine_pitch: 0.0,
             curve: None,
         };

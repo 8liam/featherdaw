@@ -312,6 +312,20 @@ const BUILD: &[VariantSpec] = &[
         "Clear the playlist timeline selection.",
         Effect::Edit,
     ),
+    (
+        "set_launch_slot",
+        "set_launch_slot",
+        "Replace one slot of the launch grid (playlist track by scene) with a looping pattern, an \
+         audio file or a stop; omit content to clear it.",
+        Effect::Edit,
+    ),
+    (
+        "set_performance_mode",
+        "set_performance_mode",
+        "Turn performance mode on or off and set when launches take effect. While on, clips \
+         started with launch play instead of the pattern or song.",
+        Effect::Edit,
+    ),
 ];
 
 const MIX: &[VariantSpec] = &[

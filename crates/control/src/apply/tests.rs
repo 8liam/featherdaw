@@ -2884,6 +2884,64 @@ fn an_instrument_channel_can_start_from_a_factory_preset() {
 }
 
 #[test]
+fn launch_slots_and_performance_mode_are_edits() {
+    use crate::model::{
+        LaunchContentSpec, LaunchContentView, LaunchModeSpec, LaunchQuantizeSpec, PerformanceView,
+    };
+    let mut project = Project::new_default();
+    let track = project.playlist.tracks[0].id;
+    let pattern = project.patterns[0].id;
+    let view = |project: &Project| -> Option<PerformanceView> {
+        let Response::Snapshot(view) = snapshot(project) else {
+            panic!("no snapshot");
+        };
+        view.performance
+    };
+    assert_eq!(view(&project), None);
+    let set = |scene, content| Command::SetLaunchSlot {
+        track,
+        scene,
+        content,
+        mode: Some(LaunchModeSpec::Toggle),
+        key: Some(40),
+    };
+    let loop_pattern = |length| {
+        Some(LaunchContentSpec::Pattern {
+            pattern,
+            length: Some(Tick(length)),
+        })
+    };
+    apply(&mut project, set(1, loop_pattern(192))).unwrap();
+    apply(
+        &mut project,
+        Command::SetPerformanceMode {
+            enabled: Some(true),
+            quantize: None,
+        },
+    )
+    .unwrap();
+    let shown = view(&project).unwrap();
+    assert!(shown.enabled);
+    assert_eq!(shown.quantize, LaunchQuantizeSpec::Bar);
+    assert_eq!(shown.slots.len(), 1);
+    assert_eq!(shown.slots[0].mode, LaunchModeSpec::Toggle);
+    assert_eq!(shown.slots[0].key, Some(40));
+    let length = Some(Tick(192));
+    let content = LaunchContentView::Pattern { pattern, length };
+    assert_eq!(shown.slots[0].content, content);
+
+    for (bad, expected) in [
+        (set(8, loop_pattern(192)), "scenes are 0 to 7"),
+        (set(0, loop_pattern(0)), "at least one tick"),
+    ] {
+        let error = apply(&mut project, bad).unwrap_err().to_string();
+        assert!(error.contains(expected), "{error}");
+    }
+    apply(&mut project, set(1, None)).unwrap();
+    assert!(view(&project).unwrap().slots.is_empty());
+}
+
+#[test]
 fn an_instrument_channel_forwards_its_notes_to_a_mixer_track() {
     let mut project = Project::new_default();
     let added = run(

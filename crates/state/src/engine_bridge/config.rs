@@ -18,6 +18,11 @@ pub(crate) const STALL_TIMEOUT: Duration = Duration::from_secs(3);
 /// Monitor routes a new engine starts with.
 pub(crate) const NO_MONITOR_ROUTES: studio_core::MonitorRoutes =
     [None; studio_core::MAX_MONITOR_ROUTES];
+
+/// Shown while a launch slot waits for a MIDI key.
+pub(crate) const LAUNCH_LEARN_HINT: &str = "Press a MIDI key to launch this slot with it.";
+/// Shown once the key is set.
+pub(crate) const KEY_LEARNED_HINT: &str = "MIDI key set.";
 /// Time between repaints of an analysis in progress.
 pub(crate) const ANALYSIS_REFRESH: Duration = Duration::from_millis(100);
 /// Hints about a file being analyzed, each followed by its name.

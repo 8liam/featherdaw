@@ -49,7 +49,7 @@ impl PanelKind {
             | Self::Mixer
             | Self::Browser
             | Self::AudioEditor => true,
-            Self::PitchEditor => false,
+            Self::PitchEditor | Self::Performance => false,
         }
     }
 }
@@ -161,7 +161,7 @@ mod tests {
         }
         let json = serde_json::to_value(&project).unwrap();
         let old: OldLayout = serde_json::from_value(json["panels"].clone()).unwrap();
-        assert_eq!(old.panels.len(), project.panels.panels.len() - 1);
+        assert_eq!(old.panels.len(), project.panels.panels.len() - 2);
         assert_eq!(serde_json::from_value::<Project>(json).unwrap(), project);
     }
 

@@ -6,6 +6,7 @@ mod support;
 use assert_no_alloc::{AllocDisabler, assert_no_alloc};
 use std::sync::Arc;
 
+use studio_core::audio::{LaunchTarget, RenderLaunchContent, RenderLaunchSlot};
 use studio_core::{
     ArpChord, ArpDirection, ArpSettings, AutomationPoint, AutomationScale, Bpm, ChannelId,
     ChannelParam, CurveKey, CurvePoint, CurveShape, EngineCommand, EngineControl, ExpressionKind,
@@ -14,6 +15,7 @@ use studio_core::{
     RenderControllerKind, RenderControllerTarget, RenderCurve, RenderEffect, RenderSend,
     RenderSong, Tick,
 };
+use studio_core::{LaunchMode, LaunchQuantize, MAX_LAUNCH_LANES, PlaylistTrackId};
 use studio_core::{MAX_MONITOR_ROUTES, MonitorInput, MonitorRoute, PrintCapture};
 use studio_engine::Renderer;
 use studio_engine::config::{DEFAULT_BUFFER_FRAMES, DEFAULT_SAMPLE_RATE, MAX_BLOCK_FRAMES};
@@ -525,6 +527,85 @@ fn render_does_not_allocate() {
     }
     assert!(heard > 1_000, "the song was mostly silent: {heard}");
     assert!(total_printed > 0, "nothing was printed");
+}
+
+/// The hosted song with a launch grid wider than the engine's lanes: patterns
+/// and audio on odd loop lengths, every mode, and a stop slot per track.
+fn launchable(seed: u64) -> RenderSong {
+    let mut song = hosted(seed);
+    let kinds: Vec<_> = song.clips.iter().map(|clip| clip.kind).collect();
+    let modes = [LaunchMode::Trigger, LaunchMode::Gate, LaunchMode::Toggle];
+    song.performance.enabled = seed % 7 != 6;
+    song.performance.quantize = LaunchQuantize::Beat;
+    for track in 0..MAX_LAUNCH_LANES as u32 + 4 {
+        for scene in 0..3 {
+            let at = track as usize + usize::from(scene);
+            song.performance.slots.push(RenderLaunchSlot {
+                track: PlaylistTrackId(track),
+                scene,
+                mode: modes[at % modes.len()],
+                muted: at % 11 == 10,
+                content: if scene == 2 {
+                    RenderLaunchContent::Stop
+                } else {
+                    RenderLaunchContent::Clip {
+                        kind: kinds[(at * 5 + seed as usize) % kinds.len()],
+                        length: Tick(48 + 36 * (at as u64 % 9)),
+                    }
+                },
+            });
+        }
+    }
+    song
+}
+
+#[test]
+fn launching_clips_does_not_allocate() {
+    let (mut renderer, mut handle) = Renderer::new(DEFAULT_SAMPLE_RATE, MAX_BLOCK_FRAMES);
+    let mut block = vec![0.0_f32; DEFAULT_BUFFER_FRAMES as usize * 2];
+    for install in installs() {
+        handle.send(install).expect("queue");
+    }
+    handle
+        .send(EngineCommand::SwapSong(Box::new(launchable(0))))
+        .expect("queue");
+    let mut heard = 0_usize;
+    let mut ended = 0;
+    for step in 0..4_000 {
+        let slot = LaunchTarget::Slot {
+            track: PlaylistTrackId((step as u32 * 7) % (MAX_LAUNCH_LANES as u32 + 4)),
+            scene: (step % 3) as u8,
+        };
+        let command = match step % 16 {
+            0 => Some(EngineCommand::Launch {
+                target: LaunchTarget::Scene((step / 16 % 3) as u8),
+                quantize: None,
+            }),
+            2 | 6 | 10 => Some(EngineCommand::Launch {
+                target: slot,
+                quantize: Some(LaunchQuantize::Off),
+            }),
+            4 | 12 => Some(EngineCommand::ReleaseLaunch { target: slot }),
+            8 if step % 5 == 0 => Some(EngineCommand::StopLaunches {
+                track: None,
+                quantize: None,
+            }),
+            9 if step % 7 == 0 => Some(EngineCommand::Stop),
+            14 => Some(EngineCommand::SwapSong(Box::new(launchable(
+                step as u64 / 16,
+            )))),
+            _ => None,
+        };
+        if let Some(command) = command {
+            handle.send(command).expect("queue");
+        }
+        assert_no_alloc(|| renderer.render(&mut block));
+        heard += usize::from(block.iter().any(|sample| *sample != 0.0));
+        ended = handle.latest_state().launch.ended_count;
+        handle.collect_garbage();
+    }
+    assert!(heard > 1_000, "the grid was mostly silent: {heard}");
+    assert!(ended > 100, "few launches ended: {ended}");
 }
 
 /// An effect that allocates in `process` and says so.

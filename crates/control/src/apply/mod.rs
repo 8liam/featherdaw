@@ -13,6 +13,7 @@ mod mixer;
 mod note_tools;
 mod notes;
 mod patterns;
+mod performance;
 mod playlist;
 mod presets;
 mod rack;

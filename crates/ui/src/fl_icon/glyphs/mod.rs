@@ -94,6 +94,7 @@ impl FlIcon {
             FlIcon::GhostNotes => tools::GHOST_NOTES,
             FlIcon::PatternClip => tools::PATTERN_CLIP,
             FlIcon::Clone => tools::CLONE,
+            FlIcon::Performance => windows::PERFORMANCE,
         }
     }
 }

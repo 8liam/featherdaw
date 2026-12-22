@@ -15,8 +15,9 @@ use crate::chop::{AnalyzeAudioSpec, AudioToMidiSpec, ChopAudioSpec};
 use crate::command::{PresetChange, PresetSpec, ScaleSpec};
 use crate::library::Library;
 use crate::model::{
-    AudioFormatSpec, BitDepthSpec, FadeCurveSpec, LevelSpec, PanelSpec, PatternEditorSpec,
-    PlayModeSpec, ProcessorOwner, RangeSpec, SampleTargetSpec, TailSpec, TemplateSpec, ThemeSpec,
+    AudioFormatSpec, BitDepthSpec, FadeCurveSpec, LaunchAction, LaunchQuantizeSpec, LevelSpec,
+    PanelSpec, PatternEditorSpec, PlayModeSpec, ProcessorOwner, RangeSpec, SampleTargetSpec,
+    TailSpec, TemplateSpec, ThemeSpec,
 };
 
 /// File, render and history requests. Handled by the headless session and
@@ -804,6 +805,23 @@ pub enum LiveCommand {
         #[serde(default)]
         #[schemars(with = "Option<Vec<u32>>")]
         hidden_channels: Option<Vec<ChannelId>>,
+    },
+    /// Press, release or stop slots of the launch grid, or record launches
+    /// into the playlist. Needs performance mode on. A press starts playback.
+    Launch {
+        /// What to do.
+        action: LaunchAction,
+        /// Playlist track id. Omitted presses or releases the whole scene,
+        /// or stops every track.
+        #[serde(default)]
+        #[schemars(with = "Option<u32>")]
+        track: Option<PlaylistTrackId>,
+        /// Scene row, 0 to 7. Needed to press or release.
+        #[serde(default)]
+        scene: Option<u8>,
+        /// When a press or stop takes effect; defaults to the project's grid.
+        #[serde(default)]
+        quantize: Option<LaunchQuantizeSpec>,
     },
     /// Switch the app's color theme, as Settings > Appearance does. Saved
     /// for the next launch; not part of the project or its undo history.

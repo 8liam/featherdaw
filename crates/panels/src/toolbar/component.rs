@@ -7,7 +7,8 @@ use gpui::{
 };
 use studio_state::actions::{
     ExportWav, Redo, Save, ShowPluginPicker, ToggleBrowser, ToggleChannelRack, ToggleCountIn,
-    ToggleMetronome, ToggleMixer, TogglePianoRoll, TogglePlaylist, ToggleTypingPiano, Undo,
+    ToggleMetronome, ToggleMixer, TogglePerformance, TogglePianoRoll, TogglePlaylist,
+    ToggleTypingPiano, Undo,
 };
 use studio_state::{AppState, ChangeScope, EngineEvent, ProjectEvent};
 
@@ -157,6 +158,10 @@ impl Toolbar {
                     )
                     .child(self.window_button(BROWSER, ToggleBrowser).labeled(labels))
                     .child(self.window_button(MIXER, ToggleMixer).labeled(labels))
+                    .child(
+                        self.window_button(PERFORMANCE, TogglePerformance)
+                            .labeled(labels),
+                    )
                     .child(action_button(PLUGIN_PICKER, false, ShowPluginPicker).labeled(labels)),
             )
     }
@@ -227,7 +232,7 @@ impl Render for Toolbar {
     }
 }
 
-// The LCD fields use fixed digit cells. Measure the six labels in the current font.
+// The LCD fields use fixed digit cells. Measure the labels in the current font.
 fn labels_fit(window: &Window) -> bool {
     let names = [
         PLAYLIST.2,
@@ -235,6 +240,7 @@ fn labels_fit(window: &Window) -> bool {
         PIANO_ROLL.2,
         BROWSER.2,
         MIXER.2,
+        PERFORMANCE.2,
         PLUGIN_PICKER.2,
     ];
     let button_step = 30. + BUTTON_GAP;
@@ -251,7 +257,7 @@ fn labels_fit(window: &Window) -> bool {
         + signature
         + snap
         + pattern
-        + 5. * BUTTON_GAP;
+        + 6. * BUTTON_GAP;
     for name in names {
         let run = gpui::TextRun {
             len: name.len(),
@@ -292,7 +298,7 @@ mod tests {
             let panels = cx.debug_bounds("toolbar-panels").unwrap();
             assert_eq!(panels.size.height, px(ROW_HEIGHT));
             assert!(panels.right() <= toolbar.right() - px(TOOLBAR_PADDING));
-            let icons = px(6. * 30. + 5. * BUTTON_GAP);
+            let icons = px(7. * 30. + 6. * BUTTON_GAP);
             if labeled {
                 assert!(panels.size.width > icons);
             } else {

@@ -1,7 +1,7 @@
 //! The per-channel arpeggiator. Every buffer is allocated once, so holding
 //! keys and firing steps never allocate on the audio thread.
 
-use studio_core::{ArpDirection, ArpSettings, MAX_CHANNELS};
+use studio_core::{ArpDirection, ArpSettings, MAX_CHANNELS, PlaylistTrackId};
 
 use crate::config::{ARP_END_SLACK_FRAMES, ARP_KEY_MAX, MAX_ARP_KEYS, MAX_ARP_POOL};
 
@@ -16,6 +16,8 @@ pub(crate) struct ArpNote {
     /// Note-off velocity.
     pub(crate) release: f32,
     pub(crate) pan: f32,
+    /// Playlist track that launched it in performance mode.
+    pub(crate) owner: Option<PlaylistTrackId>,
 }
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -174,6 +176,21 @@ impl Arpeggiator {
         }
     }
 
+    /// Lets go of the keys a launched track holds.
+    pub(crate) fn release_owner(&mut self, owner: PlaylistTrackId) {
+        for lane in &mut self.lanes {
+            let mut index = 0;
+            while index < lane.len {
+                if lane.keys[index].note.owner == Some(owner) {
+                    lane.len -= 1;
+                    lane.keys[index] = lane.keys[lane.len];
+                } else {
+                    index += 1;
+                }
+            }
+        }
+    }
+
     /// Lets go of every key, for stop, seek and song changes.
     pub(crate) fn clear(&mut self) {
         for lane in &mut self.lanes {
@@ -295,6 +312,7 @@ mod tests {
                 velocity: 0.8,
                 release: 0.5,
                 pan: 0.0,
+                owner: None,
             })
             .collect()
     }

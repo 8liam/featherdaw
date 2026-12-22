@@ -49,8 +49,10 @@ impl EngineBridge {
                 // Compiled on the next tick, once for any number of edits.
                 ProjectEvent::Changed(_) | ProjectEvent::Loaded => {
                     if matches!(event, ProjectEvent::Loaded) {
-                        // Keys mean other instruments now.
+                        // Keys mean other instruments now, and the take belongs
+                        // to the project that is gone.
                         bridge.loading.clear();
+                        bridge.launch_capture = None;
                     }
                     bridge.mark_song_dirty();
                     // Without an engine nothing ticks, but editors still need
@@ -95,6 +97,7 @@ impl EngineBridge {
             dropped: 0,
             last_drop_warning: None,
             automation_capture: None,
+            launch_capture: None,
             last_tweaked: None,
             sent_monitor_routes: NO_MONITOR_ROUTES,
             stretching: None,
@@ -493,7 +496,7 @@ impl EngineBridge {
     }
 
     /// Returns whether the engine accepted the command.
-    fn try_send(&mut self, command: EngineCommand) -> bool {
+    pub(super) fn try_send(&mut self, command: EngineCommand) -> bool {
         let Some(engine) = self.engine.as_mut() else {
             return false;
         };
@@ -597,7 +600,11 @@ impl EngineBridge {
         }
     }
 
-    fn sync_song_and_transport(&mut self, stretch: Stretch, cx: &mut Context<Self>) -> bool {
+    pub(super) fn sync_song_and_transport(
+        &mut self,
+        stretch: Stretch,
+        cx: &mut Context<Self>,
+    ) -> bool {
         if self.song_dirty {
             self.send_song(stretch, cx);
         }
@@ -657,9 +664,15 @@ impl EngineBridge {
                 != self.state.recording.map(|take| take.started_at);
         let levels = next.meters != self.state.meters
             || next.channel_activity != self.state.channel_activity;
+        let launches = next.launch != self.state.launch;
+        let stopped = self.state.playing && !next.playing;
         self.state.clone_from(next);
         self.state.playhead = playhead;
+        self.capture_launches(stopped, cx);
 
+        if launches && !transport {
+            cx.notify();
+        }
         if transport {
             cx.emit(EngineEvent::TransportChanged);
             cx.notify();

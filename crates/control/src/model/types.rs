@@ -186,6 +186,8 @@ pub enum PanelSpec {
     Browser,
     /// Audio editor: waveform, selection edits, save as a new WAV.
     AudioEditor,
+    /// Launch grid of performance mode.
+    Performance,
     /// Pitch editor: the notes of one voice, moved and tuned by hand.
     PitchEditor,
 }

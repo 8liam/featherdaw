@@ -4,8 +4,8 @@ use std::collections::HashSet;
 use std::hash::Hash;
 
 use studio_core::{
-    CHANNEL_VOLUME_MAX, ChannelKind, ClipSource, Controller, ControllerKind, MAX_CHANNELS,
-    MAX_EFFECT_SLOTS, MAX_MIXER_SENDS, MAX_MIXER_TRACKS, MAX_PEAK_CONTROLLERS,
+    CHANNEL_VOLUME_MAX, ChannelKind, ClipSource, Controller, ControllerKind, LaunchSlot,
+    MAX_CHANNELS, MAX_EFFECT_SLOTS, MAX_MIXER_SENDS, MAX_MIXER_TRACKS, MAX_PEAK_CONTROLLERS,
     MIXER_SEND_LEVEL_MAX, Mixer, MixerTrack, MixerTrackIndex, NOTE_COLOR_GROUPS,
     NOTE_FINE_PITCH_MAX, Project, STEREO_SEPARATION_MAX, STEREO_SEPARATION_MIN, TEMPO_MAX,
     TEMPO_MIN,
@@ -243,6 +243,7 @@ pub(crate) fn validate(project: &mut Project) -> Result<(), ProjectError> {
         .playlist
         .clips
         .sort_by_key(|clip| (clip.start, clip.id));
+    repair_launch_slots(project);
     project.samples.sort_by_key(|sample| sample.id);
     if project
         .samples
@@ -324,6 +325,19 @@ fn controller_in_range(controller: &Controller, track_count: usize) -> bool {
     source_ok
         && controller.kind.is_valid()
         && studio_core::targets_valid(controller.kind.tag(), &controller.targets)
+}
+
+/// Sorts the launch grid and drops slots outside it or without a source.
+fn repair_launch_slots(project: &mut Project) {
+    let mut slots = std::mem::take(&mut project.performance.slots);
+    let before = slots.len();
+    slots.retain(|slot| slot.is_valid(project));
+    slots.sort_by_key(LaunchSlot::cell);
+    slots.dedup_by_key(|slot| slot.cell());
+    if slots.len() != before {
+        tracing::warn!("invalid launch slots dropped");
+    }
+    project.performance.slots = slots;
 }
 
 /// Drops sends a hand-edited or damaged file should not have, and clamps levels.

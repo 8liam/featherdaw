@@ -97,6 +97,8 @@ pub struct PanelVisibility {
     pub browser: bool,
     /// Audio editor shown.
     pub audio_editor: bool,
+    /// Launch grid shown.
+    pub performance: bool,
     /// Pitch editor shown.
     pub pitch_editor: bool,
 }
@@ -111,6 +113,7 @@ impl PanelVisibility {
             PanelKind::Mixer => self.mixer,
             PanelKind::Browser => self.browser,
             PanelKind::AudioEditor => self.audio_editor,
+            PanelKind::Performance => self.performance,
             PanelKind::PitchEditor => self.pitch_editor,
         }
     }
@@ -124,6 +127,7 @@ impl PanelVisibility {
             PanelKind::Mixer => &mut self.mixer,
             PanelKind::Browser => &mut self.browser,
             PanelKind::AudioEditor => &mut self.audio_editor,
+            PanelKind::Performance => &mut self.performance,
             PanelKind::PitchEditor => &mut self.pitch_editor,
         };
         *flag = visible;
@@ -139,6 +143,7 @@ impl Default for PanelVisibility {
             mixer: false,
             browser: true,
             audio_editor: false,
+            performance: false,
             pitch_editor: false,
         }
     }

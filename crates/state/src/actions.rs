@@ -57,6 +57,7 @@ gpui::actions!(
         TogglePianoRoll,
         ToggleMixer,
         ToggleBrowser,
+        TogglePerformance,
         MaximizePlaylist,
         CloseFocusedPanel,
         CloseAllPanels,

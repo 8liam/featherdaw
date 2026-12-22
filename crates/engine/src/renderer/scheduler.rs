@@ -4,10 +4,11 @@ use std::sync::Arc;
 
 use studio_core::time::ticks_per_signature_beat;
 use studio_core::{
-    PlayMode, RenderClip, RenderClipKind, RenderMarkerAction, RenderNote, RenderPattern,
-    RenderSong, STRETCH_UNITY_PPM, Tick, clip_gain,
+    PlayMode, PlaylistTrackId, RenderClip, RenderClipKind, RenderMarkerAction, RenderNote,
+    RenderPattern, RenderSong, STRETCH_UNITY_PPM, Tick, clip_gain,
 };
 
+use super::launcher::Launcher;
 use super::renderer::trash::Trash;
 use super::transport::Transport;
 use crate::config::{EMPTY_PATTERN_TICKS, FRAME_EPSILON, MAX_ACTIVE_CLIPS};
@@ -19,7 +20,8 @@ use crate::voice::sampler::{ClipEnvelope, VoiceOrigin, VoiceStart};
 
 /// A pattern clip under the playhead.
 #[derive(Debug, Clone, Copy)]
-struct ActiveClip {
+pub(super) struct ActiveClip {
+    /// Index in the song; unused for launched clips.
     clip: usize,
     /// Which repeat of the pattern inside the clip.
     pass: u64,
@@ -62,6 +64,8 @@ pub(crate) struct Scheduler {
     clip: usize,
     active: Vec<ActiveClip>,
     beat: u64,
+    /// Launched clips. They play instead of the above in performance mode.
+    pub(super) launcher: Launcher,
     /// Next time marker with an action in song mode.
     marker: usize,
 }
@@ -84,6 +88,7 @@ fn loop_length(pattern: Option<&RenderPattern>) -> u64 {
 pub(crate) fn playhead(transport: &Transport, song: &RenderSong) -> Tick {
     let tick = transport.tick();
     match transport.mode {
+        _ if song.performance.enabled => tick,
         PlayMode::Pattern => {
             Tick(tick.0 % loop_length(song.patterns.get(transport.pattern as usize)))
         }
@@ -105,6 +110,105 @@ fn clip_note<'a>(
     (tick < clip.end.0).then_some((tick, note))
 }
 
+/// The pattern a clip plays and its offset, if it is a pattern clip.
+fn clip_pattern<'a>(clip: &RenderClip, song: &'a RenderSong) -> Option<(&'a RenderPattern, Tick)> {
+    let RenderClipKind::Pattern { pattern, offset } = clip.kind else {
+        return None;
+    };
+    Some((song.patterns.get(pattern as usize)?, offset))
+}
+
+/// Points at the first note of a pattern clip.
+pub(super) fn clip_start(clip: &RenderClip, index: usize, song: &RenderSong) -> Option<ActiveClip> {
+    let (pattern, offset) = clip_pattern(clip, song)?;
+    let length = loop_length(Some(pattern));
+    let inner = offset.0 % length;
+    Some(ActiveClip {
+        clip: index,
+        pass: offset.0 / length,
+        note: pattern.notes.partition_point(|note| note.start.0 < inner),
+    })
+}
+
+/// Points at the first note of a pattern clip that has not played yet. An
+/// audio clip starts partway through instead, when playing.
+pub(super) fn resume_clip(
+    clip: &RenderClip,
+    index: usize,
+    owner: Option<PlaylistTrackId>,
+    transport: &Transport,
+    stage: &mut Stage<'_>,
+) -> Option<ActiveClip> {
+    if transport.playing && matches!(clip.kind, RenderClipKind::Audio { .. }) {
+        start_audio_clip(clip, owner, transport, stage);
+    }
+    let (pattern, offset) = clip_pattern(clip, stage.song)?;
+    let length = loop_length(Some(pattern));
+    let now = (transport.position().max(0.0) as u64).saturating_sub(clip.start.0);
+    let pass = offset.0.saturating_add(now) / length;
+    let note = pattern.notes.partition_point(|note| {
+        let song_tick = (pass * length + note.start.0 + clip.start.0).checked_sub(offset.0);
+        song_tick.is_none_or(|tick| transport.passed(tick))
+    });
+    Some(ActiveClip {
+        clip: index,
+        pass,
+        note,
+    })
+}
+
+/// Plays the notes of a pattern clip due now. Returns where it is after them,
+/// or `None` once the clip is over.
+pub(super) fn play_clip(
+    clip: &RenderClip,
+    mut at: ActiveClip,
+    owner: Option<PlaylistTrackId>,
+    transport: &Transport,
+    stage: &mut Stage<'_>,
+) -> Option<ActiveClip> {
+    let (pattern, offset) = clip_pattern(clip, stage.song)?;
+    let length = loop_length(Some(pattern));
+    loop {
+        if transport.due(clip.end.0) {
+            return None;
+        }
+        match clip_note(clip, pattern, offset, at) {
+            Some((tick, note)) => {
+                if !transport.due(tick) {
+                    return Some(at);
+                }
+                let end = tick.saturating_add(note.length.0).min(clip.end.0);
+                start_note(note, transport.frames_between(tick, end), owner, stage);
+                at.note += 1;
+            }
+            // This pass is done. Move on if the next one starts inside the clip.
+            None => {
+                let next_pass = (at.pass + 1).saturating_mul(length);
+                let start = clip.start.0 + next_pass.saturating_sub(offset.0);
+                if start >= clip.end.0 || !transport.due(start) {
+                    return Some(at);
+                }
+                at.pass += 1;
+                at.note = 0;
+            }
+        }
+    }
+}
+
+/// Song position of the next note of a pattern clip, of its next pass, or of
+/// its end.
+pub(super) fn next_in_clip(clip: &RenderClip, at: ActiveClip, song: &RenderSong) -> Option<u64> {
+    let (pattern, offset) = clip_pattern(clip, song)?;
+    Some(match clip_note(clip, pattern, offset, at) {
+        Some((tick, _)) => tick,
+        None => {
+            let next_pass = (at.pass + 1).saturating_mul(loop_length(Some(pattern)));
+            let start = clip.start.0 + next_pass.saturating_sub(offset.0);
+            start.min(clip.end.0)
+        }
+    })
+}
+
 impl Scheduler {
     pub(crate) fn new() -> Self {
         Self {
@@ -112,6 +216,7 @@ impl Scheduler {
             clip: 0,
             active: Vec::with_capacity(MAX_ACTIVE_CLIPS),
             beat: 0,
+            launcher: Launcher::new(),
             marker: 0,
         }
     }
@@ -139,6 +244,7 @@ impl Scheduler {
         self.active.clear();
         let beat = beat_ticks(stage.song);
         match transport.mode {
+            _ if stage.song.performance.enabled => self.launcher.seek(transport, stage),
             PlayMode::Pattern => {
                 let pattern = stage.song.patterns.get(transport.pattern as usize);
                 let length = loop_length(pattern);
@@ -175,30 +281,8 @@ impl Scheduler {
             if transport.due(clip.end.0) {
                 continue;
             }
-            match clip.kind {
-                RenderClipKind::Pattern { pattern, offset } => {
-                    let Some(pattern) = song.patterns.get(pattern as usize) else {
-                        continue;
-                    };
-                    let length = loop_length(Some(pattern));
-                    let now = (transport.position().max(0.0) as u64).saturating_sub(clip.start.0);
-                    let inner = offset.0.saturating_add(now);
-                    let mut at = ActiveClip {
-                        clip: index,
-                        pass: inner / length,
-                        note: 0,
-                    };
-                    at.note = pattern.notes.partition_point(|note| {
-                        let song_tick =
-                            (at.pass * length + note.start.0 + clip.start.0).checked_sub(offset.0);
-                        song_tick.is_none_or(|tick| transport.passed(tick))
-                    });
-                    self.activate(at);
-                }
-                RenderClipKind::Audio { .. } if transport.playing => {
-                    start_audio_clip(clip, transport, stage);
-                }
-                RenderClipKind::Audio { .. } => {}
+            if let Some(at) = resume_clip(clip, index, None, transport, stage) {
+                self.activate(at);
             }
         }
     }
@@ -214,6 +298,7 @@ impl Scheduler {
     /// has ended.
     pub(crate) fn dispatch(&mut self, transport: &mut Transport, stage: &mut Stage<'_>) -> bool {
         match transport.mode {
+            _ if stage.song.performance.enabled => self.launcher.dispatch(transport, stage),
             PlayMode::Pattern => self.dispatch_pattern(transport, stage),
             PlayMode::Song => {
                 if !transport.recording
@@ -251,7 +336,12 @@ impl Scheduler {
                 break;
             }
             let end = note.start.0.saturating_add(note.length.0);
-            start_note(note, transport.frames_between(note.start.0, end), stage);
+            start_note(
+                note,
+                transport.frames_between(note.start.0, end),
+                None,
+                stage,
+            );
             self.note += 1;
         }
     }
@@ -263,60 +353,21 @@ impl Scheduler {
                 break;
             }
             match clip.kind {
-                RenderClipKind::Pattern { pattern, offset } => {
-                    if let Some(pattern) = song.patterns.get(pattern as usize) {
-                        let length = loop_length(Some(pattern));
-                        let inner = offset.0 % length;
-                        self.activate(ActiveClip {
-                            clip: self.clip,
-                            pass: offset.0 / length,
-                            note: pattern.notes.partition_point(|note| note.start.0 < inner),
-                        });
+                RenderClipKind::Pattern { .. } => {
+                    if let Some(at) = clip_start(clip, self.clip, song) {
+                        self.activate(at);
                     }
                 }
-                RenderClipKind::Audio { .. } => start_audio_clip(clip, transport, stage),
+                RenderClipKind::Audio { .. } => start_audio_clip(clip, None, transport, stage),
             }
             self.clip += 1;
         }
         self.active.retain_mut(|at| {
-            let Some(clip) = song.clips.get(at.clip) else {
-                return false;
-            };
-            let RenderClipKind::Pattern { pattern, offset } = clip.kind else {
-                return false;
-            };
-            let Some(pattern) = song.patterns.get(pattern as usize) else {
-                return false;
-            };
-            let length = loop_length(Some(pattern));
-            loop {
-                if transport.due(clip.end.0) {
-                    return false;
-                }
-                match clip_note(clip, pattern, offset, *at) {
-                    Some((tick, note)) => {
-                        if !transport.due(tick) {
-                            return true;
-                        }
-                        let end = tick.saturating_add(note.length.0).min(clip.end.0);
-                        start_note(note, transport.frames_between(tick, end), stage);
-                        at.note += 1;
-                    }
-                    // This pass is done. Move on if the next one starts inside the clip.
-                    None => {
-                        let next_pass = (at.pass + 1).saturating_mul(length);
-                        let start = clip.start.0 + next_pass.saturating_sub(offset.0);
-                        if start >= clip.end.0 {
-                            return true;
-                        }
-                        if !transport.due(start) {
-                            return true;
-                        }
-                        at.pass += 1;
-                        at.note = 0;
-                    }
-                }
-            }
+            let next = song
+                .clips
+                .get(at.clip)
+                .and_then(|clip| play_clip(clip, *at, None, transport, stage));
+            next.map(|next| *at = next).is_some()
         });
     }
 
@@ -325,6 +376,7 @@ impl Scheduler {
         let mut next = transport.frames_until(self.beat * beat_ticks(song));
         let mut consider = |tick: u64| next = next.min(transport.frames_until(tick));
         match transport.mode {
+            _ if song.performance.enabled => self.launcher.events(song, consider),
             PlayMode::Pattern => {
                 let pattern = song.patterns.get(transport.pattern as usize);
                 let length = loop_length(pattern);
@@ -351,23 +403,9 @@ impl Scheduler {
                     consider(marker.at.0);
                 }
                 for at in &self.active {
-                    let Some(clip) = song.clips.get(at.clip) else {
-                        continue;
-                    };
-                    let RenderClipKind::Pattern { pattern, offset } = clip.kind else {
-                        continue;
-                    };
-                    let Some(pattern) = song.patterns.get(pattern as usize) else {
-                        continue;
-                    };
-                    match clip_note(clip, pattern, offset, *at) {
-                        Some((tick, _)) => consider(tick),
-                        None => {
-                            let next_pass =
-                                (at.pass + 1).saturating_mul(loop_length(Some(pattern)));
-                            let start = clip.start.0 + next_pass.saturating_sub(offset.0);
-                            consider(start.min(clip.end.0));
-                        }
+                    let clip = song.clips.get(at.clip);
+                    if let Some(tick) = clip.and_then(|clip| next_in_clip(clip, *at, song)) {
+                        consider(tick);
                     }
                 }
             }
@@ -376,7 +414,12 @@ impl Scheduler {
     }
 }
 
-fn start_note(note: &RenderNote, frames: u64, stage: &mut Stage<'_>) {
+fn start_note(
+    note: &RenderNote,
+    frames: u64,
+    owner: Option<PlaylistTrackId>,
+    stage: &mut Stage<'_>,
+) {
     let offset = stage.offset;
     let curve = note
         .curve
@@ -391,13 +434,19 @@ fn start_note(note: &RenderNote, frames: u64, stage: &mut Stage<'_>) {
         length: Some(frames),
         offset,
         glide: note.glide,
+        owner,
         fine_pitch: note.fine_pitch,
         curve,
     });
 }
 
 /// Starts the voice of an audio clip at the playhead, unless it already plays.
-fn start_audio_clip(clip: &RenderClip, transport: &Transport, stage: &mut Stage<'_>) {
+fn start_audio_clip(
+    clip: &RenderClip,
+    owner: Option<PlaylistTrackId>,
+    transport: &Transport,
+    stage: &mut Stage<'_>,
+) {
     let RenderClipKind::Audio {
         channel: index,
         offset_frames,
@@ -421,7 +470,7 @@ fn start_audio_clip(clip: &RenderClip, transport: &Transport, stage: &mut Stage<
         offset_frames,
         audio: audio.identity(),
     };
-    if stage.voices.plays_clip(index, origin) {
+    if stage.voices.plays_clip(index, origin, owner) {
         return;
     }
     let remaining = transport.frames_until(clip.end.0);
@@ -451,6 +500,7 @@ fn start_audio_clip(clip: &RenderClip, transport: &Transport, stage: &mut Stage<
         VoiceStart {
             buffer: Arc::clone(buffer),
             origin,
+            owner,
             channel: index,
             key: channel.root_key,
             position: offset_frames as f64 * buffer_ratio + elapsed_frames * step,

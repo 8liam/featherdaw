@@ -73,6 +73,7 @@ impl WorkspaceState {
             link_motions: Vec::new(),
             link_feedback: Vec::new(),
             global_links: Vec::new(),
+            launch_learn: None,
             score_log: Default::default(),
             audio_editor_file: None,
             audio_editor_target: None,

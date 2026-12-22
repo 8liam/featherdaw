@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use studio_core::{CurveKey, Glide, MAX_CHANNELS, RenderSong};
+use studio_core::{CurveKey, Glide, MAX_CHANNELS, PlaylistTrackId, RenderSong};
 use studio_plugin::NoteGlide;
 
 use super::arp::{ArpNote, Arpeggiator};
@@ -65,6 +65,8 @@ pub(crate) struct NotePlay {
     pub(crate) offset: usize,
     /// The note's Porta or Slide flag.
     pub(crate) glide: Glide,
+    /// Playlist track that launched it in performance mode.
+    pub(crate) owner: Option<PlaylistTrackId>,
     /// Detune in cents. Sampler voices play it; instruments get the key.
     pub(crate) fine_pitch: f32,
     /// Expression curves of a scheduled note. Only instruments follow them.
@@ -138,6 +140,7 @@ impl Players<'_> {
                 velocity: note.velocity,
                 release: note.release,
                 pan: note.pan,
+                owner: note.owner,
             };
             self.rules.arps.hold(note.channel, held, frames);
             return;
@@ -207,6 +210,7 @@ impl Players<'_> {
                 note.length,
                 glide,
                 note.fine_pitch,
+                note.owner,
             );
             if held && let Some(key) = note.curve {
                 self.processors.attach_curve(key);
@@ -237,6 +241,7 @@ impl Players<'_> {
             VoiceStart {
                 buffer: Arc::clone(buffer),
                 origin,
+                owner: note.owner,
                 channel: note.channel,
                 key: note.key,
                 position: 0.0,
@@ -288,6 +293,7 @@ impl Players<'_> {
                 length: Some(step.frames),
                 offset,
                 glide: Glide::Off,
+                owner: step.note.owner,
                 fine_pitch: 0.0,
                 curve: None,
             });

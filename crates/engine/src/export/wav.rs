@@ -270,6 +270,8 @@ fn render_frames(
     }
     let sample_rate = sample_rate.max(1);
     let mut song = song.clone();
+    // A file holds the arrangement, never the launch grid.
+    song.performance = Default::default();
     // A render plays its range once; the time selection only loops playback.
     song.loop_region = None;
     song.markers.clear();

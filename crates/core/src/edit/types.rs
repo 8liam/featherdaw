@@ -13,10 +13,10 @@ use crate::ids::{
     PatternId, PlaylistTrackId, SampleId, TakeGroupId,
 };
 use crate::project::{
-    Channel, ChannelIcon, ChannelKind, ChannelVoice, Clip, ControllerLink, EffectSlot, LoopRegion,
-    MixerSend, MonitorMode, MpeSettings, Note, PanelLayout, Pattern, PatternLength, PitchEdit,
-    PlaylistTrack, ProcessorKey, ProjectInfo, SampleRef, TakeGroup, TimeMarker, TrackHeight,
-    TrackMode,
+    Channel, ChannelIcon, ChannelKind, ChannelVoice, Clip, ControllerLink, EffectSlot,
+    LaunchQuantize, LaunchSlot, LoopRegion, MixerSend, MonitorMode, MpeSettings, Note, PanelLayout,
+    Pattern, PatternLength, PitchEdit, PlaylistTrack, ProcessorKey, ProjectInfo, SampleRef,
+    TakeGroup, TimeMarker, TrackHeight, TrackMode,
 };
 use crate::time::{Bpm, Tick, TimeSignature};
 
@@ -161,6 +161,22 @@ pub enum Edit {
     SetLoopRegion {
         /// New region, or `None` to clear it.
         region: Option<LoopRegion>,
+    },
+    /// Fill, change or clear one launch slot.
+    SetLaunchSlot {
+        /// Track column.
+        track: PlaylistTrackId,
+        /// Scene row.
+        scene: u8,
+        /// New slot at that cell, or `None` to clear it.
+        slot: Option<LaunchSlot>,
+    },
+    /// Turn performance mode on or off and set its launch grid.
+    SetPerformance {
+        /// Whether launched clips play instead of the song.
+        enabled: bool,
+        /// When launches take effect.
+        quantize: LaunchQuantize,
     },
     /// Insert an automation envelope.
     AddAutomation {
@@ -541,6 +557,8 @@ impl Edit {
             Self::RemoveMarker { .. } => labels::REMOVE_MARKER,
             Self::SetMarker { .. } => labels::SET_MARKER,
             Self::SetLoopRegion { .. } => labels::SET_LOOP_REGION,
+            Self::SetLaunchSlot { .. } => labels::SET_LAUNCH_SLOT,
+            Self::SetPerformance { .. } => labels::SET_PERFORMANCE,
             Self::AddAutomation { .. } => labels::ADD_AUTOMATION,
             Self::RemoveAutomation { .. } => labels::REMOVE_AUTOMATION,
             Self::SetAutomation { .. } => labels::SET_AUTOMATION,

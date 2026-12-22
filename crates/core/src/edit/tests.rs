@@ -697,6 +697,51 @@ fn cloned_tracks_copy_settings_and_clips_below_the_source() {
 }
 
 #[test]
+fn removing_a_source_or_track_clears_its_launch_slots() {
+    let f = fixture();
+    let scenes = |project: &Project| -> Vec<u8> {
+        project.performance.slots.iter().map(|s| s.scene).collect()
+    };
+    for (edit, left) in [
+        (Edit::RemovePattern { id: f.pattern }, vec![1]),
+        (
+            Edit::RemoveChannel {
+                id: f.audio_channel,
+            },
+            vec![0],
+        ),
+        (Edit::RemovePlaylistTrack { id: f.track }, vec![]),
+    ] {
+        let mut project = f.project.clone();
+        apply(&mut project, edit).unwrap();
+        assert_eq!(scenes(&project), left);
+    }
+}
+
+#[test]
+fn launch_slots_outside_the_grid_or_without_a_source_are_rejected() {
+    let f = fixture();
+    let slot = |scene, source| fixture::launch_slot(f.track, scene, source);
+    let missing = ClipSource::Pattern {
+        pattern: PatternId(9999),
+        offset: Tick::ZERO,
+    };
+    for bad in [
+        slot(crate::config::MAX_LAUNCH_SCENES, f.clips[0].source),
+        slot(2, missing),
+    ] {
+        let mut project = f.project.clone();
+        let edit = Edit::SetLaunchSlot {
+            track: f.track,
+            scene: bad.scene,
+            slot: Some(bad),
+        };
+        assert_eq!(apply(&mut project, edit), Err(EditError::InvalidLaunchSlot));
+        assert_eq!(project, f.project);
+    }
+}
+
+#[test]
 fn soloing_a_playlist_track_mutes_the_unlocked_others_and_toggles_back() {
     let mut project = Project::new_default();
     let ids: Vec<_> = project

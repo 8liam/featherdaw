@@ -8,6 +8,7 @@ use crate::error::EditError;
 use crate::ids::{ClipId, MarkerId, PlaylistTrackId};
 use crate::project::{Clip, ClipSource, LoopRegion, PlaylistTrack, Project, TimeMarker};
 
+use super::performance::take_slots;
 use super::util::{check_insert_index, compound, first_duplicate, first_missing};
 
 fn position(project: &Project, id: PlaylistTrackId) -> Result<usize, EditError> {
@@ -66,6 +67,7 @@ pub(super) fn remove_track(project: &mut Project, id: PlaylistTrackId) -> Result
     if !removed.is_empty() {
         restore.push(Edit::AddClips { clips: removed });
     }
+    take_slots(project, |slot| slot.track == id, &mut restore);
     Ok(compound(labels::REMOVE_PLAYLIST_TRACK, restore))
 }
 

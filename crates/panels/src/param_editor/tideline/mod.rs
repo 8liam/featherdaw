@@ -19,8 +19,8 @@ use studio_plugin::{EqualizerReadout, ParamDescriptor, ProcessorConfig};
 use studio_state::AppState;
 use studio_ui::ThemeColors;
 
-use super::layout_view::{led, param_text};
 use super::config::{BODY_ID, PAGE_ID};
+use super::layout_view::{led, param_text};
 use super::live::LiveParams;
 use super::types::ParamEditor;
 use config::*;
