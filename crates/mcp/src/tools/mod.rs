@@ -2,6 +2,7 @@
 
 mod audio;
 mod bulk;
+mod chop;
 mod clip_tempo;
 mod compose;
 mod edit;
@@ -39,6 +40,7 @@ pub fn all_tools() -> ToolRegistry {
     render::register(&mut registry);
     render_report::register(&mut registry);
     audio::register(&mut registry);
+    chop::register(&mut registry);
     clip_tempo::register(&mut registry);
     midi::register(&mut registry);
     files::register(&mut registry);

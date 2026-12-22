@@ -9,6 +9,7 @@
 //! A raw JSON-RPC client that drives the `featherdaw-mcp` binary over stdio.
 
 pub mod checks;
+pub mod chop;
 
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};

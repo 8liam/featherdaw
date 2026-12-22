@@ -39,7 +39,7 @@ pub struct EditAudioArgs {
 
 /// The Renders folder in the cache directory, created and registered as a
 /// library folder, so samplers and searches accept files written there.
-fn renders_folder() -> Result<PathBuf, ToolError> {
+pub(super) fn renders_folder() -> Result<PathBuf, ToolError> {
     let dir = studio_utils::paths::cache_dir()
         .map_err(LibraryError::from)?
         .join(RENDERS_DIR);
@@ -115,9 +115,9 @@ pub fn register(registry: &mut ToolRegistry) {
          float WAV at the source's sample rate. ops run in order on frame ranges \
          ({\"start\", \"end\"}, end exclusive, at the file's own rate, against the audio as \
          earlier ops left it): cut, copy, paste (at), delete, trim (keep only the range), \
-         silence, normalize (peak_db, default 0), reverse, fade_in, fade_out, gain (db) and \
-         insert_silence (at, frames). Omitted ranges on silence, normalize, reverse and gain \
-         cover the whole file. cut and copy feed later pastes in the same call. The source \
+         silence, normalize (peak_db, default 0), reverse, fade_in, fade_out, gain (db), \
+         isolate (part: harmonic, percussive, mid or side) and insert_silence (at, frames). \
+         Omitted ranges on silence, normalize, reverse, gain and isolate cover the whole file. cut and copy feed later pastes in the same call. The source \
          must be in a library folder; output must be a .wav in an existing folder and is \
          never the source unless overwrite is true. Without output the file goes to a Renders \
          folder in the server's cache directory, registered as a library folder, so \

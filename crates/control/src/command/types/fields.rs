@@ -589,7 +589,7 @@ pub struct ClipPlacement {
     pub start: Tick,
 }
 
-/// How load_slicer_loop cuts a loop.
+/// Where audio is cut into slices.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "mode", rename_all = "snake_case", deny_unknown_fields)]
 pub enum SliceSpec {

@@ -560,7 +560,7 @@ const KITS: &[VariantSpec] = &[
         "Load an audio file into a Loop Slicer channel (add_instrument_channel with processor \
          openstudio.slicer) and cut it into slices: one per transient (slicing {mode: onsets}, the \
          default), equal parts ({mode: grid, slices: 1 to 64}), every n beats ({mode: beats, beats}) \
-         or at your own markers ({mode: markers, starts_secs}). Omit sample to cut the loaded loop \
+         at your own markers ({mode: markers, starts_secs}), or as chop_audio does (syllables, ranges). Omit sample to cut the loaded loop \
          again; its markers are slices_secs in project_snapshot. Slice n plays on the base key \
          (parameter 0, default 60) + n. Returns each slice start in seconds.",
         Effect::Edit,
@@ -605,6 +605,14 @@ const KITS: &[VariantSpec] = &[
         "set_plugin_sandbox",
         "set_plugin_sandbox",
         "Run a clap:, vst3: or au: plugin in its own process, so its crash only silences it (macOS and Linux).",
+        Effect::Edit,
+    ),
+    (
+        "chop_pattern",
+        "chop_pattern",
+        "Replace a sliced channel's notes with chops: slices in order, in a given sequence or \
+         from a seed, every grid ticks or on the hits of rhythm, with rolls and pitches in \
+         semitones cycling over the hits. No pattern makes a new one.",
         Effect::Edit,
     ),
     (

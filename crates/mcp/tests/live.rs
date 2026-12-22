@@ -646,6 +646,9 @@ fn live_mode_talks_to_the_app_and_falls_back_when_it_quits() {
         "load_grain_sample",
         json!({"channel": grain, "sample": clicks}),
     );
+    let voice = sandbox.lib().join("Voice.wav");
+    common::chop::write_voice(&voice);
+    common::chop::check_chop_loop(&mut client, &voice);
     client.call("play", json!({}));
     // Compose helpers never reach the app.
     client.call(
@@ -696,6 +699,8 @@ fn live_mode_talks_to_the_app_and_falls_back_when_it_quits() {
         "command:fill_steps",
         "command:load_slicer_loop",
         "command:dump_slices",
+        "command:chop_pattern",
+        "session",
         "command:load_drum_pad",
         "command:load_grain_sample",
         "command:create_pattern",
