@@ -166,7 +166,7 @@ fn string_constants(variants: &Value) -> Option<Vec<Value>> {
 ///   JSON Schema does not define; `type`, `minimum` and `maximum` stay
 /// - drops `default: null`, which an optional field already means
 /// - turns a `oneOf` of bare string constants into one `enum`
-fn compact_schema(value: &mut Value) {
+pub fn compact_schema(value: &mut Value) {
     match value {
         Value::Object(object) => {
             if object.get(FORMAT_KEY).is_some_and(Value::is_string) {
