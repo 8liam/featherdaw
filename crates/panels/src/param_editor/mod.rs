@@ -21,6 +21,7 @@ mod readout;
 mod slicer_view;
 #[cfg(test)]
 mod slicer_view_tests;
+mod split_view;
 mod types;
 mod visual_view;
 

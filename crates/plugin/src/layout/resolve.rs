@@ -111,6 +111,10 @@ impl<'a> Resolver<'a> {
                 }))
             }
             ItemSpec::Analyzer(draw) => Some(Item::Display(Display::Analyzer(*draw))),
+            ItemSpec::Crossovers(draw, splits) => Some(Item::Display(Display::Crossovers {
+                draw: *draw,
+                splits: *splits,
+            })),
             ItemSpec::Wave(draw) => Some(Item::Display(Display::Wave(*draw))),
             ItemSpec::Steps(draw) => Some(Item::Display(Display::Steps(*draw))),
             ItemSpec::Keys(draw) => Some(Item::Display(Display::Keys(*draw))),

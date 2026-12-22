@@ -21,7 +21,7 @@ fn even(step: f64) -> Vec<f32> {
 }
 
 /// The guide lines of a graph of `style`.
-fn grid(style: GraphStyle) -> CurveGrid {
+pub(super) fn grid(style: GraphStyle) -> CurveGrid {
     match style {
         GraphStyle::Transfer => {
             let lines = even(TRANSFER_GRID_DB / -TRANSFER_FLOOR_DB);
