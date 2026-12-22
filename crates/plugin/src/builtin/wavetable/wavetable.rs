@@ -7,15 +7,15 @@ use super::tables::{Wavetable as Table, tables};
 use super::voice::{Glide, Voice, render};
 use crate::builtin::factory::apply_params;
 use crate::builtin::instrument::{
-    DEFAULT_RATE, Noise, Voices, bend_semitones, defaults, descriptors, info, matches_note, output,
-    set,
+    DEFAULT_RATE, Noise, VoiceExpression, Voices, bend_semitones, defaults, descriptors, info,
+    matches_note, output, set,
 };
 use crate::builtin::segments::{self, Segmented};
 use crate::config::CHANNELS;
 use crate::registry::ParamController;
 use crate::{
-    EventKind, NoteEvent, ParamId, PluginError, ProcessBlock, ProcessSetup, Processor,
-    ProcessorFactory, ProcessorInfo, ProcessorInstance, ProcessorState,
+    EventKind, NoteEvent, NoteExpressionEvent, ParamId, PluginError, ProcessBlock, ProcessSetup,
+    Processor, ProcessorFactory, ProcessorInfo, ProcessorInstance, ProcessorState,
 };
 
 pub(in crate::builtin) fn factory() -> impl ProcessorFactory {
@@ -40,9 +40,16 @@ impl ProcessorFactory for WavetableFactory {
     }
 }
 
+/// A held key and the expression it returns with.
+#[derive(Clone, Copy)]
+struct Held {
+    note: NoteEvent,
+    expression: VoiceExpression,
+}
+
 /// Keys held in the mono modes, most recent last.
 struct HeldNotes {
-    notes: [Option<NoteEvent>; HELD_NOTES],
+    notes: [Option<Held>; HELD_NOTES],
     len: usize,
 }
 
@@ -53,7 +60,10 @@ impl HeldNotes {
             self.notes.copy_within(1.., 0);
             self.len -= 1;
         }
-        self.notes[self.len] = Some(note);
+        self.notes[self.len] = Some(Held {
+            note,
+            expression: VoiceExpression::default(),
+        });
         self.len += 1;
     }
 
@@ -61,7 +71,7 @@ impl HeldNotes {
         let mut write = 0;
         for index in 0..self.len {
             let held = self.notes[index];
-            if held.is_some_and(|held| !matches_note(held, note)) {
+            if held.is_some_and(|held| !matches_note(held.note, note)) {
                 self.notes[write] = held;
                 write += 1;
             }
@@ -69,7 +79,15 @@ impl HeldNotes {
         self.len = write;
     }
 
-    fn last(&self) -> Option<NoteEvent> {
+    fn express(&mut self, event: &NoteExpressionEvent) {
+        for held in self.notes[..self.len].iter_mut().flatten() {
+            if event.is_for(&held.note) {
+                held.expression.apply(event);
+            }
+        }
+    }
+
+    fn last(&self) -> Option<Held> {
         self.len.checked_sub(1).and_then(|index| self.notes[index])
     }
 }
@@ -149,6 +167,7 @@ impl WavetableSynth {
             let slot = &mut self.voices.slots[0];
             if slot.amp.active() {
                 slot.note = Some(note);
+                slot.expression = VoiceExpression::default();
                 slot.data.retarget(&patch, key, velocity, glide, !legato);
                 if !legato {
                     slot.amp.trigger();
@@ -181,13 +200,18 @@ impl WavetableSynth {
         self.held.remove(note);
         match self.held.last() {
             None => self.voices.release(None),
-            Some(back) if was.is_some_and(|was| matches_note(was, note)) => {
+            Some(back) if was.is_some_and(|was| matches_note(was.note, note)) => {
+                let Held {
+                    note: back,
+                    expression,
+                } = back;
                 let patch = self.patch();
                 let glide = self.glide_frames();
                 let retrigger = self.mode() != MODE_LEGATO;
                 let slot = &mut self.voices.slots[0];
                 if slot.amp.active() {
                     slot.note = Some(back);
+                    slot.expression = expression;
                     let velocity = f64::from(back.velocity.clamp(0.0, 1.0));
                     slot.data
                         .retarget(&patch, back.pitch(), velocity, glide, retrigger);
@@ -214,6 +238,10 @@ impl Segmented for WavetableSynth {
             EventKind::NoteOff(note) => self.note_off(note),
             EventKind::AllNotesOff => self.release_all(),
             EventKind::Param { id, value } => self.set_param(id, value),
+            EventKind::NoteExpression(ref event) => {
+                self.held.express(event);
+                self.voices.express(event);
+            }
             EventKind::PitchBend { value, .. } => self.bend = bend_semitones(value),
         }
     }

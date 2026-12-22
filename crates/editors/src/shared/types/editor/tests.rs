@@ -67,14 +67,14 @@ fn piano_roll_mouse_gestures_emit_one_project_edit_and_keys_dispatch(cx: &mut Te
     cx.simulate_mouse_up(end, MouseButton::Left, plain);
     assert_eq!(kinds.get(), 1);
     cx.update(|_, cx| {
-        let item = editor.read(cx).model.items[0];
+        let item = editor.read(cx).model.items[0].clone();
         assert_eq!(item.start(), Tick(96));
         assert_eq!(item.row(), row + 1);
     });
 
     cx.simulate_keystrokes("secondary-a secondary-up alt-right secondary-alt-q");
     cx.update(|_, cx| {
-        let item = editor.read(cx).model.items[0];
+        let item = editor.read(cx).model.items[0].clone();
         assert_eq!(item.start(), Tick(96));
         assert_eq!(item.row(), row + 1 - 12);
     });
@@ -245,7 +245,7 @@ fn playlist_clip_tools_change_project_and_track_state(cx: &mut TestAppContext) {
     cx.simulate_mouse_move(end, MouseButton::Left, plain);
     cx.simulate_mouse_up(end, MouseButton::Left, plain);
     cx.update(|_, cx| {
-        let item = editor.read(cx).model.items[0];
+        let item = editor.read(cx).model.items[0].clone();
         assert_eq!((item.start(), item.row()), (Tick(96), 1));
     });
 
@@ -459,7 +459,7 @@ fn piano_roll_paint_selection_and_velocity_are_editable(cx: &mut TestAppContext)
     cx.simulate_mouse_up(to, MouseButton::Left, plain);
     cx.update(|_, cx| {
         assert!(matches!(
-            editor.read(cx).model.items[0],
+            editor.read(cx).model.items[0].clone(),
             super::Item::Note(note) if (note.velocity - 0.4).abs() < 0.001
         ));
     });
@@ -560,7 +560,7 @@ fn drawing_with_scale_snap_lands_on_scale_keys(cx: &mut TestAppContext) {
     cx.simulate_click(place, Modifiers::default());
     cx.update(|_, cx| {
         let items = &editor.read(cx).model.items;
-        assert!(matches!(items[..], [super::Item::Note(note)] if note.key == 60));
+        assert!(matches!(&items[..], [super::Item::Note(note)] if note.key == 60));
     });
 }
 
@@ -767,7 +767,7 @@ fn chop_and_glue_keys_round_trip_a_long_note(cx: &mut TestAppContext) {
         let view = editor.read(cx);
         let bounds = view
             .model
-            .item_bounds(view.model.items[0], view.layout.get(), view.viewport);
+            .item_bounds(&view.model.items[0], view.layout.get(), view.viewport);
         point(bounds.right() - px(1.0), bounds.center().y)
     });
     cx.simulate_mouse_down(edge, MouseButton::Left, plain);

@@ -11,8 +11,8 @@ use super::Renderer;
 use crate::config::{COMMAND_QUEUE_CAPACITY, TRUE_THRESHOLD};
 use crate::voice::rules::{NotePlay, Players};
 use crate::voice::sampler::VoiceOrigin;
-use studio_plugin::EventKind;
 use studio_plugin::config::PITCH_BEND_RANGE_SEMITONES;
+use studio_plugin::{EventKind, ExpressionKind};
 
 impl Renderer {
     pub(super) fn drain_commands(&mut self) {
@@ -129,6 +129,12 @@ impl Renderer {
             } => self.note_on(channel, key, velocity),
             EngineCommand::NoteOff { channel, key } => self.note_off(channel, key),
             EngineCommand::PitchBend { channel, value } => self.pitch_bend(channel, value),
+            EngineCommand::NoteExpression {
+                channel,
+                key,
+                kind,
+                value,
+            } => self.note_expression(channel, key, kind, value),
             EngineCommand::Preview(request) => self.preview.start(request, &mut self.trash),
             EngineCommand::StopPreview => self.preview.stop(),
             EngineCommand::Panic => {
@@ -414,6 +420,7 @@ impl Renderer {
             offset: 0,
             glide: Glide::Off,
             fine_pitch: 0.0,
+            curve: None,
         };
         if channel.children.is_empty() {
             players.play(note(index));
@@ -423,6 +430,29 @@ impl Renderer {
             }
             // Controllers may follow the layer itself.
             players.rules.tap(index, key, velocity, None);
+        }
+    }
+
+    /// Expression of a live note on a channel, or on each child of a layer.
+    fn note_expression(&mut self, index: u32, key: u8, kind: ExpressionKind, value: f32) {
+        let Some(channel) = self.song.channels.get(index as usize) else {
+            return;
+        };
+        let single = [index];
+        let targets = if channel.children.is_empty() {
+            &single[..]
+        } else {
+            &channel.children[..]
+        };
+        for &target in targets {
+            if let Some(slot) = self
+                .song
+                .channels
+                .get(target as usize)
+                .and_then(|channel| channel.instrument)
+            {
+                self.processors.express_live(slot, key, kind, value);
+            }
         }
     }
 

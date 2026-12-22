@@ -217,7 +217,8 @@ pub(super) fn render(
         }
 
         // Oscillators.
-        let pitch = voice.key + bend + mods[DEST_PITCH] * MOD_PITCH_SEMITONES;
+        let pitch =
+            voice.key + bend + slot.expression.bend() + mods[DEST_PITCH] * MOD_PITCH_SEMITONES;
         let mut oscs = [OscControl::default(); OSCILLATORS];
         for (index, (settings, control)) in patch.oscs.iter().zip(&mut oscs).enumerate() {
             if !settings.on {
@@ -267,6 +268,7 @@ pub(super) fn render(
         // Filter and amp.
         let semitones = (voice.key - KEY_PIVOT) * patch.key_track
             + voice.env2_level * patch.env_amount
+            + slot.expression.brightness()
             + mods[DEST_CUTOFF] * MOD_CUTOFF_SEMITONES;
         let cutoff = (patch.cutoff * ratio(semitones)).clamp(CUTOFF_RANGE.0, CUTOFF_RANGE.1);
         let resonance = (patch.resonance + mods[DEST_RESONANCE]).clamp(0.0, 1.0);
@@ -330,7 +332,7 @@ pub(super) fn render(
             }
             voice.amp_level = slot.amp.next(patch.amp);
             voice.env2_level = voice.env2.next(patch.env2);
-            let gain = voice.amp_level * amp_gain;
+            let gain = voice.amp_level * amp_gain * slot.expression.next_gain();
             left[frame] += (out[0] * gain) as f32;
             right[frame] += (out[1] * gain) as f32;
         }

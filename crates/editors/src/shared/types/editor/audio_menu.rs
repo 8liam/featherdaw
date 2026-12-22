@@ -26,6 +26,7 @@ pub(super) fn submenus(
     let curves = editor.clone();
     let stretches = editor.clone();
     let gains = editor.clone();
+    let [opened, faded, stretched] = std::array::from_fn(|_| item.clone());
     let audio = match item {
         Item::Clip {
             clip:
@@ -39,15 +40,16 @@ pub(super) fn submenus(
     };
     menu.item(
         PopupMenuItem::new(EDIT_AUDIO_ITEM).on_click(move |_, _, cx| {
-            open_in_audio_editor(item, cx);
+            open_in_audio_editor(&opened, cx);
         }),
     )
     .submenu(FADE_CURVE_SUBMENU, window, cx, move |menu, _, _| {
         FADE_CURVES.into_iter().fold(menu, |menu, (curve, label)| {
             let editor = curves.clone();
+            let item = faded.clone();
             menu.item(PopupMenuItem::new(label).on_click(move |_, _, cx| {
                 let _ = editor.update(cx, |editor, cx| {
-                    editor.edit_audio(item, FADE, cx, |_, audio, _| set_curve(audio, curve));
+                    editor.edit_audio(&item, FADE, cx, |_, audio, _| set_curve(audio, curve));
                 });
             }))
         })
@@ -55,8 +57,9 @@ pub(super) fn submenus(
     .submenu(STRETCH_SUBMENU, window, cx, move |menu, _, _| {
         let entry = |label: &'static str, change: AudioChange| {
             let editor = stretches.clone();
+            let item = stretched.clone();
             PopupMenuItem::new(label).on_click(move |_, _, cx| {
-                let _ = editor.update(cx, |editor, cx| editor.change_audio(item, change, cx));
+                let _ = editor.update(cx, |editor, cx| editor.change_audio(&item, change, cx));
             })
         };
         let menu = STRETCH_STEPS
@@ -80,9 +83,10 @@ pub(super) fn submenus(
     .submenu(GAIN_SUBMENU, window, cx, move |menu, _, _| {
         let entry = |label: &'static str, millibels: Option<i16>| {
             let editor = gains.clone();
+            let item = item.clone();
             PopupMenuItem::new(label).on_click(move |_, _, cx| {
                 let _ = editor.update(cx, |editor, cx| {
-                    editor.edit_audio(item, GAIN, cx, |_, audio, _| {
+                    editor.edit_audio(&item, GAIN, cx, |_, audio, _| {
                         set_gain(audio, millibels);
                     });
                 });
@@ -98,7 +102,7 @@ pub(super) fn submenus(
 }
 
 /// Opens the file the audio clip `item` plays in the audio editor.
-fn open_in_audio_editor(item: Item, cx: &mut gpui::App) {
+fn open_in_audio_editor(item: &Item, cx: &mut gpui::App) {
     let Item::Clip { clip, .. } = item else {
         return;
     };
@@ -207,12 +211,12 @@ impl Editor {
     /// Changes the audio settings of the clip `item` as one undo step.
     fn edit_audio(
         &mut self,
-        item: Item,
+        item: &Item,
         label: &'static str,
         cx: &mut Context<Self>,
         change: impl FnOnce(&mut Clip, &mut AudioClipParams, Bpm),
     ) {
-        let Item::Clip { mut clip, row } = item else {
+        let Item::Clip { mut clip, row } = *item else {
             return;
         };
         let tempo = AppState::global(cx).project.read(cx).project().tempo;
@@ -230,7 +234,7 @@ impl Editor {
         );
     }
 
-    fn change_audio(&mut self, item: Item, change: AudioChange, cx: &mut Context<Self>) {
+    fn change_audio(&mut self, item: &Item, change: AudioChange, cx: &mut Context<Self>) {
         let source = match item {
             Item::Clip {
                 clip:
@@ -242,7 +246,7 @@ impl Editor {
             } => {
                 let state = AppState::global(cx);
                 let project = state.project.read(cx).project();
-                match project.channel(channel).map(|channel| &channel.kind) {
+                match project.channel(*channel).map(|channel| &channel.kind) {
                     Some(&ChannelKind::AudioClip { sample }) if change == AudioChange::FitTempo => {
                         state.samples.read(cx).buffer(sample)
                     }

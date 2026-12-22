@@ -388,7 +388,7 @@ impl Segmented for Slicer {
             EventKind::NoteOff(note) => self.voices.release(Some(note)),
             EventKind::AllNotesOff => self.voices.release(None),
             EventKind::Param { id, value } => self.set_param(id, value),
-            EventKind::PitchBend { .. } => {}
+            EventKind::PitchBend { .. } | EventKind::NoteExpression(_) => {}
         }
     }
 

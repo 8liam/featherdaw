@@ -52,7 +52,7 @@ impl Editor {
         self.model
             .items
             .iter()
-            .copied()
+            .cloned()
             .filter(|item| self.selection.contains(&item.id()))
             .collect()
     }
@@ -151,7 +151,7 @@ impl Editor {
                 } else if self.kind == Kind::PianoRoll && self.model.items.is_empty() {
                     (Tick::ZERO, self.model.pattern_end)
                 } else {
-                    extent(self.model.items.iter().copied())
+                    extent(self.model.items.iter().cloned())
                 };
                 self.viewport.fit(start, end, self.layout.get().width());
             }
@@ -341,7 +341,7 @@ impl Editor {
             .iter()
             .filter(|item| all || self.selection.contains(&item.id()))
             .filter_map(|item| match item {
-                Item::Note(note) => Some(*note),
+                Item::Note(note) => Some(note.clone()),
                 Item::Clip { .. } => None,
             })
             .collect()
@@ -398,7 +398,7 @@ impl Editor {
             .items
             .iter()
             .filter_map(|item| match item {
-                Item::Note(note) => Some(*note),
+                Item::Note(note) => Some(note.clone()),
                 Item::Clip { .. } => None,
             })
             .collect()
@@ -566,7 +566,7 @@ impl Editor {
         ticks: i128,
         rows: i64,
     ) -> Vec<Item> {
-        let (first, end) = extent(items.iter().copied());
+        let (first, end) = extent(items.iter().cloned());
         let highest = items.iter().map(|item| item.row()).min().unwrap_or(0);
         let lowest = items.iter().map(|item| item.row()).max().unwrap_or(0);
         let ticks = ticks.clamp(-i128::from(first.0), i128::from(u64::MAX - end.0));
@@ -580,7 +580,7 @@ impl Editor {
                 let start = Tick((i128::from(item.start().0) + ticks) as u64);
                 let row = (item.row() as i64 + rows) as usize;
                 self.model
-                    .move_row(item.with_time(start, item.length()), row)
+                    .move_row(item.clone().with_time(start, item.length()), row)
             })
             .collect()
     }
@@ -603,7 +603,7 @@ impl Editor {
         label: &'static str,
         cx: &mut Context<Self>,
     ) {
-        let (first, _) = extent(items.iter().copied());
+        let (first, _) = extent(items.iter().cloned());
         let project = AppState::global(cx).project.read(cx).project();
         let items: Vec<_> = items
             .into_iter()

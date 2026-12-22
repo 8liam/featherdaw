@@ -121,7 +121,7 @@ impl Model {
                         {
                             for note in &lane.notes {
                                 ghost_channels.insert(note.id.0, lane.channel);
-                                ghosts.push(Item::Note(*note));
+                                ghosts.push(Item::Note(note.clone()));
                             }
                         }
                         ghosts.sort_by_key(|item| item.start());
@@ -129,7 +129,7 @@ impl Model {
                             .channel
                             .and_then(|channel| pattern.lane(channel))
                             .map_or_else(Vec::new, |lane| {
-                                lane.notes.iter().copied().map(Item::Note).collect()
+                                lane.notes.iter().cloned().map(Item::Note).collect()
                             })
                     })
             }
@@ -192,11 +192,24 @@ impl Model {
         grid.origin.y + px(self.rows[row] - view.scroll_y)
     }
 
+    /// Semitones the bend curve lane spans up and down.
+    pub(super) fn bend_span(&self) -> f32 {
+        crate::piano_roll::curve_lane::bend_span(self.items.iter().filter_map(|item| match item {
+            Item::Note(note) => Some(note),
+            Item::Clip { .. } => None,
+        }))
+    }
+
     pub(super) fn row_height(&self, row: usize) -> Pixels {
         px(self.rows[row + 1] - self.rows[row])
     }
 
-    pub(super) fn item_bounds(&self, item: Item, layout: Layout, view: Viewport) -> Bounds<Pixels> {
+    pub(super) fn item_bounds(
+        &self,
+        item: &Item,
+        layout: Layout,
+        view: Viewport,
+    ) -> Bounds<Pixels> {
         let grid = layout.grid();
         let y = self.row_top(item.row(), view, grid);
         let width = (view.x(item.end()) - view.x(item.start())).max(ITEM_MIN_WIDTH);
@@ -228,8 +241,8 @@ impl Model {
         self.items[self.spans.candidates(&self.items, range)]
             .iter()
             .rev()
-            .copied()
-            .find(|item| self.item_bounds(*item, layout, view).contains(&position))
+            .cloned()
+            .find(|item| self.item_bounds(item, layout, view).contains(&position))
     }
 
     /// Channel of the ghost note under `position`.
@@ -249,7 +262,7 @@ impl Model {
         self.ghosts[self.ghost_spans.candidates(&self.ghosts, range)]
             .iter()
             .rev()
-            .find(|item| self.item_bounds(**item, layout, view).contains(&position))
+            .find(|item| self.item_bounds(item, layout, view).contains(&position))
             .and_then(|item| self.ghost_channels.get(&item.id()).copied())
     }
 
@@ -312,13 +325,13 @@ mod tests {
         assert_eq!(
             model
                 .hit(point(px(85.0), px(31.0)), layout, view)
-                .map(Item::id),
+                .map(|item| item.id()),
             Some(2)
         );
         assert_eq!(
             model
                 .hit(point(px(103.0), px(31.0)), layout, view)
-                .map(Item::id),
+                .map(|item| item.id()),
             Some(1)
         );
         assert_eq!(model.hit(point(px(85.0), px(20.0)), layout, view), None);

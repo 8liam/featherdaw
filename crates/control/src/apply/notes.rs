@@ -135,6 +135,7 @@ fn expression(spec: &NoteSpec) -> Result<NoteExpression, Invalid> {
         fine_pitch: validate::fine_pitch(spec.fine_pitch.unwrap_or(base.fine_pitch))?,
         group: spec.group,
         accent: spec.accent,
+        curves: None,
     })
 }
 

@@ -552,7 +552,9 @@ impl Effect for PitchCorrector {
             EventKind::NoteOn(note) => self.held.press(note.key),
             EventKind::NoteOff(note) => self.held.release(note.key),
             EventKind::AllNotesOff => self.held.clear(),
-            EventKind::PitchBend { .. } | EventKind::Param { .. } => return,
+            EventKind::PitchBend { .. }
+            | EventKind::NoteExpression(_)
+            | EventKind::Param { .. } => return,
         }
         if self.midi {
             self.retarget();

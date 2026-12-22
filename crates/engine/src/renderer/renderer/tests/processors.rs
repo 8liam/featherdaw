@@ -66,7 +66,7 @@ impl Processor for Probe {
                     EventKind::NoteOff(_) => self.held = self.held.saturating_sub(1),
                     EventKind::AllNotesOff => self.held = 0,
                     EventKind::Param { id, value } => self.set_param(id, value),
-                    EventKind::PitchBend { .. } => {}
+                    EventKind::PitchBend { .. } | EventKind::NoteExpression(_) => {}
                 }
             }
             for side in 0..2 {
@@ -116,6 +116,7 @@ pub(super) fn kinds(log: &Log) -> Vec<(u64, &'static str)> {
                 EventKind::AllNotesOff => "all off",
                 EventKind::Param { .. } => "param",
                 EventKind::PitchBend { .. } => "bend",
+                EventKind::NoteExpression(_) => "expression",
             };
             (*frame, name)
         })

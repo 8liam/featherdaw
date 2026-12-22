@@ -250,6 +250,12 @@ impl Renderer {
             if self.transport.playing {
                 self.transport.advance(length);
             }
+            self.processors.follow_curves(
+                event_offset,
+                length,
+                self.transport.frames_per_tick(),
+                &self.song.curves,
+            );
             self.processors.advance_held(event_offset, length);
             self.rules.arps.advance(length as u64);
             if split_gains {

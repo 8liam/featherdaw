@@ -121,7 +121,7 @@ fn tile_pattern(cx: &mut VisualTestContext) {
                     .max()
                     .unwrap_or(0);
                 let notes = (1..TILES)
-                    .flat_map(|tile| lane.notes.iter().map(move |note| (tile, *note)))
+                    .flat_map(|tile| lane.notes.iter().map(move |note| (tile, note.clone())))
                     .map(|(tile, mut note)| {
                         note.id = store.allocate_note_id();
                         note.start = Tick(note.start.0 + end * tile);
@@ -375,7 +375,7 @@ fn drag_us(count: u64, cx: &mut TestAppContext) -> (usize, f64) {
         editor.update(cx, |editor, cx| {
             editor.command(Command::SelectAll, window, cx);
             let originals = editor.selected();
-            let anchor = originals[0];
+            let anchor = originals[0].clone();
             let origin = editor.layout.get().grid().center();
             editor.preview = super::Preview::default();
             editor.gesture = Some(super::Gesture {
@@ -439,7 +439,7 @@ fn move_drag_hides_every_original_on_every_move(cx: &mut TestAppContext) {
                 origin,
                 last: origin,
                 mode: crate::shared::types::Mode::Move {
-                    anchor: originals[0],
+                    anchor: originals[0].clone(),
                     originals: originals.clone(),
                     clone: false,
                     new: false,

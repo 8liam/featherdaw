@@ -53,6 +53,7 @@ pub(super) fn note(start: u64, length: u64, channel: u32) -> RenderNote {
         pan: 0.0,
         glide: Default::default(),
         fine_pitch: 0.0,
+        curve: None,
     }
 }
 
@@ -96,6 +97,7 @@ pub(super) fn song(notes: Vec<RenderNote>) -> RenderSong {
         tempo_map: Default::default(),
         clip_buffers: Vec::new(),
         controllers: Vec::new(),
+        curves: Vec::new(),
     }
 }
 

@@ -41,6 +41,7 @@ fn is_note(kind: &EventKind) -> bool {
             | EventKind::NoteOff(_)
             | EventKind::AllNotesOff
             | EventKind::PitchBend { .. }
+            | EventKind::NoteExpression(_)
     )
 }
 

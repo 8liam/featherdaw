@@ -19,7 +19,7 @@ use crate::shared::{
     snap::{LineKind, bar_label_stride, grid_spacing, line_kind},
 };
 use crate::{
-    piano_roll::{keyboard, paint as piano, velocity_lane},
+    piano_roll::{curve_lane, keyboard, paint as piano, velocity_lane},
     playlist::paint as playlist,
 };
 
@@ -492,7 +492,7 @@ impl Editor {
         let candidates = self.model.spans.candidates(items, ticks.clone());
         let rest = items[candidates]
             .iter()
-            .copied()
+            .cloned()
             .filter(|item| !self.preview.hidden.contains(&item.id()));
         // Built on the first audio clip drawn: crossfade lookups then scan
         // only the clips near each one instead of the whole playlist.
@@ -507,25 +507,25 @@ impl Editor {
                 for item in &self.model.ghosts[candidates] {
                     if item.end() > ticks.start && rows.contains(&item.row()) {
                         piano::note_face(
-                            self.model.item_bounds(*item, layout, self.viewport),
+                            self.model.item_bounds(item, layout, self.viewport),
                             ghost,
                             window,
                         );
                     }
                 }
             }
-            for item in rest.chain(self.preview.items.iter().copied()) {
+            for item in rest.chain(self.preview.items.iter().cloned()) {
                 if item.end() <= ticks.start
                     || item.start() >= ticks.end
                     || !rows.contains(&item.row())
                 {
                     continue;
                 }
-                let bounds = self.model.item_bounds(item, layout, self.viewport);
+                let bounds = self.model.item_bounds(&item, layout, self.viewport);
                 let selected = self.selection.contains(&item.id());
                 match item {
                     Item::Note(note) => {
-                        let color = piano::note_color(note, selected, palette.colors);
+                        let color = piano::note_color(&note, selected, palette.colors);
                         piano::note_face(bounds, color, window);
                         let visible = bounds.intersect(&grid);
                         let show_name = visible.size.width >= px(NOTE_LABEL_MIN_WIDTH);
@@ -533,7 +533,7 @@ impl Editor {
                             continue;
                         }
                         let ink = palette.colors.ink_on(color);
-                        piano::glide_mark(note, bounds, ink, window);
+                        piano::glide_mark(&note, bounds, ink, window);
                         if show_name {
                             labels.push(Label::new(keyboard::note_name(note.key), visible, ink));
                         }
@@ -679,6 +679,36 @@ impl Editor {
             return;
         }
         let ticks = self.viewport.visible(layout.width());
+        if let Some(kind) = target.curve() {
+            let span = self.model.bend_span();
+            let shown = self.model.spans.candidates(&self.model.items, ticks);
+            let items = self.model.items[shown]
+                .iter()
+                .filter(|item| !self.preview.hidden.contains(&item.id()));
+            window.with_content_mask(Some(ContentMask { bounds: lane }), |window| {
+                let middle = velocity_lane::bar(
+                    lane,
+                    lane.left(),
+                    curve_lane::height(kind, kind.neutral(), span),
+                )
+                .top();
+                quad(
+                    window,
+                    Bounds::new(point(lane.left(), middle), size(lane.size.width, px(LINE))),
+                    palette.colors.border,
+                );
+                for item in items.chain(&self.preview.items) {
+                    let Item::Note(note) = item else {
+                        continue;
+                    };
+                    let selected = self.selection.contains(&item.id());
+                    let color = piano::note_color(note, selected, palette.colors);
+                    let x = |at| self.viewport.x(at);
+                    curve_lane::paint(note, kind, span, lane, x, color, window);
+                }
+            });
+            return;
+        }
         let start = self
             .model
             .items
@@ -689,34 +719,34 @@ impl Editor {
             .partition_point(|item| item.start() < ticks.end);
         let items = self.model.items[start..end]
             .iter()
-            .copied()
+            .cloned()
             .filter(|item| !self.preview.hidden.contains(&item.id()));
         window.with_content_mask(Some(ContentMask { bounds: lane }), |window| {
             // Bars on the same pixel column overlap, so only the tallest is painted.
             let mut column: Option<(f32, studio_core::Note, bool)> = None;
             let flush = |column: Option<(f32, studio_core::Note, bool)>, window: &mut Window| {
                 if let Some((x, note, selected)) = column {
-                    let color = piano::note_color(note, selected, palette.colors);
-                    let bar = velocity_lane::bar(lane, lane.left() + px(x), target.value(note));
+                    let color = piano::note_color(&note, selected, palette.colors);
+                    let bar = velocity_lane::bar(lane, lane.left() + px(x), target.value(&note));
                     quad(window, bar, color);
                     let head = velocity_lane::head(bar);
                     window.paint_quad(fill(head, color).corner_radii(head.size.width / 2.0));
                 }
             };
-            for item in items.chain(self.preview.items.iter().copied()) {
-                let Item::Note(note) = item else {
+            for item in items.chain(self.preview.items.iter().cloned()) {
+                let Item::Note(note) = &item else {
                     continue;
                 };
                 let x = self.viewport.x(note.start).floor();
                 let selected = !self.selection.is_empty() && self.selection.contains(&item.id());
                 match &mut column {
                     Some((at, tallest, any_selected)) if *at == x => {
-                        if target.value(note) > target.value(*tallest) {
-                            *tallest = note;
+                        if target.value(note) > target.value(tallest) {
+                            *tallest = note.clone();
                         }
                         *any_selected |= selected;
                     }
-                    _ => flush(column.replace((x, note, selected)), window),
+                    _ => flush(column.replace((x, note.clone(), selected)), window),
                 }
             }
             flush(column, window);

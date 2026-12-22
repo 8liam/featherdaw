@@ -29,13 +29,23 @@ pub(super) fn split(
                 )
             })
         }
-        note => {
-            if at <= note.start() || at >= note.end() {
+        Item::Note(note) => {
+            let end = note.start.saturating_add(note.length);
+            if at <= note.start || at >= end {
                 return None;
             }
-            let left = note.with_time(note.start(), at.saturating_sub(note.start()));
-            let right = note.with_time(at, note.end().saturating_sub(at));
-            Some((left, right))
+            // Each piece keeps the expression it had.
+            let piece = |from: Tick, to: Tick| {
+                let mut piece = note.clone();
+                piece.start = from;
+                piece.length = to.saturating_sub(from);
+                piece.expr.curves =
+                    note.expr.curves.as_ref().and_then(|curves| {
+                        curves.slice(from.saturating_sub(note.start), piece.length)
+                    });
+                Item::Note(piece)
+            };
+            Some((piece(note.start, at), piece(at, end)))
         }
     }
 }
@@ -60,7 +70,7 @@ mod tests {
             muted: true,
         };
         let item = Item::Clip { clip, row: 0 };
-        let (left, right) = split(item, Tick(50), 25.0, Bpm(120.0)).unwrap();
+        let (left, right) = split(item.clone(), Tick(50), 25.0, Bpm(120.0)).unwrap();
         assert_eq!(
             left,
             Item::Clip {

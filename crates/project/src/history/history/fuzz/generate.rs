@@ -390,6 +390,20 @@ impl Gen<'_> {
         }
     }
 
+    fn curves(&mut self) -> Option<std::sync::Arc<studio_core::NoteCurves>> {
+        let bend = (0..self.rng.below(4))
+            .map(|index| studio_core::CurvePoint {
+                at: Tick(index * 10),
+                value: self.rng.unit(-48.0, 48.0),
+            })
+            .collect();
+        studio_core::NoteCurves {
+            bend,
+            ..Default::default()
+        }
+        .shared()
+    }
+
     fn note(&mut self) -> Note {
         let id = self.project.allocate_note_id();
         self.note_with_id(id)
@@ -407,6 +421,7 @@ impl Gen<'_> {
                 fine_pitch: self.rng.unit(-studio_core::NOTE_FINE_PITCH_MAX, 120.0),
                 group: None,
                 accent: self.rng.flip(),
+                curves: self.curves(),
             }
         } else {
             NoteExpression::default()
@@ -490,7 +505,7 @@ impl Gen<'_> {
             && let Some(note) = self.rng.pick(&existing)
         {
             // An id the lane already has.
-            notes.push(*note);
+            notes.push(note.clone());
         }
         Edit::AddNotes {
             pattern,
@@ -1008,6 +1023,15 @@ impl Gen<'_> {
     }
 
     fn settings(&mut self) -> Edit {
+        if self.rng.chance(20) {
+            return Edit::SetMpe {
+                mpe: studio_core::MpeSettings {
+                    mode: studio_core::MpeMode::ALL[self.rng.index(4)],
+                    members: self.rng.below(17) as u8,
+                    bend_range: self.rng.below(100) as u8,
+                },
+            };
+        }
         if self.rng.flip() {
             return Edit::SetTempo {
                 tempo: Bpm(60.0 + self.rng.below(1200) as f64 / 10.0),
