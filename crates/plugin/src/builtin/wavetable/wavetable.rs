@@ -1,6 +1,7 @@
 //! The Wavetable processor and its factory.
 
 use super::config::*;
+use super::decimator::Taps;
 use super::params::*;
 use super::patch::Patch;
 use super::preview::{Frames, overview};
@@ -123,6 +124,7 @@ struct WavetableSynth {
     tempo: f64,
     params: [f64; PARAM_COUNT],
     tables: TableSet,
+    taps: Taps,
     voices: Voices<Voice>,
     held: HeldNotes,
     /// Pitch bend of each MIDI channel, in semitones.
@@ -140,6 +142,7 @@ impl WavetableSynth {
             tempo: 0.0,
             params: defaults(&SPECS),
             tables,
+            taps: Taps::new(),
             voices: Voices::default(),
             held: HeldNotes {
                 notes: [None; HELD_NOTES],
@@ -278,7 +281,7 @@ impl Segmented for WavetableSynth {
                 && slot.amp.active()
             {
                 let bend = channel_bend(&self.bends, note.channel);
-                render(slot, &patch, &self.tables, bend, left, right);
+                render(slot, &patch, &self.tables, &self.taps, bend, left, right);
             }
         }
         let level = self.params[LEVEL] as f32;

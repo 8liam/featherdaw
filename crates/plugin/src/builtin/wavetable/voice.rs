@@ -5,11 +5,12 @@
 use std::f64::consts::{FRAC_PI_4, TAU};
 
 use super::config::*;
+use super::decimator::{Decimator, Taps};
 use super::filter::{FilterMods, Memory, VoiceFilter};
 use super::patch::Patch;
-use super::tables::{TableSet, mip_level};
-use super::warp::{Warp, fastest_step};
-use crate::builtin::instrument::{Envelope, Noise, Slot, hz, oscillator, ratio};
+use super::tables::{Cycle, TableSet, Wavetable, mip_level};
+use super::warp::{Warp, fastest_step, steepest_modulator};
+use crate::builtin::instrument::{Adsr, Envelope, Noise, Slot, hz, oscillator, ratio};
 use crate::config::CHANNELS;
 
 /// The shared oscillator waves the sub uses, in `SUB_SHAPES` order.
@@ -30,6 +31,7 @@ pub(super) struct Voice {
     last: [f64; OSCILLATORS],
     /// DC of the warped oscillators, left and right.
     dc: [f64; CHANNELS],
+    decimator: Decimator,
     lfo_phase: [f64; LFOS],
     lfo_random: [f64; LFOS],
     noise: Noise,
@@ -45,11 +47,15 @@ pub(super) struct Voice {
 
 /// Per-oscillator values for one control period.
 #[derive(Clone, Copy, Default)]
-struct OscControl {
+struct OscControl<'a> {
     on: bool,
-    first: usize,
-    mix: f32,
-    level: usize,
+    /// The cycle playing, and for a mirror warp its folded version.
+    cycle: Cycle<'a>,
+    folded: Cycle<'a>,
+    /// What the other oscillator's FM reads: `cycle`, or a narrower copy.
+    modulation: Cycle<'a>,
+    /// `modulation` is not `cycle`, so it needs reading too.
+    narrowed: bool,
     warp: Warp,
     steps: [f64; MAX_UNISON],
     left: [f64; MAX_UNISON],
@@ -168,7 +174,7 @@ fn pan_gains(pan: f64) -> (f64, f64) {
 /// their phases on. `sample` reads the cycle at a phase and a step.
 #[inline(always)]
 fn add_copies(
-    control: &OscControl,
+    control: &OscControl<'_>,
     phases: &mut [f64; MAX_UNISON],
     unison: usize,
     [left, right]: [&mut f64; CHANNELS],
@@ -192,6 +198,7 @@ pub(super) fn render(
     slot: &mut Slot<Voice>,
     patch: &Patch,
     tables: &TableSet,
+    taps: &Taps,
     bend: f64,
     left: &mut [f32],
     right: &mut [f32],
@@ -200,9 +207,16 @@ pub(super) fn render(
         slot.data.env2.release();
         slot.data.env3.release();
     }
-    let dc_coef = TAU * WARP_DC_HZ / patch.rate;
+    // FM runs both oscillators faster, so their steps are shorter.
+    let osc_rate = if patch.fm {
+        patch.rate * FM_OVERSAMPLE as f64
+    } else {
+        patch.rate
+    };
     let len = left.len();
     let mut start = 0;
+    // Kept between periods, since clearing the copies costs more than a period.
+    let mut oscs = [OscControl::default(); OSCILLATORS];
     while start < len && slot.amp.active() {
         let end = (start + CONTROL_FRAMES).min(len);
         let voice = &mut slot.data;
@@ -253,18 +267,32 @@ pub(super) fn render(
 
         // Oscillators.
         let pitch = voice.key + bend + mods[DEST_PITCH] * MOD_PITCH_SEMITONES;
-        let steps: [f64; OSCILLATORS] = std::array::from_fn(|index| {
+        let osc_step = |index: usize| {
             let semitones = pitch
                 + patch.oscs[index].transpose
                 + mods[DEST_OSC_PITCH[index]] * MOD_PITCH_SEMITONES;
-            hz(semitones) / patch.rate
-        });
-        let sources = std::array::from_fn::<_, OSCILLATORS, _>(|index| {
-            let osc = &patch.oscs[index];
-            tables.get(index, osc.table, osc.imported)
-        });
-        let mut oscs = [OscControl::default(); OSCILLATORS];
+            hz(semitones) / osc_rate
+        };
+        let warp_amount =
+            |index: usize| (patch.oscs[index].warp + mods[DEST_WARP[index]]).clamp(0.0, 1.0);
+        let frame_position = |index: usize, table: &Wavetable| {
+            table.frame_position(patch.oscs[index].position + mods[DEST_POSITION[index]])
+        };
+        // The copy oscillator `index` lends the other's FM, and how steep it
+        // is. Harmonics only the fast rate has room for stay out of it.
+        let modulator = |index: usize, step: f64| {
+            let settings = &patch.oscs[index];
+            let table = tables.get(index, settings.table, settings.imported);
+            let (first, mix) = frame_position(index, table);
+            let limit = steepest_modulator(warp_amount(OSCILLATORS - 1 - index), step);
+            let mut level = mip_level(step * FM_OVERSAMPLE as f64);
+            while level < MIP_LEVELS - 1 && table.slope(first, mix, level) > limit {
+                level += 1;
+            }
+            (level, table.slope(first, mix, level))
+        };
         for (index, (settings, control)) in patch.oscs.iter().zip(&mut oscs).enumerate() {
+            control.on = false;
             let level = if settings.on {
                 (settings.level + mods[DEST_OSC_LEVEL[index]]).clamp(0.0, 1.0)
             } else {
@@ -274,7 +302,7 @@ pub(super) fn render(
             if level <= 0.0 && !settings.modulates {
                 continue;
             }
-            let step = steps[index];
+            let step = osc_step(index);
             let detune = (settings.detune + mods[DEST_DETUNE[index]] * MOD_DETUNE_CENTS)
                 .clamp(0.0, MOD_DETUNE_CENTS);
             let count = settings.unison;
@@ -286,7 +314,11 @@ pub(super) fn render(
                     settings.blend
                 }
             };
-            let power: f64 = (0..count).map(|copy| weight(copy).powi(2)).sum();
+            let power: f64 = if settings.blend == 1.0 {
+                count as f64
+            } else {
+                (0..count).map(|copy| weight(copy).powi(2)).sum()
+            };
             let gain = level / power.powf(UNISON_LEVEL_EXPONENT);
             let mut fastest: f64 = 0.0;
             for copy in 0..count {
@@ -303,26 +335,45 @@ pub(super) fn render(
                 control.left[copy] = l * gain * weight(copy);
                 control.right[copy] = r * gain * weight(copy);
             }
-            let table = sources[index];
-            let (first, mix) = table.frame_position(settings.position + mods[DEST_POSITION[index]]);
-            let amount = (settings.warp + mods[DEST_WARP[index]]).clamp(0.0, 1.0);
-            let other_step = steps[OSCILLATORS - 1 - index];
-            let level = mip_level(fastest_step(
-                settings.warp_mode,
-                amount,
-                fastest,
-                other_step,
-            ));
-            *control = OscControl {
-                on: true,
-                first,
-                mix,
-                level,
-                warp: Warp::new(settings.warp_mode, amount, fastest, other_step, |phase| {
-                    f64::from(table.read(first, mix, level, phase))
-                }),
-                ..*control
+            let table = tables.get(index, settings.table, settings.imported);
+            let (first, mix) = frame_position(index, table);
+            control.on = true;
+            control.warp = Warp::Off;
+            control.narrowed = false;
+            if settings.warp_mode == WARP_OFF && !settings.modulates {
+                control.cycle = table.cycle(first, mix, mip_level(fastest));
+                continue;
+            }
+            let copy = if settings.warp_mode == WARP_OFF {
+                // The decimator takes out what only the fast rate has room for.
+                mip_level(fastest * FM_OVERSAMPLE as f64)
+            } else {
+                let mode = settings.warp_mode;
+                let amount = warp_amount(index);
+                let other_step = if mode == WARP_FM {
+                    let other = OSCILLATORS - 1 - index;
+                    let step = osc_step(other);
+                    step * modulator(other, step).1.max(1.0)
+                } else {
+                    step
+                };
+                let copy = mip_level(fastest_step(mode, amount, fastest, other_step));
+                let cycle = table.warp_cycle(first, mix, copy);
+                control.warp = Warp::new(mode, amount, fastest, other_step, |at| cycle.read(at));
+                control.folded = table.folded_cycle(first, mix, copy);
+                copy
             };
+            control.cycle = table.warp_cycle(first, mix, copy);
+            if settings.modulates {
+                let (narrow, _) = modulator(index, step);
+                control.modulation = table.warp_cycle(first, mix, narrow);
+                if level <= 0.0 {
+                    // Only the other's FM hears it.
+                    control.cycle = control.modulation;
+                } else {
+                    control.narrowed = narrow > copy;
+                }
+            }
         }
         let sub_level = (patch.sub_level + mods[DEST_SUB]).clamp(0.0, 1.0) * SUB_GAIN;
         let sub_step = (hz(pitch - 12.0 * patch.sub_octaves) / patch.rate).min(MAX_HARMONIC_STEP);
@@ -341,80 +392,204 @@ pub(super) fn render(
             };
             VoiceFilter::new(&patch.filters[index], moves, patch.rate)
         };
+        let velocity_gain = 1.0 - patch.velocity * (1.0 - voice.velocity);
         let first = filter(0);
         let second = patch.filter_2.then(|| filter(1));
-        let velocity_gain = 1.0 - patch.velocity * (1.0 - voice.velocity);
-        let amp_gain = (1.0 + mods[DEST_AMP]).max(0.0) * velocity_gain * VOICE_GAIN;
-
-        for frame in start..end {
-            let (mut l, mut r) = (0.0, 0.0);
-            for (index, (control, phases)) in oscs.iter().zip(&mut voice.phases).enumerate() {
-                if !control.on {
-                    continue;
-                }
-                let table = sources[index];
-                let read = |phase: f64| {
-                    f64::from(table.read(control.first, control.mix, control.level, phase))
-                };
-                let unison = patch.oscs[index].unison;
-                let out = [&mut l, &mut r];
-                if matches!(control.warp, Warp::Off) && !patch.oscs[index].modulates {
-                    add_copies(control, phases, unison, out, |phase, _| read(phase));
-                    continue;
-                }
-                let other = voice.last[OSCILLATORS - 1 - index];
-                let mut sum = 0.0;
-                add_copies(control, phases, unison, out, |phase, step| {
-                    let value = control.warp.sample(phase, step, other, read);
-                    sum += value;
-                    value
-                });
-                voice.last[index] = sum / unison as f64;
-            }
-            if patch.warps {
-                for (sample, dc) in [&mut l, &mut r].into_iter().zip(&mut voice.dc) {
-                    *dc += dc_coef * (*sample - *dc);
-                    *sample -= *dc;
-                }
-            }
-            if sub_level > 0.0 {
-                let value =
-                    oscillator(sub_wave, voice.sub_phase, sub_step, &mut voice.noise) * sub_level;
-                l += value;
-                r += value;
-                voice.sub_phase = (voice.sub_phase + sub_step).fract();
-            }
-            if noise_level > 0.0 {
-                voice.noise_state += noise_coef * (voice.noise.next() - voice.noise_state);
-                l += voice.noise_state * noise_level;
-                r += voice.noise_state * noise_level;
-            }
-            let [memory_one, memory_two] = &mut voice.filters;
-            let dry = [l, r];
-            let mut out = first.next(dry, memory_one);
-            if let Some(filter) = &second {
-                out = if patch.parallel {
-                    let second = filter.next(dry, memory_two);
-                    std::array::from_fn(|channel| (out[channel] + second[channel]) * PARALLEL_GAIN)
-                } else {
-                    filter.next(out, memory_two)
-                };
-            }
-            voice.amp_level = slot.amp.next(patch.amp);
-            let gain = voice.amp_level * amp_gain;
-            left[frame] += (out[0] * gain) as f32;
-            right[frame] += (out[1] * gain) as f32;
+        let period = Period {
+            oscs: &oscs,
+            taps,
+            sub_level,
+            sub_step,
+            sub_wave,
+            noise_level,
+            noise_coef,
+            first: &first,
+            second: second.as_ref(),
+            amp_gain: (1.0 + mods[DEST_AMP]).max(0.0) * velocity_gain * VOICE_GAIN,
+        };
+        let out = [&mut left[start..end], &mut right[start..end]];
+        // Each patch only pays for the parts it uses.
+        match (patch.warps, patch.filter_2) {
+            (false, false) => run::<false, false>(voice, &mut slot.amp, patch, &period, out),
+            (false, true) => run::<false, true>(voice, &mut slot.amp, patch, &period, out),
+            (true, false) => run::<true, false>(voice, &mut slot.amp, patch, &period, out),
+            (true, true) => run::<true, true>(voice, &mut slot.amp, patch, &period, out),
         }
-        // The free envelopes are only read between control periods.
-        for _ in 0..frames {
-            voice.env2_level = voice.env2.next(patch.env2);
-        }
-        for _ in 0..frames {
-            voice.env3_level = voice.env3.next(patch.env3);
+        if patch.env3_used {
+            voice.env3_level = advance(&mut voice.env3, patch.env3, frames);
         }
         if voice.noise_state.abs() < FLUSH {
             voice.noise_state = 0.0;
         }
         start = end;
+    }
+}
+
+/// What holds still for one control period of a voice.
+struct Period<'a> {
+    oscs: &'a [OscControl<'a>; OSCILLATORS],
+    taps: &'a Taps,
+    sub_level: f64,
+    sub_step: f64,
+    sub_wave: usize,
+    noise_level: f64,
+    noise_coef: f64,
+    first: &'a VoiceFilter,
+    second: Option<&'a VoiceFilter>,
+    amp_gain: f64,
+}
+
+/// Moves a free envelope on by `frames` (at least 1) and returns its level.
+#[inline]
+fn advance(envelope: &mut Envelope, adsr: Adsr, frames: usize) -> f64 {
+    let mut level = 0.0;
+    for _ in 0..frames {
+        level = envelope.next(adsr);
+    }
+    level
+}
+
+/// One sample of both oscillators, read straight through.
+#[inline(always)]
+fn plain(voice: &mut Voice, patch: &Patch, period: &Period<'_>) -> [f64; CHANNELS] {
+    let (mut l, mut r) = (0.0, 0.0);
+    for (index, (control, phases)) in period.oscs.iter().zip(&mut voice.phases).enumerate() {
+        if control.on {
+            let unison = patch.oscs[index].unison;
+            add_copies(control, phases, unison, [&mut l, &mut r], |phase, _| {
+                control.cycle.read(phase)
+            });
+        }
+    }
+    [l, r]
+}
+
+/// One warped oscillator for one sample.
+struct Warped<'a> {
+    control: &'a OscControl<'a>,
+    unison: usize,
+    /// The other oscillator's last sample.
+    other: f64,
+}
+
+impl Warped<'_> {
+    /// Adds the copies to `out` and returns their average before panning.
+    #[inline(always)]
+    fn add(&self, warp: Warp, phases: &mut [f64; MAX_UNISON], out: [&mut f64; CHANNELS]) -> f64 {
+        let (cycle, folded) = (self.control.cycle, self.control.folded);
+        let mut sum = 0.0;
+        add_copies(self.control, phases, self.unison, out, |phase, step| {
+            let value = warp.sample(
+                phase,
+                step,
+                self.other,
+                |at| cycle.read(at),
+                |at| folded.read(at),
+            );
+            sum += if self.control.narrowed {
+                let narrow = self.control.modulation;
+                warp.sample(
+                    phase,
+                    step,
+                    self.other,
+                    |at| narrow.read(at),
+                    |at| folded.read(at),
+                )
+            } else {
+                value
+            };
+            value
+        });
+        sum / self.unison as f64
+    }
+}
+
+/// One sample of both oscillators through their warps.
+#[inline(always)]
+fn warped(voice: &mut Voice, patch: &Patch, period: &Period<'_>) -> [f64; CHANNELS] {
+    let (mut l, mut r) = (0.0, 0.0);
+    for (index, (control, phases)) in period.oscs.iter().zip(&mut voice.phases).enumerate() {
+        if !control.on {
+            continue;
+        }
+        let source = Warped {
+            control,
+            unison: patch.oscs[index].unison,
+            other: voice.last[OSCILLATORS - 1 - index],
+        };
+        let out = [&mut l, &mut r];
+        // Naming each warp here gives it a loop of its own.
+        voice.last[index] = match control.warp {
+            Warp::Off => source.add(Warp::Off, phases, out),
+            Warp::Bend(depth) => source.add(Warp::Bend(depth), phases, out),
+            Warp::Mirror(amount) => source.add(Warp::Mirror(amount), phases, out),
+            Warp::Fm(depth) => source.add(Warp::Fm(depth), phases, out),
+            sync @ Warp::Sync { .. } => source.add(sync, phases, out),
+        };
+    }
+    [l, r]
+}
+
+/// Adds one control period of a voice to `left` and `right`. `WARPS` and
+/// `SECOND` say whether the patch warps and plays its second filter.
+fn run<const WARPS: bool, const SECOND: bool>(
+    voice: &mut Voice,
+    amp: &mut Envelope,
+    patch: &Patch,
+    period: &Period<'_>,
+    [left, right]: [&mut [f32]; CHANNELS],
+) {
+    let dc_coef = TAU * WARP_DC_HZ / patch.rate;
+    for (left, right) in left.iter_mut().zip(right) {
+        let [mut l, mut r] = if !WARPS {
+            plain(voice, patch, period)
+        } else if patch.fm {
+            for _ in 0..FM_OVERSAMPLE {
+                let frame = warped(voice, patch, period);
+                voice.decimator.push(frame);
+            }
+            voice.decimator.output(period.taps)
+        } else {
+            warped(voice, patch, period)
+        };
+        if WARPS {
+            for (sample, dc) in [&mut l, &mut r].into_iter().zip(&mut voice.dc) {
+                *dc += dc_coef * (*sample - *dc);
+                *sample -= *dc;
+            }
+        }
+        if period.sub_level > 0.0 {
+            let wave = oscillator(
+                period.sub_wave,
+                voice.sub_phase,
+                period.sub_step,
+                &mut voice.noise,
+            );
+            let value = wave * period.sub_level;
+            l += value;
+            r += value;
+            voice.sub_phase = (voice.sub_phase + period.sub_step).fract();
+        }
+        if period.noise_level > 0.0 {
+            voice.noise_state += period.noise_coef * (voice.noise.next() - voice.noise_state);
+            l += voice.noise_state * period.noise_level;
+            r += voice.noise_state * period.noise_level;
+        }
+        let [memory_one, memory_two] = &mut voice.filters;
+        let dry = [l, r];
+        let mut out = period.first.next(dry, memory_one);
+        if SECOND && let Some(filter) = period.second {
+            out = if patch.parallel {
+                let second = filter.next(dry, memory_two);
+                std::array::from_fn(|channel| (out[channel] + second[channel]) * PARALLEL_GAIN)
+            } else {
+                filter.next(out, memory_two)
+            };
+        }
+        voice.amp_level = amp.next(patch.amp);
+        voice.env2_level = voice.env2.next(patch.env2);
+        let gain = voice.amp_level * period.amp_gain;
+        *left += (out[0] * gain) as f32;
+        *right += (out[1] * gain) as f32;
     }
 }

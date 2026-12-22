@@ -1,7 +1,8 @@
 //! Phase warps: ways to read a cycle other than straight through. The jump
-//! hard sync makes and the corners sync and mirror make are band-limited
-//! with the shared polyBLEP and polyBLAMP residuals, scaled to the size the
-//! frame gives them.
+//! hard sync makes and the corner it leaves are band-limited with the shared
+//! polyBLEP and polyBLAMP residuals, scaled to the size the frame gives
+//! them. Mirror reads frames folded when the table was built, and FM runs
+//! at twice the rate (see `decimator.rs`).
 
 use std::f64::consts::TAU;
 
@@ -11,8 +12,6 @@ use crate::builtin::instrument::{Fast, Maths, blamp, blep};
 /// Longest phase the slopes at a sync restart are measured over, so few
 /// harmonics still read as straight.
 const MAX_SLOPE_SPAN: f64 = 0.05;
-/// Phase the slope at a mirror's turn is measured over.
-const MIRROR_SLOPE_SPAN: f64 = 1.0 / FRAME_SIZE as f64;
 
 /// One oscillator's warp for one control period.
 #[derive(Clone, Copy, Default)]
@@ -24,14 +23,15 @@ pub(super) enum Warp {
     /// Reads the cycle `ratio` times over, restarting with the note.
     Sync { ratio: f64, jump: f64, corner: f64 },
     /// Fades to the cycle read forwards then backwards.
-    Mirror { amount: f64, corner: f64 },
+    Mirror(f64),
     /// Moves the phase by the other oscillator, this many cycles.
     Fm(f64),
 }
 
 /// How much faster than the note a warp reads the cycle at its fastest, in
 /// cycles per sample, so the caller can pick a copy without aliases.
-/// `other_step` is the modulating oscillator's own step.
+/// `other_step` is how fast the modulating oscillator moves, as the step of
+/// a sine with its steepest slope.
 pub(super) fn fastest_step(mode: usize, amount: f64, step: f64, other_step: f64) -> f64 {
     if amount <= 0.0 {
         return step;
@@ -39,7 +39,6 @@ pub(super) fn fastest_step(mode: usize, amount: f64, step: f64, other_step: f64)
     match mode {
         WARP_BEND_UP | WARP_BEND_DOWN => step * (1.0 + amount * MAX_BEND),
         WARP_SYNC => step * sync_ratio(amount, step),
-        WARP_MIRROR => step * 2.0,
         WARP_FM => step + TAU * fm_depth(amount, step, other_step) * other_step,
         _ => step,
     }
@@ -57,6 +56,14 @@ fn sync_ratio(amount: f64, step: f64) -> f64 {
 fn fm_depth(amount: f64, step: f64, other_step: f64) -> f64 {
     let room = (MAX_HARMONIC_STEP - step - other_step) / (TAU * other_step);
     (amount * MAX_FM_DEPTH).min(room.max(0.0))
+}
+
+/// The steepest a modulator may be, over a full sine, at `amount` of FM: the
+/// carrier keeps as many harmonics as the modulator is steep.
+pub(super) fn steepest_modulator(amount: f64, other_step: f64) -> f64 {
+    (FM_BANDWIDTH / (TAU * amount * MAX_FM_DEPTH * other_step))
+        .sqrt()
+        .max(1.0)
 }
 
 impl Warp {
@@ -88,29 +95,23 @@ impl Warp {
                     corner: ratio * (after - before),
                 }
             }
-            // The read turns back at its start and middle, both the
-            // cycle's phase 0: the slope there flips sign.
-            WARP_MIRROR => {
-                let span = MIRROR_SLOPE_SPAN;
-                Self::Mirror {
-                    amount,
-                    corner: 4.0 * (read(span) - read(0.0)) / span,
-                }
-            }
+            WARP_MIRROR => Self::Mirror(amount),
             WARP_FM => Self::Fm(fm_depth(amount, step, other_step)),
             _ => Self::Off,
         }
     }
 
     /// The warped cycle at `phase` (0 to 1), moving `step` per sample.
-    /// `other` is the modulating oscillator's sample.
-    #[inline]
+    /// `other` is the modulating oscillator's sample, and `folded` reads the
+    /// cycle forwards then backwards.
+    #[inline(always)]
     pub(super) fn sample(
         self,
         phase: f64,
         step: f64,
         other: f64,
         read: impl Fn(f64) -> f64,
+        folded: impl Fn(f64) -> f64,
     ) -> f64 {
         match self {
             Self::Off => read(phase),
@@ -123,11 +124,9 @@ impl Warp {
                 read((phase * ratio).fract())
                     + 0.5 * (jump * blep(phase, step) + corner * blamp(phase, step))
             }
-            Self::Mirror { amount, corner } => {
+            Self::Mirror(amount) => {
                 let straight = read(phase);
-                let folded = read(1.0 - (2.0 * phase - 1.0).abs())
-                    + 0.5 * corner * (blamp(phase, step) - blamp((phase + 0.5).fract(), step));
-                straight + amount * (folded - straight)
+                straight + amount * (folded(phase) - straight)
             }
             Self::Fm(depth) => {
                 let moved = phase + depth * other;

@@ -8,6 +8,7 @@
 //! eight-slot matrix. Poly, mono and legato modes glide.
 
 mod config;
+mod decimator;
 mod filter;
 mod layout;
 mod params;

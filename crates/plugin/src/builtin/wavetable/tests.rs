@@ -193,10 +193,15 @@ fn alias_db(key: u8, settings: &[(&str, f64)]) -> f64 {
 
 #[test]
 fn warps_keep_aliases_down() {
-    // Most off-harmonic energy up to each key, in dB. The corners a warp
-    // cuts cost more near the top of the keyboard.
-    for (key, limit) in [(48, -36.0), (72, -36.0), (96, -29.0), (108, -29.0)] {
+    for key in [48, 72, 96, 108] {
         for (mode, label) in WARP_MODES.iter().enumerate().skip(1) {
+            // Most off-harmonic energy, in dB. Only bend and sync still cut
+            // corners at the working rate.
+            let limit = match mode {
+                WARP_MIRROR | WARP_FM => -50.0,
+                WARP_SYNC => -33.0,
+                _ => -44.0,
+            };
             for (table, position) in [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (7.0, 0.5)] {
                 for warp in [0.3, 1.0] {
                     let db = alias_db(
@@ -217,6 +222,32 @@ fn warps_keep_aliases_down() {
                         "{label} {warp} of table {table} at {position}, key {key}: {db:.1} dB"
                     );
                 }
+            }
+        }
+    }
+}
+
+#[test]
+fn fm_from_a_bright_oscillator_keeps_aliases_down() {
+    for key in [48, 72, 96, 108] {
+        for (table, position) in [(1.0, 0.0), (1.0, 1.0), (2.0, 1.0), (6.0, 1.0), (7.0, 1.0)] {
+            for warp in [0.3, 1.0] {
+                let db = alias_db(
+                    key,
+                    &[
+                        ("Osc 1 Table", 1.0),
+                        ("Osc 1 Warp Mode", WARP_FM as f64),
+                        ("Osc 1 Warp", warp),
+                        ("Osc 2 On", 1.0),
+                        ("Osc 2 Level", 0.0),
+                        ("Osc 2 Table", table),
+                        ("Osc 2 Position", position),
+                    ],
+                );
+                assert!(
+                    db < -50.0,
+                    "FM {warp} from table {table} at {position}, key {key}: {db:.1} dB"
+                );
             }
         }
     }
@@ -263,7 +294,13 @@ fn every_warp_changes_the_cycle_and_keeps_its_pitch_without_dc() {
         assert!(dc.abs() < 0.01, "{label} leaves {dc:.4} DC");
         // At 0 only the DC filter is left, which turns A3 by a degree.
         let off = a3(&[silent_osc_2[0], silent_osc_2[1], settings[2]]);
-        assert!(difference_db(&plain, &off) < -42.0, "{label} at 0");
+        if mode == WARP_FM {
+            // Its oversampling delays the oscillators by a third of a millisecond.
+            let level = 20.0 * (rms(&off[0]) / rms(&plain[0])).log10();
+            assert!(level.abs() < 0.1, "{label} at 0 moves the level {level} dB");
+        } else {
+            assert!(difference_db(&plain, &off) < -42.0, "{label} at 0");
+        }
     }
 }
 

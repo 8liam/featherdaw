@@ -54,7 +54,7 @@ impl VoiceFilter {
         }
     }
 
-    #[inline]
+    #[inline(always)]
     pub(super) fn next(&self, mut input: [f64; CHANNELS], memory: &mut Memory) -> [f64; CHANNELS] {
         if self.drive > 0.0 {
             input =

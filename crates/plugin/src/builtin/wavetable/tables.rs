@@ -19,13 +19,6 @@ const ANALYSIS_OVERSAMPLE: usize = 8;
 /// Highest harmonic any table keeps: just below the frame's Nyquist bin.
 const TOP_HARMONIC: usize = FRAME_SIZE / 2 - 1;
 
-/// Length of each band-limited copy.
-const MIP_LENS: [usize; MIP_LEVELS] = mip_lens();
-/// Start of each copy inside a frame's chain.
-const MIP_OFFSETS: [usize; MIP_LEVELS] = mip_offsets();
-/// Samples in one frame's chain of copies.
-const FRAME_STRIDE: usize = MIP_OFFSETS[MIP_LEVELS - 1] + MIP_LENS[MIP_LEVELS - 1];
-
 /// Highest harmonic kept at `level`.
 const fn harmonics(level: usize) -> usize {
     let count = (FRAME_SIZE / 2) >> level;
@@ -36,33 +29,57 @@ const fn harmonics(level: usize) -> usize {
     }
 }
 
-const fn mip_lens() -> [usize; MIP_LEVELS] {
-    let mut lens = [0; MIP_LEVELS];
-    let mut level = 0;
-    while level < MIP_LEVELS {
-        let len = harmonics(level) * MIP_OVERSAMPLE;
-        lens[level] = if len > FRAME_SIZE {
-            FRAME_SIZE
-        } else if len < MIN_MIP_LEN {
-            MIN_MIP_LEN
-        } else {
-            len.next_power_of_two()
-        };
-        level += 1;
-    }
-    lens
+/// Where each band-limited copy sits in one frame's chain.
+struct Layout {
+    lens: [usize; MIP_LEVELS],
+    offsets: [usize; MIP_LEVELS],
+    /// Samples in one frame's chain.
+    stride: usize,
 }
 
-const fn mip_offsets() -> [usize; MIP_LEVELS] {
-    let lens = mip_lens();
-    let mut offsets = [0; MIP_LEVELS];
-    let mut level = 1;
-    while level < MIP_LEVELS {
-        offsets[level] = offsets[level - 1] + lens[level - 1];
-        level += 1;
+impl Layout {
+    /// `below` samples per period of the top harmonic in the copies under
+    /// `DENSE_LEVEL`, and `above` in the rest, none under `shortest`
+    /// samples. 0 leaves those copies out.
+    const fn new(below: usize, above: usize, shortest: usize) -> Self {
+        let mut lens = [0; MIP_LEVELS];
+        let mut offsets = [0; MIP_LEVELS];
+        let mut stride = 0;
+        let mut level = 0;
+        while level < MIP_LEVELS {
+            let (oversample, shortest) = if level < DENSE_LEVEL {
+                (below, MIN_MIP_LEN)
+            } else {
+                (above, shortest)
+            };
+            let len = harmonics(level) * oversample;
+            lens[level] = if len == 0 {
+                0
+            } else if len > FRAME_SIZE {
+                FRAME_SIZE
+            } else if len < shortest {
+                shortest
+            } else {
+                len.next_power_of_two()
+            };
+            offsets[level] = stride;
+            stride += lens[level];
+            level += 1;
+        }
+        Self {
+            lens,
+            offsets,
+            stride,
+        }
     }
-    offsets
 }
+
+/// The copies unwarped oscillators read.
+static PLAIN: Layout = Layout::new(MIP_OVERSAMPLE, MIP_OVERSAMPLE, MIN_MIP_LEN);
+/// Denser versions of the high copies, for warped oscillators.
+static DENSE: Layout = Layout::new(0, WARP_OVERSAMPLE, MIN_WARP_LEN);
+/// The copies of a mirrored frame.
+static FOLDED: Layout = Layout::new(MIP_OVERSAMPLE, WARP_OVERSAMPLE, MIN_WARP_LEN);
 
 /// The copy whose top harmonic stays below `MAX_HARMONIC_STEP` for a phase
 /// step in cycles per sample.
@@ -75,10 +92,93 @@ pub(super) fn mip_level(step: f64) -> usize {
     }
 }
 
+/// One set of band-limited copies of every frame.
+struct Chains {
+    layout: &'static Layout,
+    data: Vec<f32>,
+}
+
+impl Chains {
+    fn new(layout: &'static Layout, frames: usize) -> Self {
+        Self {
+            layout,
+            data: vec![0.0; frames * layout.stride],
+        }
+    }
+
+    fn frame(&mut self, frame: usize) -> &mut [f32] {
+        let stride = self.layout.stride;
+        &mut self.data[frame * stride..(frame + 1) * stride]
+    }
+
+    /// Copy `level` between frame `first` and the next.
+    fn cycle(&self, first: usize, mix: f32, level: usize) -> Cycle<'_> {
+        let len = self.layout.lens[level];
+        let start = first * self.layout.stride + self.layout.offsets[level];
+        let a = &self.data[start..start + len];
+        let next = start + self.layout.stride;
+        Cycle {
+            a,
+            // The last frame has none after it and is never mixed.
+            b: self.data.get(next..next + len).unwrap_or(a),
+            mix,
+        }
+    }
+}
+
+/// Steepest slope of copy `level` in a plain `chain`, over that of a full
+/// sine.
+fn steepest(chain: &[f32], level: usize) -> f64 {
+    let (start, len) = (PLAIN.offsets[level], PLAIN.lens[level]);
+    let copy = &chain[start..start + len];
+    let rise = copy
+        .iter()
+        .zip(copy.iter().cycle().skip(1))
+        .fold(0.0_f32, |most, (a, b)| most.max((b - a).abs()));
+    f64::from(rise) * len as f64 / TAU
+}
+
+/// One band-limited cycle: two neighbouring frames and their crossfade.
+#[derive(Clone, Copy, Default)]
+pub(super) struct Cycle<'a> {
+    a: &'a [f32],
+    b: &'a [f32],
+    mix: f32,
+}
+
+impl Cycle<'_> {
+    /// The sample at `phase` (0 to 1).
+    #[inline(always)]
+    pub(super) fn read(&self, phase: f64) -> f64 {
+        let len = self.a.len();
+        let mask = len - 1;
+        let position = phase * len as f64;
+        let whole = position.floor();
+        let index = whole as usize & mask;
+        let fraction = (position - whole) as f32;
+        let next = (index + 1) & mask;
+        let a = self.a[index] + (self.a[next] - self.a[index]) * fraction;
+        if self.mix <= 0.0 {
+            return f64::from(a);
+        }
+        let b = self.b[index] + (self.b[next] - self.b[index]) * fraction;
+        f64::from(a + (b - a) * self.mix)
+    }
+}
+
 /// One table of frames, each a chain of band-limited copies.
 pub(super) struct Wavetable {
     frames: usize,
-    data: Vec<f32>,
+    plain: Chains,
+    /// A warp moves the images that linear reading leaves off the harmonics
+    /// that would hide them, so warps read the high copies from here.
+    dense: Chains,
+    /// Each frame read forwards then backwards, for the mirror warp. The
+    /// fold's corners need band-limiting of their own.
+    folded: Chains,
+    /// Steepest slope of every copy of every frame, over that of a full
+    /// sine, for the FM warp to judge its sidebands by.
+    slopes: Vec<[f64; MIP_LEVELS]>,
 }
 
 impl Wavetable {
@@ -105,26 +205,32 @@ impl Wavetable {
         (first, (scaled - first as f64) as f32)
     }
 
-    /// The sample at `phase` (0 to 1) of copy `level`, crossfading from
-    /// frame `first` to the next by `mix`.
-    #[inline]
-    pub(super) fn read(&self, first: usize, mix: f32, level: usize, phase: f64) -> f32 {
-        let len = MIP_LENS[level];
-        let mask = len - 1;
-        let position = phase * len as f64;
-        let whole = position.floor();
-        let index = whole as usize & mask;
-        let fraction = (position - whole) as f32;
-        let next = (index + 1) & mask;
-        let base = first * FRAME_STRIDE + MIP_OFFSETS[level];
-        let data = &self.data;
-        let a = data[base + index] + (data[base + next] - data[base + index]) * fraction;
-        if mix <= 0.0 {
-            return a;
+    /// Copy `level` between frame `first` and the next by `mix`.
+    pub(super) fn cycle(&self, first: usize, mix: f32, level: usize) -> Cycle<'_> {
+        self.plain.cycle(first, mix, level)
+    }
+
+    /// `cycle`, for a warp to read.
+    pub(super) fn warp_cycle(&self, first: usize, mix: f32, level: usize) -> Cycle<'_> {
+        if level < DENSE_LEVEL {
+            &self.plain
+        } else {
+            &self.dense
         }
-        let base = base + FRAME_STRIDE;
-        let b = data[base + index] + (data[base + next] - data[base + index]) * fraction;
-        a + (b - a) * mix
+        .cycle(first, mix, level)
+    }
+
+    /// Steepest slope of `cycle`, over that of a full sine. The
+    /// crossfade of its two frames' slopes, which it cannot exceed.
+    pub(super) fn slope(&self, first: usize, mix: f32, level: usize) -> f64 {
+        let a = self.slopes[first][level];
+        let b = self.slopes.get(first + 1).map_or(a, |frame| frame[level]);
+        a + (b - a) * f64::from(mix)
+    }
+
+    /// `cycle`, from the mirrored frames.
+    pub(super) fn folded_cycle(&self, first: usize, mix: f32, level: usize) -> Cycle<'_> {
+        self.folded.cycle(first, mix, level)
     }
 }
 
@@ -213,23 +319,36 @@ impl Builder {
 
     /// A table of `frames` frames; `fill` puts each one's harmonics in `bins`.
     fn build(&mut self, frames: usize, mut fill: impl FnMut(&mut Self, usize)) -> Wavetable {
-        let mut data = vec![0.0_f32; frames * FRAME_STRIDE];
+        let mut table = Wavetable {
+            frames,
+            plain: Chains::new(&PLAIN, frames),
+            dense: Chains::new(&DENSE, frames),
+            folded: Chains::new(&FOLDED, frames),
+            slopes: Vec::with_capacity(frames),
+        };
         for frame in 0..frames {
             self.bins.fill(Complex::default());
             fill(self, frame);
-            let chain = &mut data[frame * FRAME_STRIDE..(frame + 1) * FRAME_STRIDE];
-            for level in 0..MIP_LEVELS {
-                let copy = &mut chain[MIP_OFFSETS[level]..MIP_OFFSETS[level] + MIP_LENS[level]];
-                self.synthesize(level, copy);
-            }
-            let peak = chain[..MIP_LENS[0]]
+            let plain = table.plain.frame(frame);
+            let dense = table.dense.frame(frame);
+            let folded = table.folded.frame(frame);
+            self.synthesize(&PLAIN, plain);
+            self.synthesize(&DENSE, dense);
+            self.fold();
+            self.synthesize(&FOLDED, folded);
+            let peak = plain[..PLAIN.lens[0]]
                 .iter()
                 .fold(0.0_f32, |peak, sample| peak.max(sample.abs()));
             if peak > f32::EPSILON {
-                chain.iter_mut().for_each(|sample| *sample /= peak);
+                for sample in plain.iter_mut().chain(dense).chain(folded) {
+                    *sample /= peak;
+                }
             }
+            table.slopes.push(std::array::from_fn(|level| {
+                steepest(table.plain.frame(frame), level)
+            }));
         }
-        Wavetable { frames, data }
+        table
     }
 
     /// Fills `bins` with harmonics 0 to `TOP_HARMONIC` as unit-scaled complex
@@ -265,20 +384,40 @@ impl Builder {
         }
     }
 
-    /// Writes one band-limited copy of the current spectrum.
-    fn synthesize(&mut self, level: usize, copy: &mut [f32]) {
-        let len = copy.len();
+    /// Replaces the spectrum in `bins` with that of its cycle read forwards
+    /// then backwards at twice the speed.
+    fn fold(&mut self) {
+        let len = FRAME_SIZE * ANALYSIS_OVERSAMPLE;
+        let half = self.cycle(TOP_HARMONIC, len / 2);
+        let turned = half.first().into_iter().chain(half.iter().skip(1).rev());
+        let folded = half.iter().chain(turned).copied().collect();
+        self.analyze(folded);
+    }
+
+    /// Writes every band-limited copy `layout` holds of the spectrum.
+    fn synthesize(&mut self, layout: &Layout, chain: &mut [f32]) {
+        for level in 0..MIP_LEVELS {
+            let (start, len) = (layout.offsets[level], layout.lens[level]);
+            if len > 0 {
+                let cycle = self.cycle(harmonics(level), len);
+                for (out, value) in chain[start..start + len].iter_mut().zip(cycle) {
+                    *out = value as f32;
+                }
+            }
+        }
+    }
+
+    /// One cycle of `len` samples with harmonics up to `top`.
+    fn cycle(&mut self, top: usize, len: usize) -> Vec<f64> {
         let fft = self.planner.plan_fft_inverse(len);
         let mut bins = fft.make_input_vec();
-        for k in 1..=harmonics(level).min(len / 2 - 1) {
+        for k in 1..=top.min(len / 2 - 1) {
             bins[k] = self.bins[k] * 0.5;
         }
         let mut output = fft.make_output_vec();
-        if fft.process(&mut bins, &mut output).is_ok() {
-            for (out, value) in copy.iter_mut().zip(&output) {
-                *out = *value as f32;
-            }
-        }
+        // A failed transform leaves the cycle silent.
+        let _ = fft.process(&mut bins, &mut output);
+        output
     }
 }
 
@@ -434,9 +573,10 @@ fn comb_sweep(t: f64, k: usize) -> (f64, f64) {
 
 #[cfg(test)]
 pub(super) fn frame_samples(table: usize, frame: usize, level: usize) -> Vec<f32> {
-    let len = MIP_LENS[level];
+    let len = PLAIN.lens[level];
+    let cycle = tables()[table].cycle(frame, 0.0, level);
     (0..len)
-        .map(|index| tables()[table].read(frame, 0.0, level, index as f64 / len as f64))
+        .map(|index| cycle.read(index as f64 / len as f64) as f32)
         .collect()
 }
 

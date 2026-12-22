@@ -36,8 +36,13 @@ pub(super) const MIP_LEVELS: usize = 11;
 /// Samples per period of the top harmonic kept in each copy, so linear
 /// interpolation stays clean.
 pub(super) const MIP_OVERSAMPLE: usize = 8;
-/// Shortest copy.
+/// The same for the copies warps read, from this level up. The copies below
+/// it only play low notes, whose top harmonics are faint.
+pub(super) const WARP_OVERSAMPLE: usize = 32;
+pub(super) const DENSE_LEVEL: usize = 4;
+/// Shortest copy, plain and from `DENSE_LEVEL` up for warps.
 pub(super) const MIN_MIP_LEN: usize = 64;
+pub(super) const MIN_WARP_LEN: usize = 256;
 /// Highest harmonic of the top harmonic, in cycles per sample. The chosen
 /// copy keeps every harmonic below it.
 pub(super) const MAX_HARMONIC_STEP: f64 = 0.5;
@@ -72,6 +77,17 @@ pub(super) const MAX_BEND: f64 = 0.95;
 pub(super) const MAX_SYNC_RATIO: f64 = 8.0;
 /// Fastest step a synced read may take, in cycles per sample.
 pub(super) const MAX_SYNC_STEP: f64 = 0.18;
+/// Phase speed a modulator and its carrier's harmonics share, in cycles per
+/// sample.
+pub(super) const FM_BANDWIDTH: f64 = 0.5;
+/// How much faster the oscillators run while one is FM warped.
+pub(super) const FM_OVERSAMPLE: usize = 2;
+/// Taps of the filter that brings them back down.
+pub(super) const DECIMATOR_TAPS: usize = 64;
+/// Its corner, in cycles per sample of the fast rate: 0.25 folds.
+pub(super) const DECIMATOR_CORNER: f64 = 0.215;
+/// Its Kaiser window's shape: about 70 dB of stopband.
+pub(super) const DECIMATOR_BETA: f64 = 6.8;
 /// Corner of the high pass that takes out the DC a warp leaves, in hertz.
 pub(super) const WARP_DC_HZ: f64 = 5.0;
 /// Phase swing of full FM, in cycles.

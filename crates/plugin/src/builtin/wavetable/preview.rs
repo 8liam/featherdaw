@@ -30,8 +30,9 @@ pub(super) fn overview(table: &Wavetable) -> Vec<Vec<f32>> {
     (0..count)
         .map(|index| {
             let (first, mix) = table.frame_position(index as f64 / last);
+            let cycle = table.cycle(first, mix, DRAW_LEVEL);
             (0..FRAME_POINTS)
-                .map(|point| table.read(first, mix, DRAW_LEVEL, point as f64 / FRAME_POINTS as f64))
+                .map(|point| cycle.read(point as f64 / FRAME_POINTS as f64) as f32)
                 .collect()
         })
         .collect()
@@ -87,7 +88,8 @@ pub(super) fn frames<const O: usize>(
             let phase = point as f64 / CURRENT_POINTS as f64;
             let other = (phase * std::f64::consts::TAU).sin();
             // A step of zero draws the warp without its band-limiting.
-            warp.sample(phase, 0.0, other, cycle) as f32
+            let folded = |phase: f64| cycle(1.0 - (2.0 * phase - 1.0).abs());
+            warp.sample(phase, 0.0, other, cycle, folded) as f32
         })
         .collect();
     FrameStack {
