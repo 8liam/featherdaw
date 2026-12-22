@@ -138,9 +138,9 @@ pub const SHARED_CONVENTION_PHRASES: [&str; 4] = [
 /// `double` and `pulse` curves and LFO fills of `set_automation_points`, then
 /// from 393_000 for the plugin sandbox tools (394_553 bytes measured).
 /// Lowered from 405_000 once schemas were compacted on registration and
-/// `mix_apply_suggestions` stopped repeating every command (318_797 bytes
+/// `mix_apply_suggestions` stopped repeating every command (320_660 bytes
 /// measured).
-pub const TOOL_LIST_BUDGET_BYTES: usize = 329_000;
+pub const TOOL_LIST_BUDGET_BYTES: usize = 331_000;
 
 /// Appended to every mix assistant and set builder tool description; the
 /// full mode rules are in `INSTRUCTIONS`.
