@@ -118,7 +118,7 @@ Offline export builds fresh instances with `studio_project::compile_offline_host
 
 ## Built-ins
 
-`builtin::factories()` registers 64 processors: 21 instruments and 43 effects. The id is what a project saves and what `add_instrument_channel` and `add_effect` take. `get_processor_params` lists every parameter with its id, range, unit and choices; parameters are set by name or id with `set_processor_param`. Parameter counts grow as processors gain features, so treat `get_processor_params` as the source of truth.
+`builtin::factories()` registers 66 processors: 22 instruments and 44 effects. The id is what a project saves and what `add_instrument_channel` and `add_effect` take. `get_processor_params` lists every parameter with its id, range, unit and choices; parameters are set by name or id with `set_processor_param`. Parameter counts grow as processors gain features, so treat `get_processor_params` as the source of truth.
 
 | Id | Name | Kind | Parameters |
 | --- | --- | --- | --- |
@@ -187,6 +187,8 @@ Offline export builds fresh instances with `studio_project::compile_offline_host
 | `openstudio.transient` | Transient Shaper | effect | 7 |
 | `openstudio.visualizer` | Visualizer | effect | 3 |
 | `openstudio.spectrum` | Spectrum Analyzer | effect | 4 |
+| `openstudio.weave` | Weave | effect | 10 |
+| `openstudio.weave_synth` | Weave Synth | instrument | 9 |
 
 ## Bellwood
 
@@ -263,6 +265,22 @@ The controller reports each modulator band's level through `Controller::spectrum
 Length sets the cycle (1/2, 1, 2 or 4 bars). The read delay is `(x - y)` times the cycle, capped at one bar, and the history buffer holds 8 seconds (one 4/4 bar at 30 BPM). It is allocated in `prepare` at the session rate, so tempo changes never allocate; slower bars read at most 8 seconds back. Trigger on Bar follows `position_beats` at each block where the song moved, so cycles start on bars; Free restarts the cycle when playback starts and then runs on its own. Pattern is a choice parameter, so automation switches patterns. MIDI notes switch them too, like FL's Gross Beat: Reelcut reads notes, so a channel's `note_target` on its track sends them in on their own frames. Base note (MIDI key 0 to 112, default 60) plays pattern 1 and each key above it the next one; keys outside those sixteen are ignored. The newest held key plays, a release falls back to the next newest, and with none held the Pattern parameter's slot plays, so a slot with no notes routed behaves as before. Hold set to Restart starts the cycle on the note's frame, where Follow keeps it on the song or free clock. Latch keeps the last pattern after its release until all notes off (stop or panic). Velocity mix scales Mix by the note's velocity. Every change of the playing pattern, by note or parameter, crossfades from the note's frame over Smooth or at least 2 ms, with the old head keeping its gain and mix, so a switch never clicks even with Smooth at 0. Smooth (0 to 20 ms) sets both the crossfade when the read position jumps more than 8 frames and a linear volume slew, so a full-range gate step takes that long. Non-finite input samples are written as zero, and bad tempo, meter and position values fall back to 120 BPM in 4/4.
 
 An empty blob loads the factory bank, so a project saved before an edit, or a new instance, sounds the same. The bank saves as JSON with a version field. Missing patterns come from the factory bank, and points are clamped, sorted and capped on load. Slots 1 to 8 are Half-time, Triplet stutter, Tape stop, Reverse tail, Gate 1-16, Quarter repeat, Build roll and Beat pump; slots 9 to 16 play straight, and new instances start on slot 9. Eight presets under `Effects/Reelcut/` pick those slots. The editor shows the selected pattern's two curves with a playhead from the controller's `Readout::Gain`. A click adds or moves a point and an Alt-click removes one; each click is one undoable `Edit::SetProcessor`. `set_stutter_pattern` draws a pattern over MCP. In a release build on an Apple Silicon Mac, Reelcut renders a minute of stereo audio in 0.054 s, about 1,100 times real time or 19 ns a frame (`stutter_cpu_benchmark`, ignored by default).
+
+## Weave
+
+`openstudio.weave` (an effect) and `openstudio.weave_synth` (an instrument) hold a graph of other processors. The graph is a `studio_plugin::chain::Chain` in `ProcessorState::chain`, which is left out of the file for every other processor, so older projects read and write as before. Presets save it with the rest of the state, so a chain is shared as one `.ospreset` file.
+
+Node 0 is the input (audio, the track's sidechain, notes), node 1 the output, and nodes from 2 are built-in or hosted plugins or key filters, which pass a key range transposed by up to 48 semitones. Cables into the same input add up, and each audio cable has its own gain from -60 dB (silent) to +12 dB. Every plugin has a bypass and a wet share. `Chain::connect` refuses a cable that would close a loop. A chain holds at most 32 nodes, 96 cables and 64 macro links, and no other chain.
+
+Parameters 0 to 7 are the macros and carry the names the user gives them ("M1 Squash"). 8 is Output, and the effect adds 9, Mix. A macro moves any number of node parameters, each over its own range of knob positions and along a linear, slow start, fast start or smooth curve. A parameter belongs to one macro at most. Macros are automated and linked to controllers like any parameter; the parameters of a node are not automated on their own.
+
+The UI thread compiles a chain to a list of steps in dependency order with every buffer and delay line it needs, then hands it to the audio thread over a ring, so nothing is allocated there. Plugins that stay in the chain keep running across an edit, with their tails. Where paths of different latency meet, the shorter ones are delayed to match (up to 16,384 frames), as are the notes and the dry half of each mix, and the processor reports the longest path to the host.
+
+In the project, a plugin in a chain has its own `ProcessorKey` (`ChannelNode` or `EffectNode`), so its editor, presets and window work as they do outside. It follows the app's sandbox default; there is no choice per node.
+
+The editor shows the graph over the macro knobs. Drag from one port to another to run a cable, drop it on a node to use the first port that fits, drag a node to move it, double-click a plugin to open it, and Alt-click a node or cable to remove it. The row under the graph sets the selected cable's gain, or the selected plugin's mix and bypass. A macro button names the macro and lists what it moves with the ranges and curves. Inside a plugin's editor the right-click menu of a control maps it to a macro.
+
+The factory chains are Vocal Chop Shop, Parallel Drum Crush and Attic Tape under `Effects/Weave/`, and Shimmer Pad under `Instruments/Weave Synth/`.
 
 ## Grit
 
