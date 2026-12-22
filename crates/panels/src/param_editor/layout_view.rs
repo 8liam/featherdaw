@@ -429,12 +429,14 @@ fn item_element(item: &Item, fill: bool, lines: RowLines, values: &Values<'_>) -
         Item::Control(control) => control_element(control, lines, values),
         Item::Display(Display::Analyzer(draw)) => curve(
             CurveView::new(draw(&|id| values.value(id)))
+                .colors(values.colors)
                 .backdrop(values.spectrum.clone())
                 .height(px(ANALYZER_HEIGHT)),
         )
         .into_any_element(),
         Item::Display(Display::Wave(draw)) => curve(
             CurveView::new(draw(&|id| values.value(id)))
+                .colors(values.colors)
                 .bipolar()
                 .height(px(DISPLAY_HEIGHT)),
         )
@@ -451,12 +453,14 @@ fn item_element(item: &Item, fill: bool, lines: RowLines, values: &Values<'_>) -
                 })
                 .collect();
             StepStrip::new(steps)
+                .colors(values.colors)
                 .height(px(STEPS_HEIGHT))
                 .into_any_element()
         }
         Item::Display(Display::Keys(draw)) => {
             let map = draw(&|id| values.value(id));
             KeyStrip::new(map.low, map.high)
+                .colors(values.colors)
                 .zones(map.zones)
                 .marks(map.marks)
                 .height(px(KEYS_HEIGHT))
@@ -466,6 +470,7 @@ fn item_element(item: &Item, fill: bool, lines: RowLines, values: &Values<'_>) -
             let marks = draw(&|id| values.value(id));
             let peaks = values.overview.clone().unwrap_or_else(|| Vec::new().into());
             let view = SampleView::new(peaks)
+                .colors(values.colors)
                 .span(marks.start, marks.end)
                 .looped(marks.looped)
                 .reversed(marks.reversed)
@@ -486,6 +491,7 @@ fn item_element(item: &Item, fill: bool, lines: RowLines, values: &Values<'_>) -
                 params,
                 value,
                 fill,
+                values.colors,
             )
         }
         Item::Display(Display::Points { draw, handles }) => {
@@ -503,11 +509,16 @@ fn item_element(item: &Item, fill: bool, lines: RowLines, values: &Values<'_>) -
                 value,
                 values.playhead,
                 fill,
+                values.colors,
             )
         }
-        Item::Display(Display::Graph { draw, style }) => {
-            graph(draw(&|id| values.value(id)), *style, values.meters, fill)
-        }
+        Item::Display(Display::Graph { draw, style }) => graph(
+            draw(&|id| values.value(id)),
+            *style,
+            values.meters,
+            fill,
+            values.colors,
+        ),
         Item::Display(Display::Editable(curve)) => editable_curve(
             *curve,
             values.key,
@@ -552,6 +563,7 @@ fn item_element(item: &Item, fill: bool, lines: RowLines, values: &Values<'_>) -
             };
             curve(
                 CurveView::new(points)
+                    .colors(values.colors)
                     .playhead(values.playhead)
                     .height(px(DISPLAY_HEIGHT)),
             )
@@ -575,12 +587,14 @@ fn control_element(control: &Control, lines: RowLines, values: &Values<'_>) -> A
     };
     match control.widget {
         Widget::Knob => named(
-            knob(key, param, value).into_any_element(),
+            knob(key, param, value).colors(colors).into_any_element(),
             shown,
             CELL_WIDTH,
         ),
         Widget::Slider => named(
-            slider(key, param, value, text).into_any_element(),
+            slider(key, param, value, text)
+                .colors(colors)
+                .into_any_element(),
             shown,
             CELL_WIDTH,
         ),

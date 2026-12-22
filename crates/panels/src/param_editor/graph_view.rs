@@ -100,6 +100,7 @@ pub(super) fn graph(
     style: GraphStyle,
     meters: Option<MeterReading>,
     fill: bool,
+    colors: ThemeColors,
 ) -> AnyElement {
     let marker = match style {
         GraphStyle::Transfer => transfer_marker(&points, meters),
@@ -115,6 +116,7 @@ pub(super) fn graph(
         .grid(grid(style))
         .stroke(stroke)
         .marker(marker)
+        .colors(colors)
         .height(px(height));
     let view = if fill { view.fill_height() } else { view };
     match width {

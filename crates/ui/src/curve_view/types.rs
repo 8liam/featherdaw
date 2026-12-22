@@ -5,6 +5,7 @@ use std::rc::Rc;
 use gpui::{App, ElementId, IntoElement, Pixels, Window};
 
 use super::config::GUIDES;
+use crate::theme::ThemeColors;
 
 /// How the curve is drawn.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -73,6 +74,7 @@ pub struct CurveView {
     pub(crate) playhead: Option<f32>,
     /// Points dragged to edit the curve.
     pub(crate) handles: Option<CurveHandles>,
+    pub(crate) colors: Option<ThemeColors>,
 }
 
 impl CurveView {
@@ -90,7 +92,15 @@ impl CurveView {
             playhead: None,
             marker: None,
             handles: None,
+            colors: None,
         }
+    }
+
+    /// Colors to draw in; the default is the theme's. An editor with an
+    /// accent of its own passes [`ThemeColors::with_accent`].
+    pub fn colors(mut self, colors: ThemeColors) -> Self {
+        self.colors = Some(colors);
+        self
     }
 
     /// A playhead line at `x` 0 to 1, or none.

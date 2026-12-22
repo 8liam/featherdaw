@@ -6,7 +6,7 @@ use gpui::{AnyElement, App, IntoElement as _, px};
 use studio_core::ProcessorKey;
 use studio_plugin::layout::{GraphStyle, response_hz, response_x};
 use studio_plugin::{ParamDescriptor, ParamId};
-use studio_ui::CurveView;
+use studio_ui::{CurveView, ThemeColors};
 
 use super::config::{ANALYZER_HEIGHT, SPLIT_HANDLE_Y, SPLIT_HANDLES_ID, SPLIT_SPACING};
 use super::graph_view::grid;
@@ -42,6 +42,7 @@ pub(super) fn split_curve(
     params: Vec<ParamDescriptor>,
     value: impl Fn(ParamId) -> f64,
     fill: bool,
+    colors: ThemeColors,
 ) -> AnyElement {
     let x: Vec<f32> = params
         .iter()
@@ -52,6 +53,7 @@ pub(super) fn split_curve(
     let moving = Splits { params, x };
     let letting_go = moving.clone();
     let view = CurveView::new(curve)
+        .colors(colors)
         .backdrop(spectrum)
         .grid(grid(GraphStyle::Response))
         .height(px(ANALYZER_HEIGHT))

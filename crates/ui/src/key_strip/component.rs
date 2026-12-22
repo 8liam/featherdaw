@@ -9,7 +9,7 @@ use crate::theme::theme;
 
 impl RenderOnce for KeyStrip {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
-        let colors = theme(cx).colors;
+        let colors = self.colors.unwrap_or(theme(cx).colors);
         let (width, height) = (self.width, self.height);
         let frame = div()
             .h(height.unwrap_or(px(DEFAULT_HEIGHT)))

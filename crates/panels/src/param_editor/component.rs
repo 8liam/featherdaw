@@ -7,7 +7,7 @@ use gpui::{
 };
 use studio_core::ProcessorKey;
 use studio_plugin::builtin::{PRISM_ID, editor_layout, layout_spec};
-use studio_plugin::layout::{LayoutWidth, ParamLayout};
+use studio_plugin::layout::{EditorAccent, LayoutWidth, ParamLayout};
 use studio_plugin::{ParamDescriptor, PluginError, Readout};
 use studio_state::{AppState, ProjectEvent};
 use studio_ui::ThemeColors;
@@ -189,9 +189,12 @@ impl Render for ParamEditor {
                 .child(message(NO_PARAMS.to_owned(), colors))
                 .into_any_element();
         }
+        // The page takes the editor's accent; the bar over it is the app's.
+        let accent = self.layout(config.processor.as_str(), &params).accent;
+        let colors = accented(colors, accent);
         if config.processor.as_str() == PRISM_ID {
             self.keep_refreshing(false, cx);
-            let body = self.prism_body(&config, &params, cx);
+            let body = self.prism_body(&config, &params, colors, cx);
             return column.child(body).into_any_element();
         }
         let selected = self.tab;
@@ -213,6 +216,14 @@ impl Render for ParamEditor {
             &config, &params, titles, tab, &page, width, height, colors, cx,
         );
         column.child(body).into_any_element()
+    }
+}
+
+/// `colors` in the accent an editor declares, as the theme shows it.
+fn accented(colors: ThemeColors, accent: Option<EditorAccent>) -> ThemeColors {
+    match accent {
+        Some(EditorAccent::Aqua) => colors.with_accent(colors.aqua),
+        None => colors,
     }
 }
 

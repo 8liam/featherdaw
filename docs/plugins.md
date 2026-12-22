@@ -368,7 +368,9 @@ The editor packs a page's sections into rows (`layout::pack`, measured by `param
 
 Labels lose their section's prefix and are shown in sentence case, with acronyms and proper names kept (`layout/config.rs`). A hosted plugin's names keep their own case. `param("Carrier source").label("Source")` sets a label by hand, and `.unit(":1")` adds a unit to the value of a parameter that has none. Neither changes the parameter's name, which presets, automation and the MCP tools use. In a built-in, an instrument's output level is a fader and an effect's output is a knob, with Mix last.
 
-`cargo test -p studio-panels measure` checks that every built-in page fills its rows and leaves no small section on its own. `FEATHERDAW_PRINT_PLANS=1` with `-- --nocapture` prints each packed page. `cargo run -p studio-panels --example plugin_gallery -- <folder> [id words]` renders every tab of every built-in to a PNG without opening a window.
+An editor whose colours are part of its identity declares an accent: `LayoutSpec::accent(EditorAccent::Aqua)`, as Prism does. Every theme has its own version of that accent (`ThemeColors::aqua`), and `ThemeColors::with_accent` puts it in place of the theme's accent and gives the surfaces its hue at the theme's lightness. Text, meters and warnings stay the theme's. To add another accent, add a variant, an `AccentColors` token and its values for each theme; a test checks the contrast in all of them.
+
+`cargo test -p studio-panels measure` checks that every built-in page fills its rows and leaves no small section on its own. `FEATHERDAW_PRINT_PLANS=1` with `-- --nocapture` prints each packed page. `cargo run -p studio-panels --example plugin_gallery -- <folder> [--theme=light] [id words]` renders every tab of every built-in to a PNG without opening a window.
 
 ## Wavetable
 

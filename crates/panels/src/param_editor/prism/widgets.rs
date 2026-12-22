@@ -131,6 +131,7 @@ pub(super) fn knob_cell(view: &View<'_>, name: &str, label: &str) -> AnyElement 
     let value = view.value_of(param);
     let control = knob(view.key, param.clone(), value)
         .size(KnobSize::Small)
+        .colors(view.theme)
         .into_any_element();
     cell(view.palette, control, label, view.text(param), CELL_WIDTH)
 }
@@ -141,7 +142,9 @@ pub(super) fn fader_cell(view: &View<'_>, name: &str, label: &str) -> AnyElement
         return missing(view.palette, label, CELL_WIDTH);
     };
     let value = view.value_of(param);
-    let control = slider(view.key, param.clone(), value, view.text(param)).into_any_element();
+    let control = slider(view.key, param.clone(), value, view.text(param))
+        .colors(view.theme)
+        .into_any_element();
     cell(view.palette, control, label, view.text(param), CELL_WIDTH)
 }
 

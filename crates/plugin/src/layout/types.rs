@@ -334,11 +334,21 @@ pub struct Tab {
     pub sections: Vec<Section>,
 }
 
+/// An accent an editor can declare in place of the theme's, as part of its
+/// identity. Each theme says what it looks like there.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EditorAccent {
+    /// Aqua on navy.
+    Aqua,
+}
+
 /// A processor's whole editor layout. A single tab shows no tab strip.
 #[derive(Debug, Clone, Default)]
 pub struct ParamLayout {
     /// Window width hint.
     pub width: LayoutWidth,
+    /// The editor's own accent, or the theme's.
+    pub accent: Option<EditorAccent>,
     /// Pages.
     pub tabs: Vec<Tab>,
 }

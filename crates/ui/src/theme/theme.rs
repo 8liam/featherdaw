@@ -9,7 +9,9 @@ use super::config::{
     CLASSIC, DARK, LAGOON, LIGHT, SELECTION_ALPHA, TIMELINE_SELECTION_ALPHA, sizes,
 };
 use super::contrast::legible_on;
-use super::types::{Palette, Theme, ThemeColors, ThemeSizes, ThemeStatus};
+use super::types::{
+    AccentColors, AccentPalette, Palette, Theme, ThemeColors, ThemeSizes, ThemeStatus,
+};
 
 /// Registers the theme global with the default theme. Call after `gpui::init`
 /// and before `AppState::init`.
@@ -94,6 +96,18 @@ fn hex(value: u32) -> Hsla {
     rgb(value).into()
 }
 
+impl AccentColors {
+    fn new(palette: AccentPalette) -> Self {
+        Self {
+            accent: hex(palette.accent),
+            hover: hex(palette.hover),
+            active: hex(palette.active),
+            ink: hex(palette.ink),
+            tint: hex(palette.tint),
+        }
+    }
+}
+
 impl Theme {
     /// Converts a color stored in a project.
     pub fn project_color(color: Rgb) -> Hsla {
@@ -164,6 +178,7 @@ impl Theme {
                 white_key: hex(palette.white_key),
                 black_key: hex(palette.black_key),
                 success: hex(palette.success),
+                aqua: AccentColors::new(palette.aqua),
                 focus: surfaces
                     .into_iter()
                     .fold(accent, |ink, surface| legible_on(ink, hex(surface))),

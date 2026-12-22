@@ -301,6 +301,7 @@ pub fn resolve(spec: &LayoutSpec, params: &[ParamDescriptor]) -> (ParamLayout, V
     (
         ParamLayout {
             width: spec.width,
+            accent: spec.accent,
             tabs,
         },
         resolver.issues,

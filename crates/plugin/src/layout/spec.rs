@@ -5,8 +5,8 @@
 use std::borrow::Cow;
 
 use super::types::{
-    BlobCurveFn, BlobWriteFn, CurveFn, EditableCurve, GraphStyle, KeysFn, LayoutWidth, MeterSet,
-    SampleFn, SplitsFn, StepsFn, Widget,
+    BlobCurveFn, BlobWriteFn, CurveFn, EditableCurve, EditorAccent, GraphStyle, KeysFn,
+    LayoutWidth, MeterSet, SampleFn, SplitsFn, StepsFn, Widget,
 };
 
 /// A name used in a layout.
@@ -84,6 +84,8 @@ pub struct LayoutSpec {
     pub width: LayoutWidth,
     /// Pages.
     pub tabs: Vec<TabSpec>,
+    /// The editor's own accent, or the theme's.
+    pub accent: Option<EditorAccent>,
     /// Labels show parameter names as they are, for processors that word
     /// their own. Otherwise labels read in sentence case.
     pub keep_names: bool,
@@ -116,6 +118,12 @@ impl LayoutSpec {
             width,
             ..Self::default()
         }
+    }
+
+    /// Draws the editor in `accent` instead of the theme's.
+    pub fn accent(mut self, accent: EditorAccent) -> Self {
+        self.accent = Some(accent);
+        self
     }
 
     /// Adds a page.

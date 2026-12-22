@@ -1,7 +1,7 @@
 //! Renders every built-in's editor to PNG files, one per tab, without
 //! opening a window: `cargo run -p studio-panels --example plugin_gallery --
-//! <folder> [id words]`. With words, only processors whose id holds one of
-//! them are drawn. For looking over a layout change before and after.
+//! <folder> [--theme=light] [id words]`. With words, only processors whose id
+//! holds one of them are drawn. For looking over a layout change before and after.
 
 #![allow(clippy::expect_used, reason = "developer tool")]
 
@@ -13,7 +13,7 @@ use gpui::{
     Styled as _, Window, div, platform, px, size,
 };
 use image::imageops::crop_imm;
-use studio_core::{Channel, Edit, EffectSlot, MixerTrackIndex, ProcessorKey};
+use studio_core::{Channel, Edit, EffectSlot, MixerTrackIndex, ProcessorKey, ThemeChoice};
 use studio_panels::ParamEditor;
 use studio_plugin::builtin::{PRISM_ID, editor_layout, factories};
 use studio_plugin::{ProcessorConfig, ProcessorInfo, ProcessorKind, ProcessorState};
@@ -25,6 +25,8 @@ const DIALOG_INSET: f32 = 16.0;
 const WINDOW_HEIGHT: f32 = 1000.0;
 /// Bytes per pixel of a capture.
 const PIXEL: usize = 4;
+/// Picks the theme the editors are drawn in.
+const THEME_OPTION: &str = "--theme=";
 const TRACK: MixerTrackIndex = MixerTrackIndex(1);
 
 /// The editor as its dialog frames it.
@@ -117,10 +119,18 @@ fn shoot(key: ProcessorKey, tab: usize, width: f32, path: &Path, cx: &mut Headle
 fn main() {
     let mut args = std::env::args().skip(1);
     let Some(folder) = args.next().map(PathBuf::from) else {
-        eprintln!("usage: plugin_gallery <folder> [id words]");
+        eprintln!("usage: plugin_gallery <folder> [--theme=light] [id words]");
         std::process::exit(2);
     };
-    let only: Vec<String> = args.collect();
+    let (options, only): (Vec<String>, Vec<String>) =
+        args.partition(|word| word.starts_with(THEME_OPTION));
+    let theme = options.last().map_or(ThemeChoice::default(), |option| {
+        let name = &option[THEME_OPTION.len()..];
+        ThemeChoice::ALL
+            .into_iter()
+            .find(|choice| format!("{choice:?}").eq_ignore_ascii_case(name))
+            .expect("a theme of that name")
+    });
     std::fs::create_dir_all(&folder).expect("the folder is made");
     let mut cx = HeadlessAppContext::with_platform(
         platform::current_platform(true).text_system(),
@@ -130,6 +140,7 @@ fn main() {
     cx.update(|cx| {
         gpui::init(cx);
         studio_ui::init(cx);
+        studio_ui::set_theme(theme, cx);
         studio_utils::paths::isolate_config_dir();
         AppState::init_demo(cx);
     });

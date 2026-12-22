@@ -16,6 +16,7 @@ use crate::theme::theme;
 impl RenderOnce for Knob {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let palette = *theme(cx);
+        let colors = self.colors.unwrap_or(palette.colors);
         let diameter = match self.size {
             KnobSize::Small => palette.sizes.knob_small,
             KnobSize::Large => palette.sizes.knob_large,
@@ -40,7 +41,7 @@ impl RenderOnce for Knob {
                 canvas(
                     |_, _, _| (),
                     move |bounds, (), window, _| {
-                        paint(bounds, shown, self.bipolar, palette.colors, window);
+                        paint(bounds, shown, self.bipolar, colors, window);
                         drag.watch_drag(window);
                     },
                 )

@@ -15,6 +15,7 @@ use gpui::{
     StatefulInteractiveElement as _, Styled as _, div, px,
 };
 use studio_plugin::{ParamDescriptor, ProcessorConfig};
+use studio_ui::ThemeColors;
 
 pub(crate) use config::DIALOG_WIDTH;
 use config::*;
@@ -68,9 +69,9 @@ impl ParamEditor {
         &mut self,
         config: &ProcessorConfig,
         params: &[ParamDescriptor],
+        theme: ThemeColors,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let theme = studio_ui::theme(cx).colors;
         let view = View {
             key: self.key,
             config,
