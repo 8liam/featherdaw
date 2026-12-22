@@ -5,12 +5,13 @@ use std::hash::{BuildHasher as _, Hasher as _};
 
 use gpui::component::menu::{PopupMenu, PopupMenuItem};
 use gpui::{App, Context, WeakEntity, Window};
-use studio_core::{ChannelField, ChannelIcon, ChannelId, Edit, Rgb};
+use studio_core::{ChannelField, ChannelIcon, ChannelId, Edit, ProcessorKey, Rgb};
 use studio_state::AppState;
 
 use super::actions::RackCommand;
 use super::config::*;
 use super::types::{ChannelRack, apply, batch, select};
+use crate::plugin_sandbox::sandbox_items;
 
 impl ChannelRack {
     /// Makes `id` part of the selection, alone when it was not selected, so
@@ -219,6 +220,7 @@ pub(super) fn channel_menu(
     .fold(menu.separator(), |menu, item| {
         targeted_item(menu, &rack, id, item)
     });
+    let menu = sandbox_items(menu, ProcessorKey::Channel(id), window, cx);
     crate::controllers::channel_items(menu, id, window, cx)
 }
 

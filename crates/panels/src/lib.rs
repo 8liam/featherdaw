@@ -10,6 +10,7 @@ pub mod mixer;
 pub mod param_editor;
 mod plugin_menu;
 pub mod plugin_picker;
+mod plugin_sandbox;
 pub mod presets;
 pub mod toolbar;
 

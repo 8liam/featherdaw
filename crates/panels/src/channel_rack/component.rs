@@ -12,7 +12,7 @@ use gpui::{
 use studio_core::config::DEFAULT_PATTERN_STEPS;
 use studio_core::{Edit, EngineCommand, PatternField, PatternLength};
 use studio_plugin::ProcessorKind;
-use studio_state::{AppState, ChangeScope, DraggedSample, ProjectEvent};
+use studio_state::{AppState, ChangeScope, DraggedSample, EngineEvent, ProjectEvent};
 use studio_ui::{FlGlyph, FlIcon, theme};
 
 use super::actions::RackCommand;
@@ -63,6 +63,11 @@ impl ChannelRack {
                         this.grid_revision = this.grid_revision.wrapping_add(1);
                     }
                     this.selection = (state.current_pattern, state.selected_channels.clone());
+                    cx.notify();
+                }
+            }),
+            cx.subscribe(&engine, |_, _, event, cx| {
+                if matches!(event, EngineEvent::CrashesChanged) {
                     cx.notify();
                 }
             }),

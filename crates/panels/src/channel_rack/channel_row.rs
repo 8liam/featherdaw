@@ -12,7 +12,7 @@ use gpui::{
 use studio_core::config::{CHANNEL_VOLUME_MAX, DEFAULT_CHANNEL_VOLUME, MAX_MIXER_TRACKS};
 use studio_core::{
     AutomationTarget, Channel, ChannelAutomation, ChannelField, ChannelId, ChannelKind,
-    ChannelParam, Edit, EngineCommand, MixerTrackIndex,
+    ChannelParam, Edit, EngineCommand, MixerTrackIndex, ProcessorKey,
 };
 use studio_plugin::{ProcessorConfig, ProcessorState};
 use studio_state::{AppState, DraggedSample, EngineBridge, EngineEvent};
@@ -26,6 +26,7 @@ use super::types::{ChannelRack, apply, pan, root_key, select, volume};
 use crate::automation_menu::{
     CREATE_AUTOMATION, CREATE_PITCH_AUTOMATION, automation_action, link_action,
 };
+use crate::plugin_sandbox::crash_badge;
 
 #[path = "sample_drop.rs"]
 mod sample_drop;
@@ -261,6 +262,7 @@ impl ChannelRack {
                             .text_center()
                             .child(channel.name),
                     )
+                    .children(crash_badge(ProcessorKey::Channel(id), cx))
                     .tip(NAME_HINT)
                     .on_mouse_down(
                         MouseButton::Left,
@@ -478,6 +480,7 @@ pub(super) fn row_channel(channel: &Channel) -> Channel {
             processor: ProcessorConfig {
                 processor: processor.processor.clone(),
                 state: ProcessorState::default(),
+                sandbox: None,
             },
         },
         kind => kind.clone(),

@@ -32,6 +32,7 @@ use crate::automation_menu::{
 };
 use crate::param_editor::ParamEditor;
 use crate::plugin_menu::{OnPick, add_processors, missing_name};
+use crate::plugin_sandbox::{crash_badge, sandbox_items};
 
 impl Inspector {
     pub(super) fn new(mixer: WeakEntity<Mixer>, cx: &mut Context<Self>) -> Self {
@@ -103,7 +104,7 @@ pub(super) fn effect_column(
                         .filter(|rename| rename.slot == slot.id)
                         .map(|rename| rename.input.clone()),
                 };
-                effect_row(row, &registry, mixer.clone(), colors)
+                effect_row(row, &registry, mixer.clone(), colors, cx)
             }
             None => empty_row(index, position, count, &registry, colors),
         })
@@ -200,6 +201,7 @@ fn effect_row(
     registry: &Arc<Registry>,
     mixer: WeakEntity<Mixer>,
     colors: ThemeColors,
+    cx: &App,
 ) -> AnyElement {
     let SlotRow {
         slot,
@@ -254,6 +256,7 @@ fn effect_row(
                 );
             },
         ));
+        let menu = sandbox_items(menu, ProcessorKey::Effect(id), window, cx);
         let menu = move_item(menu, MOVE_UP_LABEL, position.checked_sub(1), id);
         let menu = move_item(
             menu,
@@ -309,6 +312,7 @@ fn effect_row(
                 ),
         )
         .child(label)
+        .children(crash_badge(ProcessorKey::Effect(id), cx))
         .children(mix_text.map(|text| {
             div()
                 .flex_none()

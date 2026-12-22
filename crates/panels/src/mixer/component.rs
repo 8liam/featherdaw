@@ -7,7 +7,7 @@ use gpui::{
     StatefulInteractiveElement as _, StyleRefinement, Styled as _, Window, canvas, div, px,
 };
 use studio_core::{EffectSlotId, MAX_MIXER_TRACKS, MixerTrackIndex};
-use studio_state::{AppState, ChangeScope, DraggedSample, ProjectEvent};
+use studio_state::{AppState, ChangeScope, DraggedSample, EngineEvent, ProjectEvent};
 use studio_ui::{Theme, theme};
 
 use super::actions::{
@@ -43,6 +43,13 @@ impl Mixer {
                 {
                     this.set_selection(MixerTrackIndex::MASTER, false, cx);
                 }
+                cx.notify();
+            }
+        })
+        .detach();
+        let engine = AppState::global(cx).engine.clone();
+        cx.subscribe(&engine, |_, _, event, cx| {
+            if matches!(event, EngineEvent::CrashesChanged) {
                 cx.notify();
             }
         })
