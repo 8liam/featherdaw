@@ -1,22 +1,22 @@
 //! Command sending and state access.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
 use gpui::{Context, Entity, EventEmitter, Task};
 use studio_core::{
     AutomationTarget, EngineCommand, EngineControl, EngineState, PlayMode, ProcessorKey, SamplePool,
 };
+use studio_engine::{StreamFault, StreamSignals};
 use studio_plugin::config::MIN_SAMPLE_RATE;
 use studio_plugin::{ParamId, ProcessSetup, Registry};
 use studio_project::{PendingStretch, ProcessorHost};
 
 use super::config::{
-    ACTIVE_POLL_INTERVAL, DEFAULT_SAMPLE_RATE, DEVICE_ERROR_MESSAGE, DROP_WARNING_INTERVAL,
-    IDLE_POLL_INTERVAL, MAX_BLOCK_FRAMES, NO_MONITOR_ROUTES,
+    ACTIVE_POLL_INTERVAL, DEFAULT_SAMPLE_RATE, DROP_WARNING_INTERVAL, IDLE_POLL_INTERVAL,
+    MAX_BLOCK_FRAMES, NO_MONITOR_ROUTES, STALL_TIMEOUT,
 };
-use super::types::{AutomationCapture, EngineBridge, EngineHealth, Stretch};
+use super::types::{AutomationCapture, EngineBridge, EngineHealth, Resume, ResumePoint, Stretch};
 use crate::app_state::AppState;
 use crate::project_store::ProjectStore;
 use crate::types::{ChangeScope, EngineEvent, ProjectEvent};
@@ -77,7 +77,12 @@ impl EngineBridge {
             crashed: Vec::new(),
             sent_mode: None,
             sent_pattern: None,
-            device_error: None,
+            signals: None,
+            attached_at: Instant::now(),
+            stalled: false,
+            resume: None,
+            earlier_xruns: 0,
+            missing_device: None,
             device_name: None,
             last_callback: None,
             dropped: 0,
@@ -108,6 +113,15 @@ impl EngineBridge {
         let Some(engine) = self.engine.as_mut() else {
             return;
         };
+        match &command {
+            EngineCommand::Stop | EngineCommand::Pause => self.resume = None,
+            EngineCommand::SetPosition(position) => {
+                if let Some(resume) = &mut self.resume {
+                    resume.point.position = *position;
+                }
+            }
+            _ => {}
+        }
         // Previews arrive while stopped, so memory must not wait for a tick.
         engine.collect_garbage();
         self.try_send(command);
@@ -287,10 +301,29 @@ impl EngineBridge {
         self.send(EngineCommand::SetMixerSendLevel { track, to, level });
     }
 
-    /// Watches `EngineHandle::device_error_flag` and reports it as
-    /// `EngineEvent::DeviceError`.
-    pub fn set_device_error_flag(&mut self, flag: Arc<AtomicBool>) {
-        self.device_error = Some(flag);
+    /// Watches the stream behind the engine and reports what fails as
+    /// `EngineEvent::DeviceFault`. A device that stops asking for audio is
+    /// reported too.
+    pub fn set_stream_signals(&mut self, signals: Arc<StreamSignals>) {
+        self.signals = Some(signals);
+        self.attached_at = Instant::now();
+        self.stalled = false;
+    }
+
+    /// Names the output device from the settings while another one plays in
+    /// its place, for health reports.
+    pub fn set_missing_device(&mut self, name: Option<String>) {
+        self.missing_device = name;
+    }
+
+    /// Underruns since the app started, over every engine.
+    pub fn xruns(&self) -> u32 {
+        self.earlier_xruns.saturating_add(self.state.xruns)
+    }
+
+    /// What the renderer panicked with, after `StreamFault::Panicked`.
+    pub fn take_panic(&self) -> Option<String> {
+        self.signals.as_ref()?.take_panic()
     }
 
     /// Names the output device the engine opened, for health reports.
@@ -308,15 +341,61 @@ impl EngineBridge {
             sample_rate: self.sample_rate,
             since_callback: self.last_callback.map(|at| at.elapsed()),
             master_peak: master.left.max(master.right),
+            xruns: self.xruns(),
+            missing_device: self.missing_device.clone(),
         }
     }
 
-    /// Swaps in a new engine, for "Restart audio". The song, play mode and
-    /// pattern are sent again. Follow with `set_sample_rate` and
-    /// `set_device_error_flag`.
+    /// Lets go of an engine whose stream is about to be closed, and returns
+    /// where playback was. The app runs silently, with the playhead in
+    /// place, until `replace_engine`.
+    pub fn detach_engine(&mut self, cx: &mut Context<Self>) -> ResumePoint {
+        // An engine replaced before it played on is still on its way there.
+        let point = self.resume.take().map_or(
+            ResumePoint {
+                position: self.state.playhead,
+                playing: self.state.playing,
+            },
+            |resume| resume.point,
+        );
+        if self.engine.take().is_none() {
+            return point;
+        }
+        self.earlier_xruns = self.xruns();
+        self.state = EngineState {
+            mode: self.state.mode,
+            playhead: point.position,
+            position_seconds: self.state.position_seconds,
+            tempo: self.state.tempo,
+            ..EngineState::default()
+        };
+        self.signals = None;
+        self.device_name = None;
+        self.last_callback = None;
+        self._poll = None;
+        cx.emit(EngineEvent::TransportChanged);
+        cx.emit(EngineEvent::MetersUpdated);
+        cx.notify();
+        point
+    }
+
+    /// Moves a new engine's playhead to `point`, and plays on from there if
+    /// it was playing, as soon as the engine has the song. Stopping playback
+    /// before that cancels it.
+    pub fn resume_at(&mut self, point: ResumePoint) {
+        self.resume = Some(Resume {
+            point,
+            sent_at: None,
+        });
+    }
+
+    /// Swaps in a new engine. The song, play mode and pattern are sent
+    /// again. Follow with `set_sample_rate` and `set_stream_signals`.
     pub fn replace_engine(&mut self, engine: Box<dyn EngineControl>, cx: &mut Context<Self>) {
+        self.earlier_xruns = self.xruns();
+        self.state.xruns = 0;
         self.engine = Some(engine);
-        self.device_error = None;
+        self.signals = None;
         self.last_callback = None;
         self.song_dirty = true;
         self.processors.reinstall_all();
@@ -341,10 +420,32 @@ impl EngineBridge {
         if self.engine.is_none() {
             return false;
         }
-        self.sync_song_and_transport(Stretch::Background, cx);
+        if self.sync_song_and_transport(Stretch::Background, cx) {
+            self.resume_playback();
+        }
         self.refresh_state(cx);
         self.check_device(cx);
         self.song_dirty || is_sounding(&self.state)
+    }
+
+    fn resume_playback(&mut self) {
+        let Some(Resume {
+            point,
+            sent_at: None,
+        }) = self.resume
+        else {
+            return;
+        };
+        let callbacks = self
+            .engine
+            .as_mut()
+            .map_or(0, |engine| engine.latest_state().callbacks);
+        if self.try_send(EngineCommand::SetPosition(point.position))
+            && (!point.playing || self.try_send(EngineCommand::Play))
+            && let Some(resume) = &mut self.resume
+        {
+            resume.sent_at = Some(callbacks);
+        }
     }
 
     pub(crate) fn mark_song_dirty(&mut self) {
@@ -510,10 +611,21 @@ impl EngineBridge {
         };
         engine.collect_garbage();
         let next = engine.latest_state();
+        // A callback already running when the commands were sent misses them;
+        // the one after it has them.
+        if let Some(sent_at) = self.resume.and_then(|resume| resume.sent_at)
+            && next.callbacks > sent_at.saturating_add(1)
+        {
+            self.resume = None;
+        }
+        let playhead = self
+            .resume
+            .map_or(next.playhead, |resume| resume.point.position);
         if next.callbacks != self.state.callbacks {
             self.last_callback = Some(Instant::now());
+            self.stalled = false;
         }
-        let moved = next.playhead != self.state.playhead;
+        let moved = playhead != self.state.playhead;
         let transport = next.playing != self.state.playing
             || next.mode != self.state.mode
             || next.recording.map(|take| take.started_at)
@@ -521,6 +633,7 @@ impl EngineBridge {
         let levels = next.meters != self.state.meters
             || next.channel_activity != self.state.channel_activity;
         self.state.clone_from(next);
+        self.state.playhead = playhead;
 
         if transport {
             cx.emit(EngineEvent::TransportChanged);
@@ -535,12 +648,20 @@ impl EngineBridge {
     }
 
     fn check_device(&mut self, cx: &mut Context<Self>) {
-        let failed = self
-            .device_error
-            .as_ref()
-            .is_some_and(|flag| flag.swap(false, Ordering::AcqRel));
-        if failed {
-            cx.emit(EngineEvent::DeviceError(DEVICE_ERROR_MESSAGE.into()));
+        let Some(signals) = &self.signals else {
+            return;
+        };
+        if signals.take_rerouted() {
+            cx.emit(EngineEvent::DeviceRerouted);
+        }
+        let fault = signals.take_fault().or_else(|| {
+            let quiet_since = self.last_callback.unwrap_or(self.attached_at);
+            let stalled = !self.stalled && quiet_since.elapsed() >= STALL_TIMEOUT;
+            stalled.then_some(StreamFault::Stalled)
+        });
+        if let Some(fault) = fault {
+            self.stalled |= fault == StreamFault::Stalled;
+            cx.emit(EngineEvent::DeviceFault(fault));
         }
     }
 }

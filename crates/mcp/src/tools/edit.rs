@@ -264,8 +264,9 @@ const BUILD: &[VariantSpec] = &[
          a loop recorded at source_bpm to the song tempo. semitones (-12 to 12) and cents (-100 \
          to 100) shift the pitch without changing the length, unless varispeed is true (tape \
          style: +12 plays twice as fast). stretch_mode resample makes a longer clip also lower. \
-         reverse plays the sample backwards. The clip length follows the stretch unless resize \
-         is false. Omitted fields keep their value.",
+         reverse plays the sample backwards. source_bpm declares the clip's own tempo; \
+         follow_tempo switches following the song tempo from it. The clip length follows the \
+         stretch unless resize is false. Omitted fields keep their value.",
         Effect::Edit,
     ),
     (

@@ -4,6 +4,7 @@ use std::path::PathBuf;
 
 use gpui::SharedString;
 use studio_core::{PanelKind, PatternId};
+use studio_engine::StreamFault;
 
 use crate::menu;
 
@@ -50,8 +51,10 @@ pub enum EngineEvent {
     TransportChanged,
     /// Meter values changed.
     MetersUpdated,
-    /// The audio device failed.
-    DeviceError(SharedString),
+    /// The output stream failed and has to be replaced.
+    DeviceFault(StreamFault),
+    /// The system moved the output stream to another device.
+    DeviceRerouted,
     /// A sandboxed plugin crashed or came back.
     CrashesChanged,
 }

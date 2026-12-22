@@ -1,6 +1,6 @@
 //! Channel rack controls for the floating panel title bar.
 
-use gpui::component::button::{Button, ButtonVariants as _};
+use gpui::component::button::ButtonVariants as _;
 use gpui::component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
 use gpui::component::{Selectable as _, Sizable as _};
 use gpui::{
@@ -147,7 +147,7 @@ fn filter_menu(
         Some(RackFilter::Unsorted) => FILTER_UNSORTED.into(),
         Some(RackFilter::Group(name)) => name.clone(),
     };
-    Button::new("rack-filter")
+    studio_ui::button("rack-filter")
         .ghost()
         .xsmall()
         .h(px(HEADER_BUTTON_SIZE))
@@ -207,7 +207,7 @@ fn graph_toggle(
     } else {
         colors.text
     };
-    Button::new("rack-graph-toggle")
+    studio_ui::button("rack-graph-toggle")
         .ghost()
         .xsmall()
         .size(px(HEADER_BUTTON_SIZE))
@@ -228,7 +228,7 @@ fn graph_toggle(
 
 /// Picks the value the graph editor edits.
 fn graph_target(rack: WeakEntity<ChannelRack>, current: GraphTarget) -> impl IntoElement {
-    Button::new("rack-graph-target")
+    studio_ui::button("rack-graph-target")
         .ghost()
         .xsmall()
         .h(px(HEADER_BUTTON_SIZE))
@@ -254,16 +254,12 @@ fn options_menu(rack: WeakEntity<ChannelRack>, color: gpui::Hsla) -> impl IntoEl
     let glyph = FlGlyph::new(FlIcon::ChannelOptions)
         .size(px(HEADER_GLYPH_SIZE))
         .color(color);
-    Button::new("rack-options")
+    studio_ui::button("rack-options")
         .ghost()
         .xsmall()
         .size(px(HEADER_BUTTON_SIZE))
-        .child(
-            div()
-                .id("rack-options-glyph")
-                .tip(CHANNEL_OPTIONS)
-                .child(glyph),
-        )
+        .tip(CHANNEL_OPTIONS)
+        .child(glyph)
         .dropdown_menu(move |menu, _, _| {
             let sampler = rack.clone();
             let menu = menu

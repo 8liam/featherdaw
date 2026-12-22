@@ -400,6 +400,9 @@ pub enum Invalid {
     /// Clip gain outside its range or not finite.
     #[error("clip gain {0} dB is outside {min}..={max} dB", min = studio_core::CLIP_GAIN_MILLIBELS_MIN / 100, max = studio_core::CLIP_GAIN_MILLIBELS_MAX / 100)]
     ClipGain(f32),
+    /// Following the tempo without a known source tempo.
+    #[error("clip {0} has no source tempo to follow the song from; send source_bpm")]
+    NoSourceTempo(u64),
     /// A number that is NaN or infinite.
     #[error("value must be a finite number")]
     NonFinite,

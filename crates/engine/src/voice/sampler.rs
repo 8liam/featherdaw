@@ -85,6 +85,14 @@ impl ClipEnvelope {
         gain
     }
 
+    /// Whether a clip starting at buffer frame `position` cuts into sounding
+    /// audio with no fade of its own to hide it. A clip that plays its
+    /// sample from the start keeps its attack.
+    fn cuts_in(&self, position: f64) -> bool {
+        let fades_from_silence = self.fade_in > 0.0 && self.played <= 0.0;
+        position > 0.0 && !fades_from_silence
+    }
+
     fn stretch(&mut self, ratio: f64) {
         self.played *= ratio;
         self.length *= ratio;
@@ -107,6 +115,8 @@ pub(crate) struct Voice {
     /// Frames of fade left once released.
     fade_left: Option<u32>,
     fade_frames: u32,
+    /// Frames of declick fade left at the start.
+    attack_left: u32,
     position: f64,
     step: f64,
     /// Speed factor from the channel's pitch offset.
@@ -147,6 +157,16 @@ impl Voice {
             }
             _ => (1.0, 1.0, 0),
         };
+        let fade_frames = fade_frames.max(1);
+        // The frame at gain 1.0 is the first one after the fade.
+        let attack_left = if start
+            .envelope
+            .is_some_and(|clip| clip.cuts_in(start.position))
+        {
+            fade_frames - 1
+        } else {
+            0
+        };
         Self {
             buffer: start.buffer,
             origin: start.origin,
@@ -157,7 +177,8 @@ impl Voice {
             age: 0,
             release_in: start.release_in,
             fade_left: None,
-            fade_frames: fade_frames.max(1),
+            fade_frames,
+            attack_left,
             position: start.position,
             step: start.step,
             bend: 1.0,
@@ -229,6 +250,10 @@ impl Voice {
             first
         };
 
+        // Where the declick starts when a clip outlasts its audio: it takes
+        // effect a frame later and reaches silence on the last one.
+        let audio_end = frames as f64 - self.step * self.bend * f64::from(self.fade_frames + 1);
+
         for frame in out.as_chunks_mut::<OUTPUT_CHANNELS>().0 {
             if self.release_in == Some(0) {
                 self.release_in = None;
@@ -246,6 +271,19 @@ impl Voice {
             }
             if let Some(envelope) = &mut self.envelope {
                 fade *= envelope.next_gain();
+                if self.attack_left > 0 {
+                    fade *= 1.0 - self.attack_left as f32 / self.fade_frames as f32;
+                    self.attack_left -= 1;
+                }
+                // A clip that ends with its audio plays on to the last
+                // frame, so back to back loops stay seamless.
+                if self.position >= audio_end
+                    && self
+                        .release_in
+                        .is_some_and(|left| left > u64::from(self.fade_frames))
+                {
+                    self.fade_left.get_or_insert(self.fade_frames);
+                }
             }
             let index = self.position as usize;
             if index >= frames {

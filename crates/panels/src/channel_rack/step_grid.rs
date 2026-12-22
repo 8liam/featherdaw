@@ -4,9 +4,9 @@ use std::ops::RangeInclusive;
 use std::rc::Rc;
 
 use gpui::{
-    Bounds, Context, DispatchPhase, HitboxBehavior, IntoElement, MouseButton, MouseDownEvent,
-    MouseMoveEvent, Pixels, Point, Render, Styled as _, WeakEntity, Window, canvas, fill, point,
-    px, size,
+    BorderStyle, Bounds, Context, DispatchPhase, HitboxBehavior, IntoElement, MouseButton,
+    MouseDownEvent, MouseMoveEvent, Pixels, Point, Render, Styled as _, WeakEntity, Window, canvas,
+    fill, outline, point, px, size,
 };
 pub(super) use studio_core::rack::pattern_steps;
 use studio_core::time::{step_to_tick, ticks_per_step};
@@ -28,6 +28,7 @@ pub(super) struct StepGrid {
     /// Steps the channel plays: its loop length, else `steps`.
     active: u32,
     preview: StepPreview,
+    cursor: Option<u32>,
     content: GridContent,
 }
 
@@ -45,6 +46,7 @@ impl StepGrid {
             steps: 0,
             active: 0,
             preview: None,
+            cursor: None,
             content: GridContent::Steps(Rc::from([])),
         }
     }
@@ -54,11 +56,13 @@ impl StepGrid {
         revision: u64,
         (steps, active): (u32, u32),
         preview: &StepPreview,
+        cursor: Option<u32>,
     ) -> bool {
         self.revision != Some(revision)
             || self.steps != steps
             || self.active != active
             || &self.preview != preview
+            || self.cursor != cursor
     }
 
     pub(super) fn sync(
@@ -67,6 +71,7 @@ impl StepGrid {
         (steps, active): (u32, u32),
         notes: &[Note],
         preview: StepPreview,
+        cursor: Option<u32>,
     ) {
         if self.revision != Some(revision) {
             self.content = if plain_lane(notes) {
@@ -79,6 +84,7 @@ impl StepGrid {
         self.steps = steps;
         self.active = active;
         self.preview = preview;
+        self.cursor = cursor;
     }
 
     pub(super) fn width(steps: u32, pad_width: Pixels) -> Pixels {
@@ -95,6 +101,7 @@ impl Render for StepGrid {
         let count = self.steps;
         let active = self.active;
         let preview = self.preview.clone();
+        let cursor = self.cursor.filter(|step| *step < count);
         let pads = match &self.content {
             GridContent::Steps(pads) => Some(pads.clone()),
             GridContent::Melody(_) => None,
@@ -141,6 +148,9 @@ impl Render for StepGrid {
                     palette.colors,
                     window,
                 );
+                if let Some(step) = cursor {
+                    paint_cursor(bounds, step, step_width, palette.colors, window);
+                }
 
                 let down = rack.clone();
                 let lit = pads.clone();
@@ -235,6 +245,28 @@ fn paint_steps(
             .corner_radii(px(studio_ui::STEP_CORNER)),
         );
     }
+}
+
+/// The line around the step the keyboard edits.
+fn paint_cursor(
+    bounds: Bounds<Pixels>,
+    step: u32,
+    width: Pixels,
+    colors: ThemeColors,
+    window: &mut Window,
+) {
+    window.paint_quad(
+        outline(
+            Bounds::new(
+                point(bounds.origin.x + width * step as f32, bounds.origin.y),
+                size(width - px(STEP_GAP), bounds.size.height),
+            ),
+            colors.focus,
+            BorderStyle::Solid,
+        )
+        .border_widths(px(STEP_CURSOR_WIDTH))
+        .corner_radii(px(studio_ui::STEP_CORNER)),
+    );
 }
 
 /// The pattern tick under `position` in a mini piano roll of `count` steps.

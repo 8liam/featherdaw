@@ -2,7 +2,6 @@
 //! a layer channel's children, as on FL's channel settings tabs.
 
 use gpui::component::Sizable as _;
-use gpui::component::button::Button;
 use gpui::{
     App, Hsla, IntoElement, ParentElement as _, Styled as _, div, prelude::FluentBuilder as _, px,
 };
@@ -280,7 +279,7 @@ pub(super) fn children_section(
         .child(div().text_color(muted).child(SETTINGS_CHILDREN))
         .child(div().flex_1().truncate().child(text))
         .child(
-            Button::new("set-layer-children")
+            studio_ui::button("set-layer-children")
                 .xsmall()
                 .label(SETTINGS_SET_CHILDREN)
                 .tip(SETTINGS_SET_CHILDREN_HINT)

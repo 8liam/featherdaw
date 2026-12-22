@@ -192,6 +192,8 @@ fn ui_view_round_trips() {
             sample_rate: 48_000,
             last_callback_ms: Some(4),
             master_peak_db: -6.0,
+            xruns: 2,
+            missing_device: Some("Interface".into()),
         }),
         theme: crate::view::ThemeView {
             choice: crate::model::ThemeSpec::System,

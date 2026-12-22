@@ -1,11 +1,11 @@
 //! Engine bridge types.
 
 use std::sync::Arc;
-use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant};
 
 use gpui::{Entity, Subscription, Task};
 use studio_core::{AutomationTarget, EngineControl, EngineState, PlayMode, ProcessorKey, Tick};
+use studio_engine::StreamSignals;
 use studio_project::ProcessorHost;
 
 use crate::project_store::ProjectStore;
@@ -28,7 +28,18 @@ pub struct EngineBridge {
     pub(crate) sent_mode: Option<PlayMode>,
     /// Pattern index last accepted by the engine.
     pub(crate) sent_pattern: Option<u32>,
-    pub(crate) device_error: Option<Arc<AtomicBool>>,
+    /// What the running stream reports. Empty for engines without a device.
+    pub(crate) signals: Option<Arc<StreamSignals>>,
+    /// When the stream was attached, for a device that never asks for audio.
+    pub(crate) attached_at: Instant,
+    /// The current stall was reported.
+    pub(crate) stalled: bool,
+    /// Where to put a new engine's playhead once it has the song.
+    pub(crate) resume: Option<Resume>,
+    /// Underruns of the engines before this one.
+    pub(crate) earlier_xruns: u32,
+    /// The output device from the settings, when another one plays instead.
+    pub(crate) missing_device: Option<String>,
     /// Name of the output device the engine opened.
     pub(crate) device_name: Option<String>,
     /// When the engine's callback count last moved.
@@ -71,6 +82,24 @@ pub struct AutomationCapture {
     pub plain: f64,
 }
 
+/// Where playback was when the engine went away.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ResumePoint {
+    /// The playhead.
+    pub position: Tick,
+    /// Whether the transport was running.
+    pub playing: bool,
+}
+
+/// A resume on its way to a new engine.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Resume {
+    pub(crate) point: ResumePoint,
+    /// The engine's callback count when the commands were sent, once they
+    /// were.
+    pub(crate) sent_at: Option<u64>,
+}
+
 /// How the audio engine is doing, as of the last poll.
 #[derive(Debug, Clone, PartialEq)]
 pub struct EngineHealth {
@@ -84,4 +113,9 @@ pub struct EngineHealth {
     pub since_callback: Option<Duration>,
     /// Loudest master channel peak, linear.
     pub master_peak: f32,
+    /// Underruns since the app started.
+    pub xruns: u32,
+    /// The output device from the settings, when it is not there and the
+    /// system default plays instead.
+    pub missing_device: Option<String>,
 }

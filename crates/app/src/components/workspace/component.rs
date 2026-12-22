@@ -20,7 +20,7 @@ use crate::audio;
 use crate::components::debug_overlay::DebugOverlay;
 
 /// Identifies the audio notification, so a new one replaces it.
-struct AudioNotice;
+pub(super) struct AudioNotice;
 
 impl Workspace {
     /// Builds the child views, follows the stores and applies the launch options.
@@ -53,6 +53,7 @@ impl Workspace {
             mixer: cx.new(|cx| Mixer::new(window, cx)),
             audio_editor: cx.new(|cx| AudioEditor::new(window, cx)),
             floating: Vec::new(),
+            playlist_frame: cx.focus_handle(),
             stack: FLOATING.to_vec(),
             restore: None,
             split: cx.new(|_| ResizableState::default()),
@@ -60,6 +61,7 @@ impl Workspace {
             live: Default::default(),
             take: None,
             monitor: None,
+            devices: Default::default(),
             exporting: false,
             overlay: DebugOverlay::new(launch.started),
             transient: None,
@@ -68,7 +70,12 @@ impl Workspace {
         this.build_floating(window, cx);
         this.follow(window, cx);
         if audio::initialized(cx) {
-            this.start_midi(launch.settings.audio.midi_inputs.clone(), cx);
+            this.start_midi(
+                launch.midi.clone(),
+                launch.settings.audio.midi_inputs.clone(),
+                cx,
+            );
+            this.watch_devices(window, cx);
         }
         this.focus_first(window, cx);
         this.apply_launch(launch, window, cx);
@@ -116,10 +123,8 @@ impl Workspace {
             ),
             cx.subscribe_in(&engine, window, |this, _, event, window, cx| match event {
                 EngineEvent::TransportChanged => this.sync_take(cx),
-                EngineEvent::DeviceError(message) => {
-                    this.finish_take(window, cx);
-                    this.audio_notice(message.to_string(), window, cx);
-                }
+                EngineEvent::DeviceFault(fault) => this.audio_fault(*fault, window, cx),
+                EngineEvent::DeviceRerouted => this.audio_rerouted(cx),
                 _ => {}
             }),
             // Key ups go to the focused view: once focus leaves the workspace
@@ -136,9 +141,7 @@ impl Workspace {
                 studio_ui::follow_appearance(window.appearance(), cx);
             }),
             // A closed or removed view must not leave the keymap without a target.
-            cx.on_focus_lost(window, |this, window, cx| {
-                window.focus(&this.focus_handle, cx);
-            }),
+            cx.on_focus_lost(window, Self::recover_focus),
         ]);
         self.intercept_typing(window, cx);
         self.guard_close(window, cx);
@@ -233,15 +236,6 @@ impl Workspace {
         window.push_notification(notice, cx);
     }
 
-    pub(super) fn restart_audio(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.finish_take(window, cx);
-        self.release_all_live(cx);
-        match audio::restart(cx) {
-            Ok(()) => window.remove_notification::<AudioNotice>(cx),
-            Err(error) => self.audio_notice(format!("{AUDIO_FAILED}: {error}"), window, cx),
-        }
-    }
-
     /// Focuses the channel rack when it is open, else the playlist.
     pub(super) fn focus_first(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let rack = AppState::global(cx).workspace.read(cx).panels.channel_rack;
@@ -261,6 +255,12 @@ impl Render for Workspace {
         let root = div()
             .key_context(KEY_CONTEXT)
             .track_focus(&self.focus_handle)
+            // The mouse works on panels, so their keys come back with it.
+            .capture_any_mouse_down(cx.listener(|this, _, window, cx| {
+                if studio_ui::control_focused(window) {
+                    this.leave_control(window, cx);
+                }
+            }))
             .relative()
             .size_full()
             .flex()

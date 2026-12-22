@@ -4,7 +4,6 @@
 use std::path::PathBuf;
 
 use gpui::component::Sizable as _;
-use gpui::component::button::Button;
 use gpui::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui::{
     AnyElement, App, Bounds, Context, DispatchPhase, HitboxBehavior, InteractiveElement as _,
@@ -114,7 +113,7 @@ impl ParamEditor {
             .items_center()
             .gap_2()
             .child(
-                Button::new("slicer-load")
+                studio_ui::button("slicer-load")
                     .small()
                     .label(LOAD_LOOP)
                     .tip(LOAD_LOOP_TOOLTIP)
@@ -154,7 +153,7 @@ impl ParamEditor {
         let key = self.key;
         let slicing = self.slicer.slicing;
         let editor = cx.entity().downgrade();
-        let menu = Button::new("slicer-cut")
+        let menu = studio_ui::button("slicer-cut")
             .small()
             .label(CUT_LOOP)
             .tip(CUT_LOOP_TOOLTIP)
@@ -228,14 +227,14 @@ impl ParamEditor {
             .child(captioned(sensitivity, SENSITIVITY))
             .child(captioned(shortest, SHORTEST))
             .child(
-                Button::new("slicer-dump")
+                studio_ui::button("slicer-dump")
                     .small()
                     .label(DUMP_SLICES)
                     .tip(DUMP_SLICES_TOOLTIP)
                     .on_click(move |_, _, cx| dump(key, None, cx)),
             )
             .child(
-                Button::new("slicer-shuffle")
+                studio_ui::button("slicer-shuffle")
                     .small()
                     .label(SHUFFLE_SLICES)
                     .tip(SHUFFLE_SLICES_TOOLTIP)
@@ -245,7 +244,7 @@ impl ParamEditor {
                     })),
             )
             .child(
-                Button::new("slicer-place")
+                studio_ui::button("slicer-place")
                     .small()
                     .label(PLACE_SLICE)
                     .tip(PLACE_SLICE_TOOLTIP)

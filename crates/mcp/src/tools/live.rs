@@ -64,7 +64,7 @@ const LIVE: &[VariantSpec] = &[
         "What the user sees in the app now: current pattern (id and name), selected channel ids \
          (the piano roll edits the first), open panels, play mode, whether it is playing, the \
          playhead in ticks, the tempo playing now, the record arm, the record filter and engine health (device, running, sample_rate, \
-         last_callback_ms, master_peak_db; running false or master_peak_db -160 while playing \
+         last_callback_ms, master_peak_db, xruns, missing_device; running false or master_peak_db -160 while playing \
          means nothing is heard) and the color theme. Read this before acting on \"this pattern\" \
          or \"the selected channel\". Keyboard focus is not reported.",
         Effect::Read,

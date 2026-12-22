@@ -95,6 +95,8 @@ To try it out, choose Help > Open demo song. It loads Night drive, an 83 second 
 - Draw pattern clips, or drag patterns in from the list on the left.
 - Drop a sample on a track to place it as an audio clip with its waveform.
 - Move, slice, mute and duplicate clips. Mute whole tracks.
+- Drag an audio clip's top corners for fades and the bar in the middle of its top edge for gain. Alt+drag slides the audio inside the clip.
+- The menu in the top-left corner of an audio clip has fade curves, reverse, pitch shift, time stretch and consolidate. A clip can detect its tempo and follow the project's.
 - Drag either end of a clip to resize it. A pattern clip longer than its pattern repeats it.
 
 ### Mixer and effects

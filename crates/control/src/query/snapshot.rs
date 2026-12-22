@@ -325,6 +325,7 @@ fn audio_view(source: ClipSource) -> Option<crate::view::AudioClipView> {
         varispeed: audio.varispeed,
         gain_db: f32::from(audio.gain_millibels) / MILLIBELS_PER_DB,
         stretch_mode: audio.stretch_mode.into(),
+        source_bpm: audio.source_bpm().map(|bpm| bpm.0),
     })
 }
 

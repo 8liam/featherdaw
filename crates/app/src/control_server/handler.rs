@@ -100,6 +100,8 @@ pub(super) fn engine_health(cx: &mut App) -> EngineHealth {
             .since_callback
             .map(|since| u64::try_from(since.as_millis()).unwrap_or(u64::MAX)),
         master_peak_db: amplitude_db(peak),
+        xruns: health.xruns,
+        missing_device: health.missing_device,
     }
 }
 

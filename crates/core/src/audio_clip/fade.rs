@@ -49,6 +49,57 @@ pub fn fades_gain(fades: ClipFades, at: f64, length: f64) -> f32 {
 }
 
 impl AudioClipParams {
+    /// Whether the clip stretches to follow the project tempo.
+    pub fn follows_tempo(&self) -> bool {
+        matches!(self.stretch, ClipStretch::Tempo { .. })
+    }
+
+    /// The tempo the sample was recorded at, if known.
+    pub fn source_bpm(&self) -> Option<Bpm> {
+        let milli = match self.stretch {
+            ClipStretch::Tempo { source_bpm_milli } => source_bpm_milli,
+            ClipStretch::Off | ClipStretch::Ratio { .. } => self.source_bpm_milli,
+        };
+        (milli > 0).then(|| Bpm(f64::from(milli) / SOURCE_BPM_SCALE))
+    }
+
+    /// Declares the tempo the sample was recorded at. A clip that follows
+    /// the project tempo restretches from it.
+    pub fn set_source_bpm(&mut self, source: Bpm) {
+        self.source_bpm_milli = bpm_milli(source);
+        if self.follows_tempo() {
+            self.stretch = ClipStretch::from_source_tempo(source);
+        }
+    }
+
+    /// Changes the stretch and keeps the source tempo known.
+    pub fn set_stretch(&mut self, stretch: ClipStretch) {
+        if let ClipStretch::Tempo { source_bpm_milli } = self.stretch {
+            self.source_bpm_milli = source_bpm_milli;
+        }
+        if let ClipStretch::Tempo { source_bpm_milli } = stretch {
+            self.source_bpm_milli = source_bpm_milli;
+        }
+        self.stretch = stretch;
+    }
+
+    /// Switches following the project tempo on or off. Returns false, with
+    /// nothing changed, when switching on without a known source tempo.
+    pub fn set_follow_tempo(&mut self, follow: bool) -> bool {
+        if follow == self.follows_tempo() {
+            return true;
+        }
+        if !follow {
+            self.set_stretch(ClipStretch::Off);
+            return true;
+        }
+        let Some(source) = self.source_bpm() else {
+            return false;
+        };
+        self.set_stretch(ClipStretch::from_source_tempo(source));
+        true
+    }
+
     /// Whether every setting is at its default.
     pub fn is_default(&self) -> bool {
         *self == Self::default()
@@ -132,9 +183,13 @@ impl ClipStretch {
     /// Fits a sample recorded at `source` to the project tempo.
     pub fn from_source_tempo(source: Bpm) -> Self {
         Self::Tempo {
-            source_bpm_milli: (source.clamped().0 * SOURCE_BPM_SCALE).round() as u32,
+            source_bpm_milli: bpm_milli(source),
         }
     }
+}
+
+fn bpm_milli(bpm: Bpm) -> u32 {
+    (bpm.clamped().0 * SOURCE_BPM_SCALE).round() as u32
 }
 
 /// The fades `clip` plays with: its own, widened to cover overlaps with

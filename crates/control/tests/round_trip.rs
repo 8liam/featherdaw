@@ -686,6 +686,8 @@ fn stretch(project: &mut Project, clip: studio_core::ClipId, semitones: i16, rev
             reverse: Some(reverse),
             varispeed: Some(semitones != 0),
             stretch_mode: None,
+            source_bpm: None,
+            follow_tempo: None,
         },
     );
 }
@@ -770,6 +772,8 @@ fn restretch(
             reverse: None,
             varispeed: Some(false),
             stretch_mode: Some(mode),
+            source_bpm: None,
+            follow_tempo: None,
         },
     );
 }

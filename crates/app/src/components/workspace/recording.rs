@@ -15,7 +15,9 @@ use studio_core::{
 use studio_project::ProcessorSlots;
 use studio_state::{AppState, ProjectStore, Punch};
 
-use super::config::{AUTOMATION_SONG_ONLY, NOTHING_CAPTURED, PRINT_NEEDS_MONITOR, PUNCH_SONG_ONLY};
+use super::config::{
+    AUTOMATION_SONG_ONLY, INPUT_LOST, NOTHING_CAPTURED, PRINT_NEEDS_MONITOR, PUNCH_SONG_ONLY,
+};
 use super::live_input::Source;
 use super::types::Workspace;
 use crate::audio::{
@@ -898,6 +900,9 @@ impl Workspace {
         let sources: Vec<_> = take.held.keys().copied().collect();
         for source in sources {
             take.up(source, None);
+        }
+        if take.input.as_ref().is_some_and(InputCapture::lost) {
+            window.push_notification(Notification::warning(INPUT_LOST), cx);
         }
         let audio = take.input.take().and_then(|input| match input.finish() {
             Ok(take) => take,

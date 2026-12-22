@@ -213,6 +213,8 @@ fn fake_health() -> EngineHealth {
         sample_rate: 48_000,
         last_callback_ms: Some(3),
         master_peak_db: -12.5,
+        xruns: 7,
+        missing_device: Some("Interface".into()),
     }
 }
 
@@ -297,6 +299,8 @@ fn live_mode_talks_to_the_app_and_falls_back_when_it_quits() {
     assert_eq!(status["engine"]["device"], "Fake output", "{status}");
     assert_eq!(status["engine"]["running"], true, "{status}");
     assert_eq!(status["engine"]["master_peak_db"], -12.5, "{status}");
+    assert_eq!(status["engine"]["xruns"], 7, "{status}");
+    assert_eq!(status["engine"]["missing_device"], "Interface", "{status}");
 
     let tempo = client.call("set_tempo", json!({"bpm": 140.0}));
     assert_eq!(tempo["state"]["tempo_bpm"], 140.0, "readback: {tempo}");
@@ -358,6 +362,7 @@ fn live_mode_talks_to_the_app_and_falls_back_when_it_quits() {
     assert_eq!(ui["open_panels"], json!(["piano_roll"]), "{ui}");
     assert_eq!(ui["engine"]["sample_rate"], 48_000, "{ui}");
     assert_eq!(ui["engine"]["last_callback_ms"], 3, "{ui}");
+    assert_eq!(ui["engine"]["xruns"], 7, "{ui}");
     client.call(
         "open_piano_roll",
         json!({"channel": 1, "pattern": pattern, "at": 96, "key": 60}),
@@ -453,6 +458,12 @@ fn live_mode_talks_to_the_app_and_falls_back_when_it_quits() {
         json!({"clip": audio, "varispeed": true, "reverse": true}),
     );
     assert_eq!(tape["clip"]["audio"]["varispeed"], true, "{tape}");
+    let following = client.call(
+        "set_audio_clip_stretch",
+        json!({"clip": audio, "source_bpm": 100.0, "follow_tempo": true}),
+    );
+    let settings = &following["clip"]["audio"];
+    assert_eq!(settings["stretch"]["source_bpm"], 100.0, "{following}");
     assert_eq!(tape["clip"]["audio"]["reverse"], true);
     let resampled = client.call(
         "set_audio_clip_stretch",

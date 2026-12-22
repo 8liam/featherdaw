@@ -264,6 +264,8 @@ fn build(
             reverse,
             varispeed,
             stretch_mode,
+            source_bpm,
+            follow_tempo,
         } => playlist::set_stretch(
             project,
             clip,
@@ -275,6 +277,8 @@ fn build(
                 reverse,
                 varispeed,
                 stretch_mode,
+                source_bpm,
+                follow_tempo,
             },
         ),
         Command::SetAudioClipGain { clip, gain_db } => playlist::set_gain(project, clip, gain_db),

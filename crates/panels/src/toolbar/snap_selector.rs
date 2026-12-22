@@ -2,7 +2,7 @@
 
 use gpui::component::{
     Sizable as _,
-    button::{Button, ButtonVariants as _},
+    button::ButtonVariants as _,
     menu::{DropdownMenu as _, PopupMenuItem},
 };
 use gpui::{IntoElement, ParentElement as _, Styled as _, px};
@@ -21,7 +21,7 @@ pub(crate) fn snap_selector(current: Snap, cx: &gpui::App) -> impl IntoElement {
     super::component::group(cx)
         .child(action_button(MAGNET, current != Snap::None, ToggleSnap))
         .child(
-            Button::new("snap-selector")
+            studio_ui::button("snap-selector")
                 .small()
                 .h(px(28.))
                 .ghost()

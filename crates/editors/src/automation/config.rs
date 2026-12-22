@@ -30,6 +30,8 @@ pub(super) const SELECT_ALPHA: f32 = 0.15;
 pub(super) const CURSOR_WIDTH: f32 = 1.0;
 
 pub(super) const CANVAS_ID: &str = "automation-canvas";
+/// What a screen reader calls the canvas.
+pub(super) const CANVAS_NAME: &str = "Automation points";
 pub(super) const SHAPE_ID: &str = "automation-shape";
 pub(super) const TOOL_ID: &str = "automation-tool";
 pub(super) const LFO_ID: &str = "automation-lfo";

@@ -3,7 +3,7 @@
 
 use gpui::component::{
     Sizable as _,
-    button::{Button, ButtonCustomVariant, ButtonVariants as _},
+    button::{ButtonCustomVariant, ButtonVariants as _},
     menu::{DropdownMenu as _, PopupMenuItem},
 };
 use gpui::{App, IntoElement, ParentElement as _, Styled as _, div, px};
@@ -43,7 +43,7 @@ pub(crate) fn pattern_selector(current: PatternId, cx: &App) -> impl IntoElement
         .items_center()
         .gap(px(BUTTON_GAP))
         .child(
-            Button::new("pattern-options")
+            studio_ui::button("pattern-options")
                 .small()
                 .compact()
                 .w(px(30.))
@@ -66,7 +66,7 @@ pub(crate) fn pattern_selector(current: PatternId, cx: &App) -> impl IntoElement
                 }),
         )
         .child(
-            Button::new("pattern-selector")
+            studio_ui::button("pattern-selector")
                 .small()
                 .compact()
                 .w(px(30.))
@@ -101,7 +101,7 @@ pub(crate) fn pattern_selector(current: PatternId, cx: &App) -> impl IntoElement
                 }),
         )
         .child(
-            Button::new("pattern-add")
+            studio_ui::button("pattern-add")
                 .small()
                 .compact()
                 .w(px(30.))

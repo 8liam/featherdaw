@@ -36,6 +36,8 @@ pub struct Lcd {
     pub(crate) style: LcdStyle,
     pub(crate) size: LcdSize,
     pub(crate) tooltip: Option<SharedString>,
+    pub(crate) label: Option<SharedString>,
+    pub(crate) tab_stop: bool,
     pub(crate) on_drag: Option<StepHandler>,
     pub(crate) on_step: Option<StepHandler>,
 }
@@ -50,6 +52,8 @@ impl Lcd {
             style: LcdStyle::default(),
             size: LcdSize::default(),
             tooltip: None,
+            label: None,
+            tab_stop: true,
             on_drag: None,
             on_step: None,
         }
@@ -79,13 +83,26 @@ impl Lcd {
         self
     }
 
+    /// Name a screen reader speaks. Defaults to the hover text.
+    pub fn label(mut self, label: impl Into<SharedString>) -> Self {
+        self.label = Some(label.into());
+        self
+    }
+
+    /// Whether Tab stops here. Defaults to true.
+    pub fn tab_stop(mut self, tab_stop: bool) -> Self {
+        self.tab_stop = tab_stop;
+        self
+    }
+
     /// Called with signed steps from a vertical drag.
     pub fn on_drag(mut self, handler: impl Fn(i32, &mut Window, &mut App) + 'static) -> Self {
         self.on_drag = Some(Rc::new(handler));
         self
     }
 
-    /// Called with +1 or -1 for edge clicks.
+    /// Called with +1 or -1 for edge clicks and arrow keys, and with more
+    /// steps for Page Up and Page Down.
     pub fn on_step(mut self, handler: impl Fn(i32, &mut Window, &mut App) + 'static) -> Self {
         self.on_step = Some(Rc::new(handler));
         self
