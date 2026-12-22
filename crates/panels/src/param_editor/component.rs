@@ -6,7 +6,7 @@ use gpui::{
     Styled as _, Window, div, px,
 };
 use studio_core::ProcessorKey;
-use studio_plugin::builtin::{PRISM_ID, editor_layout, layout_spec};
+use studio_plugin::builtin::{PRISM_ID, TIDELINE_ID, editor_layout, layout_spec};
 use studio_plugin::layout::{EditorAccent, LayoutWidth, ParamLayout};
 use studio_plugin::{ParamDescriptor, PluginError, Readout};
 use studio_state::{AppState, ProjectEvent};
@@ -73,6 +73,7 @@ impl ParamEditor {
             layout: None,
             visual: None,
             prism: PrismState::default(),
+            tideline: Default::default(),
             slicer: Default::default(),
             slackline: Default::default(),
             weave: Default::default(),
@@ -207,6 +208,22 @@ impl Render for ParamEditor {
             self.keep_refreshing(false, cx);
             let body = self.prism_body(&config, &params, colors, cx);
             return column.child(body).into_any_element();
+        }
+        if config.processor.as_str() == TIDELINE_ID {
+            self.keep_refreshing(true, cx);
+            let layout = self.layout(TIDELINE_ID, &params).clone();
+            let body = self.tideline_body(&config, &params, &layout, colors, cx);
+            // As on a laid-out page, the band controls scroll in the room the
+            // window leaves, under the graph and chips.
+            let room = f32::from(window.viewport_size().height) - DIALOG_CHROME;
+            return div()
+                .flex()
+                .flex_col()
+                .gap(px(GAP))
+                .max_h(px(room))
+                .child(column.flex_shrink_0())
+                .child(body)
+                .into_any_element();
         }
         let selected = self.tab;
         let layout = self.layout(config.processor.as_str(), &params);

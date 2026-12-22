@@ -31,6 +31,7 @@ pub trait Controller {
     fn format_value(&self, id: ParamId, value: f64) -> String { /* from the descriptor */ }
     fn save_blob(&mut self) -> Option<StateBlob> { Some(StateBlob::default()) }
     fn spectrum(&self) -> Option<CurvePoints> { None }    // the EQ's analyzer
+    fn equalizer(&self) -> Option<EqualizerReadout> { None } // Tideline's spectra and band gains
     fn sample_overview(&self) -> Option<Arc<[f32]>> { None } // peaks for a sample picture
     // Hosted plugins override these; built-ins keep the defaults.
     fn idle(&mut self) {}                                  // main-thread work, timers, editor resizes
@@ -120,7 +121,7 @@ Offline export builds fresh instances with `studio_project::compile_offline_host
 
 ## Built-ins
 
-`builtin::factories()` registers 69 processors: 23 instruments and 46 effects. The id is what a project saves and what `add_instrument_channel` and `add_effect` take. `get_processor_params` lists every parameter with its id, range, unit and choices; parameters are set by name or id with `set_processor_param`. Parameter counts grow as processors gain features, so treat `get_processor_params` as the source of truth.
+`builtin::factories()` registers 70 processors: 23 instruments and 47 effects. The id is what a project saves and what `add_instrument_channel` and `add_effect` take. `get_processor_params` lists every parameter with its id, range, unit and choices; parameters are set by name or id with `set_processor_param`. Parameter counts grow as processors gain features, so treat `get_processor_params` as the source of truth.
 
 | Id | Name | Kind | Parameters |
 | --- | --- | --- | --- |
@@ -184,6 +185,7 @@ Offline export builds fresh instances with `studio_project::compile_offline_host
 | `openstudio.stutter` | Reelcut | effect | 9 |
 | `openstudio.slackline` | Slackline | effect | 14 |
 | `openstudio.multiband` | Multiband Dynamics | effect | 68 |
+| `openstudio.tideline` | Tideline | effect | 114 |
 | `openstudio.trisquash` | Tri-Squash | effect | 22 |
 | `openstudio.maximizer` | Loudness Maximizer | effect | 3 |
 | `openstudio.soft_clipper` | Soft Clipper | effect | 5 |
@@ -265,6 +267,22 @@ Each voice has Level, Pan, Detune (cents), Delay (0 to 100 ms), Keep Formants an
 The latency is 20 ms plus one formant frame (2,048 frames at 48 kHz), about 63 ms, whatever the settings. The lead is delayed to match, and with Correction at 0 it is otherwise untouched.
 
 The controller reports `Readout::Harmony`. The editor draws it as five lanes, the lead and each voice, with a line through them at the lead's pitch.
+
+## Tideline
+
+`openstudio.tideline` is an eight-band dynamic EQ. Each band has a Shape (Bell, Low shelf, High shelf, Low cut, High cut, Notch), Frequency, Gain, Q, a Slope for cuts (12 to 48 dB/oct) and a Channel (Stereo, Mid or Side). At its defaults the plugin returns the input bit for bit.
+
+Dynamics turns a bell or shelf into a moving band; cuts and notches have no gain and stay still. When above acts while the band's level is over Threshold, When below while it is under. The gain moves by `1 - 1/Ratio` dB for each dB past the threshold, with a 4 dB soft knee, and stops at Range. A negative Range cuts and a positive one boosts, so the two modes give downward and upward compression and expansion. Attack and Release are time constants of the gain in dB.
+
+The detector hears only the band's own part of the spectrum: a band-pass for a bell, the shelf side for a shelf, and mid or side alone when Channel says so. It listens to the plugin's input, so bands do not affect each other's detection. It combines the filtered key with a copy turned by 90 degrees, which reads a tone at the band's frequency without ripple. Fast times therefore do not distort low notes.
+
+Key picks what the detector hears, per band: Internal, or External for the sidechain sends into the mixer track. A track has one key signal, so all External bands share it, each filtered to its own range. External with no send leaves the band at rest in both modes.
+
+The filters are designed to match their analog prototypes (`design.rs`), so treble bells keep their width: a +12 dB bell at 14 kHz is within 1 dB of the analog curve at 20 kHz, where a bilinear one is 5.7 dB low at 48 kHz. A cut is the exact inverse of the same boost. They run as state-variable filters, which stay stable while the gain moves every four frames.
+
+Phase set to Linear convolves with a symmetric kernel drawn from the same curves: 8192 taps up to 50 kHz, 16384 above. It adds 4608 frames of latency at 44.1 and 48 kHz (8704 above 50 kHz), which the host compensates. The kernel follows the dynamics every 512 frames with a cross-fade, delayed to stay in line with the audio, so attacks under about 10 ms are softer than in Zero latency. Switching Phase live clears the path and leaves a short gap.
+
+The editor (`crates/panels/src/param_editor/tideline/`) draws the input spectrum as a filled area and the output spectrum as a line. The accent curve is the live response with the dynamics in it, and a faint curve shows it at rest. A second curve appears for the side signal once a band works on mid or side. Drag a numbered node for frequency and gain (Q for shapes without a gain), scroll for Q, double-click to reset the gain and right-click to switch the band. A dynamic band shows how far it may move and where it is. The chips below show each band's live gain change, and the selected band's controls sit under them. A drag is one undo step.
 
 ## Tape
 

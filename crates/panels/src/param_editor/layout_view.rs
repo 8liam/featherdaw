@@ -90,6 +90,56 @@ impl ParamEditor {
         colors: ThemeColors,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let rows = self.page_sections(config, params, page, width, colors, cx);
+        let strip = (titles.len() > 1).then(|| {
+            TabBar::new(TABS_ID)
+                .small()
+                .underline()
+                .selected_index(selected)
+                .children(titles.into_iter().map(|title| studio_ui::tab(title, cx)))
+                .on_click(cx.listener(|this, index: &usize, _, cx| {
+                    this.tab = *index;
+                    cx.notify();
+                }))
+        });
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(GAP))
+            .min_h(px(height.min(BODY_MIN_HEIGHT)))
+            .children(strip.map(|strip| {
+                div()
+                    .debug_selector(|| TABS_ID.into())
+                    .flex_shrink_0()
+                    .child(strip)
+            }))
+            .child(
+                div()
+                    // One id per tab, so each tab keeps its own scroll.
+                    .id((BODY_ID, selected))
+                    .debug_selector(|| BODY_ID.into())
+                    .h(px(height))
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .child(
+                        div()
+                            .debug_selector(|| PAGE_ID.into())
+                            .child(rows),
+                    ),
+            )
+            .into_any_element()
+    }
+
+    /// The sections of `page` alone, without tabs or scrolling.
+    pub(super) fn page_sections(
+        &self,
+        config: &ProcessorConfig,
+        params: &[ParamDescriptor],
+        page: &Tab,
+        width: LayoutWidth,
+        colors: ThemeColors,
+        cx: &App,
+    ) -> AnyElement {
         let key = self.key;
         let live = LiveParams::of(cx, key);
         let text = shown_text(key, page, cx);
@@ -147,46 +197,11 @@ impl ParamEditor {
             gains,
             live,
         };
-        let strip = (titles.len() > 1).then(|| {
-            TabBar::new(TABS_ID)
-                .small()
-                .underline()
-                .selected_index(selected)
-                .children(titles.into_iter().map(|title| studio_ui::tab(title, cx)))
-                .on_click(cx.listener(|this, index: &usize, _, cx| {
-                    this.tab = *index;
-                    cx.notify();
-                }))
-        });
-        let rows = page_rows(page, width, &values);
         div()
             .flex()
             .flex_col()
             .gap(px(GAP))
-            .min_h(px(height.min(BODY_MIN_HEIGHT)))
-            .children(strip.map(|strip| {
-                div()
-                    .debug_selector(|| TABS_ID.into())
-                    .flex_shrink_0()
-                    .child(strip)
-            }))
-            .child(
-                div()
-                    // One id per tab, so each tab keeps its own scroll.
-                    .id((BODY_ID, selected))
-                    .debug_selector(|| BODY_ID.into())
-                    .h(px(height))
-                    .min_h_0()
-                    .overflow_y_scroll()
-                    .child(
-                        div()
-                            .debug_selector(|| PAGE_ID.into())
-                            .flex()
-                            .flex_col()
-                            .gap(px(GAP))
-                            .children(rows),
-                    ),
-            )
+            .children(page_rows(page, width, &values))
             .into_any_element()
     }
 }

@@ -15,7 +15,7 @@ use gpui::{
 use image::imageops::crop_imm;
 use studio_core::{Channel, Edit, EffectSlot, MixerTrackIndex, ProcessorKey, ThemeChoice};
 use studio_panels::ParamEditor;
-use studio_plugin::builtin::{PRISM_ID, editor_layout, factories};
+use studio_plugin::builtin::{PRISM_ID, TIDELINE_ID, editor_layout, factories};
 use studio_plugin::{ProcessorConfig, ProcessorInfo, ProcessorKind, ProcessorState};
 use studio_state::AppState;
 
@@ -154,8 +154,12 @@ fn main() {
             .create(&ProcessorState::default())
             .expect("built-ins build");
         let layout = editor_layout(id, instance.controller.params());
-        // Prism draws pages of its own instead of the layout's tabs.
-        let tabs = if id == PRISM_ID { 1 } else { layout.tabs.len() };
+        // Prism and Tideline draw pages of their own instead of the tabs.
+        let tabs = if matches!(id, PRISM_ID | TIDELINE_ID) {
+            1
+        } else {
+            layout.tabs.len()
+        };
         let width = ParamEditor::dialog_width(Some(id));
         let key = add(info, &mut cx);
         cx.run_until_parked();

@@ -85,6 +85,7 @@ mod test_support;
 #[cfg(test)]
 mod tests;
 mod thump;
+mod tideline;
 mod tines;
 mod transient;
 mod tremolo;
@@ -179,6 +180,8 @@ pub use stutter::{
 pub use synth::SYNTH_ID;
 pub use tape::TAPE_ID;
 pub use thump::THUMP_ID;
+pub use tideline::TIDELINE_ID;
+pub use tideline::view as tideline_view;
 pub use tines::TINES_ID;
 pub use transient::TRANSIENT_ID;
 pub use tremolo::TREMOLO_ID;
@@ -269,6 +272,7 @@ pub fn factories() -> Vec<Arc<dyn ProcessorFactory>> {
         Arc::new(stepbass::factory()),
         Arc::new(thump::factory()),
         Arc::new(xenology::factory()),
+        Arc::new(tideline::factory()),
         Arc::new(tines::factory()),
         Arc::new(wavetable::factory()),
         Arc::new(drawbar::factory()),
@@ -316,6 +320,7 @@ pub fn layout_spec(processor: &str) -> Option<LayoutSpec> {
         DUSTDECK_ID => dustdeck::layout(),
         STEPBASS_ID => stepbass::layout(),
         THUMP_ID => thump::layout(),
+        TIDELINE_ID => tideline::layout(),
         TINES_ID => tines::layout(),
         DRAWBAR_ID => drawbar::layout(),
         BELLWOOD_ID => bellwood::layout(),

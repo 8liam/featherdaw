@@ -180,6 +180,7 @@ fn every_built_in_has_the_promised_number_of_presets() {
         (STRAND_ID, 10),
         (GRAIN_ID, 6),
         (DUSTDECK_ID, 6),
+        (TIDELINE_ID, 6),
         (VOCODER_ID, 6),
         (STEPBASS_ID, 8),
         (THUMP_ID, 4),

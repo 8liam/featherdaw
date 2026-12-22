@@ -28,6 +28,7 @@ mod slicer_view;
 #[cfg(test)]
 mod slicer_view_tests;
 mod split_view;
+mod tideline;
 mod types;
 mod visual_view;
 mod weave;
