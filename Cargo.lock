@@ -7854,6 +7854,7 @@ dependencies = [
  "serde",
  "serde_json",
  "studio-core",
+ "studio-plugin",
  "studio-utils",
  "symphonia",
  "tempfile",

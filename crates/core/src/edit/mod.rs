@@ -5,12 +5,14 @@ mod build;
 mod chop;
 mod notes;
 mod types;
+mod voice;
 
 pub use apply::apply;
 pub use build::*;
 pub use chop::*;
 pub use notes::*;
 pub use types::*;
+pub use voice::*;
 
 #[cfg(test)]
 mod tests;

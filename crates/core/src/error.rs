@@ -30,6 +30,15 @@ pub enum EditError {
     /// No clip has this id.
     #[error("clip {0:?} not found")]
     ClipNotFound(ClipId),
+    /// The clip is a pattern or automation clip.
+    #[error("clip {0:?} is not an audio clip")]
+    NotAudioClip(ClipId),
+    /// Notes heard in a clip that plays backwards have no place in it.
+    #[error("clip {0:?} plays its audio in reverse; turn reverse off first")]
+    ReversedClip(ClipId),
+    /// An audio clip channel plays no notes.
+    #[error("channel {0:?} is an audio clip and has no piano roll")]
+    NoPianoRoll(ChannelId),
     /// The lane holds no note with this id.
     #[error("note {0:?} not found")]
     NoteNotFound(NoteId),

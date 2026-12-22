@@ -23,7 +23,7 @@ pub(super) use follower::{Follower, saturate};
 pub(super) use formant::FormantWarp;
 pub(super) use gain_tap::GainTap;
 pub(super) use lfo::{Lfo, PhaseOffset, phase_offset};
-pub(super) use pitch_detector::PitchDetector;
+pub use pitch_detector::{Pitch, PitchDetector};
 pub(super) use smoothed::{SmoothedParam, control_block};
 pub(super) use spectrum::SpectrumTap;
 pub(super) use sync::{NOTE_BEATS, NOTE_LABELS, note_index, note_seconds, synced_rate};

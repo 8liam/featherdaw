@@ -1,0 +1,380 @@
+//! Putting pitch-edited audio and its notes into a project.
+
+use std::path::Path;
+
+use studio_plugin::builtin::SYNTH_ID;
+use studio_plugin::{ProcessorConfig, ProcessorId, ProcessorState};
+
+use super::build::unique_name;
+use super::types::{ChannelField, Edit};
+use crate::config::{KEYS_PER_OCTAVE, MIDI_KEY_MAX};
+use crate::error::EditError;
+use crate::ids::{ChannelId, ClipId, PatternId};
+use crate::project::{
+    Channel, ChannelKind, Clip, ClipSource, Note, NoteExpression, Pattern, Project, SampleRef,
+};
+use crate::time::{Tick, frames_per_tick};
+
+/// A note heard in an audio file, in frames from the start of the file.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct HeardNote {
+    /// First frame.
+    pub start: usize,
+    /// Frame after the last.
+    pub end: usize,
+    /// MIDI key.
+    pub key: u8,
+    /// 0 to 1.
+    pub velocity: f32,
+}
+
+/// The channel an audio clip plays and the file behind it.
+pub fn clip_file(project: &Project, id: ClipId) -> Result<(&Channel, &Path), EditError> {
+    let clip = project.clip(id).ok_or(EditError::ClipNotFound(id))?;
+    let ClipSource::Audio { channel, .. } = clip.source else {
+        return Err(EditError::NotAudioClip(id));
+    };
+    let channel = project
+        .channel(channel)
+        .ok_or(EditError::ChannelNotFound(channel))?;
+    let ChannelKind::AudioClip { sample } = channel.kind else {
+        return Err(EditError::NotAudioClip(id));
+    };
+    let sample = project
+        .sample(sample)
+        .ok_or(EditError::SampleNotFound(sample))?;
+    Ok((channel, &sample.path))
+}
+
+/// The edits that make one audio clip play `path` in place of its file,
+/// and the channel it then plays. The clip keeps its place, length and
+/// settings, so the new file must run in step with the old one. Other clips
+/// of the channel keep their sound: the clip then gets a copy of the
+/// channel. Only ids are allocated; apply the edits as one batch.
+pub fn swap_clip_file(
+    project: &mut Project,
+    id: ClipId,
+    path: &Path,
+) -> Result<(Vec<Edit>, ChannelId), EditError> {
+    let channel = clip_file(project, id)?.0.clone();
+    let mut edits = Vec::new();
+    let known = project.samples.iter().find(|sample| sample.path == path);
+    let sample = match known.map(|sample| sample.id) {
+        Some(sample) => sample,
+        None => {
+            let sample = project.allocate_sample_id();
+            edits.push(Edit::AddSample {
+                sample: SampleRef {
+                    id: sample,
+                    path: path.to_path_buf(),
+                    relative_path: None,
+                },
+            });
+            sample
+        }
+    };
+    let kind = ChannelKind::AudioClip { sample };
+    let shared = project.playlist.clips.iter().any(|clip| {
+        clip.id != id
+            && matches!(clip.source, ClipSource::Audio { channel: used, .. } if used == channel.id)
+    });
+    if !shared {
+        edits.push(Edit::SetChannel {
+            id: channel.id,
+            field: ChannelField::Kind(kind),
+        });
+        return Ok((edits, channel.id));
+    }
+    let copy = Channel {
+        id: project.allocate_channel_id(),
+        name: unique_name(
+            &channel.name,
+            project.channels.iter().map(|other| other.name.as_str()),
+        ),
+        kind,
+        ..channel
+    };
+    let new = copy.id;
+    let mut clip = *project.clip(id).ok_or(EditError::ClipNotFound(id))?;
+    if let ClipSource::Audio { channel, .. } = &mut clip.source {
+        *channel = new;
+    }
+    edits.push(Edit::AddChannel {
+        index: project
+            .channel_index(channel.id)
+            .map_or(project.channels.len(), |index| index + 1),
+        channel: copy,
+    });
+    edits.push(Edit::ReplaceClips { clips: vec![clip] });
+    Ok((edits, new))
+}
+
+/// `heard` on the timeline of a file: ticks from its first frame at the
+/// project tempo, or from the start of `clip` as the clip plays it, with
+/// its offset, stretch and pitch. Notes the clip does not play are left out.
+fn place_notes(
+    project: &mut Project,
+    clip: Option<&Clip>,
+    sample_rate: u32,
+    heard: &[HeardNote],
+) -> Vec<Note> {
+    let mut scale = 1.0 / frames_per_tick(sample_rate, project.tempo);
+    let (mut offset, mut end, mut keys) = (0.0, f64::INFINITY, 0.0);
+    if let Some(Clip {
+        length,
+        source:
+            ClipSource::Audio {
+                offset_frames,
+                audio,
+                ..
+            },
+        ..
+    }) = clip
+    {
+        scale *= audio.time_ratio(project.tempo);
+        offset = *offset_frames as f64;
+        end = length.0 as f64;
+        keys = audio.speed(project.tempo).log2() * f64::from(KEYS_PER_OCTAVE);
+    }
+    let tick = |frame: usize| ((frame as f64 - offset) * scale).clamp(0.0, end).round() as u64;
+    heard
+        .iter()
+        .filter_map(|note| {
+            let (start, end) = (tick(note.start), tick(note.end));
+            let key = (f64::from(note.key) + keys).round();
+            if start >= end || !(0.0..=f64::from(MIDI_KEY_MAX)).contains(&key) {
+                return None;
+            }
+            Some(Note {
+                id: project.allocate_note_id(),
+                start: Tick(start),
+                length: Tick(end - start),
+                key: key as u8,
+                velocity: note.velocity.clamp(0.0, 1.0),
+                pan: 0.0,
+                muted: false,
+                expr: NoteExpression::default(),
+            })
+        })
+        .collect()
+}
+
+/// A pattern built from notes heard in audio.
+#[derive(Debug, Clone, PartialEq)]
+pub struct HeardPattern {
+    /// Apply as one batch.
+    pub edits: Vec<Edit>,
+    /// The new pattern.
+    pub pattern: PatternId,
+    /// The channel that plays the notes.
+    pub channel: ChannelId,
+    /// Notes written.
+    pub notes: usize,
+}
+
+/// A new pattern named `name` with the notes heard in a file of
+/// `sample_rate`, on `channel` or a new synth channel. With `clip`, the
+/// notes line up with the clip when the pattern starts where it does. Only
+/// ids are allocated.
+pub fn heard_pattern(
+    project: &mut Project,
+    name: &str,
+    clip: Option<ClipId>,
+    sample_rate: u32,
+    heard: &[HeardNote],
+    channel: Option<ChannelId>,
+) -> Result<HeardPattern, EditError> {
+    let clip = match clip {
+        Some(id) => {
+            let clip = *project.clip(id).ok_or(EditError::ClipNotFound(id))?;
+            if matches!(clip.source, ClipSource::Audio { audio, .. } if audio.reverse) {
+                return Err(EditError::ReversedClip(id));
+            }
+            Some(clip)
+        }
+        None => None,
+    };
+    let mut edits = Vec::new();
+    let channel = match channel {
+        Some(id) => {
+            let found = project.channel(id).ok_or(EditError::ChannelNotFound(id))?;
+            if matches!(found.kind, ChannelKind::AudioClip { .. }) {
+                return Err(EditError::NoPianoRoll(id));
+            }
+            id
+        }
+        None => {
+            let id = project.allocate_channel_id();
+            let synth = ProcessorConfig {
+                processor: ProcessorId::new(SYNTH_ID),
+                state: ProcessorState::default(),
+                sandbox: None,
+            };
+            edits.push(Edit::AddChannel {
+                channel: Channel::instrument(id, name, synth),
+                index: project.channels.len(),
+            });
+            id
+        }
+    };
+    let pattern = project.allocate_pattern_id();
+    let index = project.patterns.len();
+    edits.push(Edit::AddPattern {
+        pattern: Pattern {
+            name: name.to_owned(),
+            ..Pattern::numbered(pattern, index + 1)
+        },
+        index,
+    });
+    let notes = place_notes(project, clip.as_ref(), sample_rate, heard);
+    let count = notes.len();
+    edits.push(Edit::AddNotes {
+        pattern,
+        channel,
+        notes,
+    });
+    Ok(HeardPattern {
+        edits,
+        pattern,
+        channel,
+        notes: count,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::audio_clip::{AudioClipParams, ClipStretch};
+    use crate::edit::apply;
+    use crate::time::Bpm;
+
+    /// Clips 501 and 502 share one audio channel.
+    fn project() -> Project {
+        let mut project = Project::new_default();
+        project.tempo = Bpm(120.0);
+        let sample = project.allocate_sample_id();
+        project.samples.push(SampleRef {
+            id: sample,
+            path: "/vox.wav".into(),
+            relative_path: None,
+        });
+        let id = project.allocate_channel_id();
+        let mut channel = Channel::sampler(id, "Vox");
+        channel.kind = ChannelKind::AudioClip { sample };
+        channel.volume = 0.4;
+        project.channels.push(channel);
+        let track = project.playlist.tracks[0].id;
+        project.playlist.clips = [501, 502]
+            .map(|clip| Clip {
+                id: ClipId(clip),
+                track,
+                start: Tick(clip * 1000),
+                length: Tick(384),
+                source: ClipSource::Audio {
+                    channel: id,
+                    offset_frames: 24_000,
+                    audio: AudioClipParams {
+                        pitch_cents: 200,
+                        stretch: ClipStretch::from_ratio(2.0),
+                        ..Default::default()
+                    },
+                },
+                muted: false,
+            })
+            .to_vec();
+        project
+    }
+
+    fn apply_all(project: &mut Project, edits: Vec<Edit>) {
+        for edit in edits {
+            apply(project, edit).unwrap();
+        }
+    }
+
+    fn file(project: &Project, clip: u64) -> &Path {
+        clip_file(project, ClipId(clip)).unwrap().1
+    }
+
+    #[test]
+    fn only_the_named_clip_plays_the_new_file() {
+        let mut project = project();
+        let before = *project.clip(ClipId(501)).unwrap();
+        let (edits, channel) =
+            swap_clip_file(&mut project, ClipId(501), Path::new("/new.wav")).unwrap();
+        apply_all(&mut project, edits);
+        assert_eq!(file(&project, 501), Path::new("/new.wav"));
+        assert_eq!(file(&project, 502), Path::new("/vox.wav"));
+        let copy = project.channel(channel).unwrap();
+        assert_eq!((copy.name.as_str(), copy.volume), ("Vox #2", 0.4));
+        let after = project.clip(ClipId(501)).unwrap();
+        assert_eq!((after.start, after.length), (before.start, before.length));
+
+        // Alone on its channel now, so the channel stays.
+        let count = project.channels.len();
+        let (edits, same) =
+            swap_clip_file(&mut project, ClipId(501), Path::new("/newer.wav")).unwrap();
+        apply_all(&mut project, edits);
+        assert_eq!((same, project.channels.len()), (channel, count));
+        assert_eq!(file(&project, 501), Path::new("/newer.wav"));
+    }
+
+    #[test]
+    fn notes_follow_the_clip() {
+        let mut project = project();
+        let note = |start, end| HeardNote {
+            start,
+            end,
+            key: 60,
+            velocity: 0.5,
+        };
+        // 250 frames per tick at 120 BPM, twice as slow and half a second in.
+        let heard = [
+            note(0, 20_000),
+            note(12_000, 36_000),
+            note(48_000, 96_000),
+            note(96_000, 99_000),
+        ];
+        let built =
+            heard_pattern(&mut project, "Vox", Some(ClipId(501)), 48_000, &heard, None).unwrap();
+        apply_all(&mut project, built.edits);
+        assert_eq!(built.notes, 2);
+        let lane = project.pattern(built.pattern).unwrap().lane(built.channel);
+        let found: Vec<(u64, u64, u8)> = lane
+            .unwrap()
+            .notes
+            .iter()
+            .map(|note| (note.start.0, note.length.0, note.key))
+            .collect();
+        assert_eq!(found, [(0, 96, 62), (192, 192, 62)]);
+
+        // Without the clip, ticks count from the file's start.
+        let channel = built.channel;
+        let built = heard_pattern(
+            &mut project,
+            "Vox",
+            None,
+            48_000,
+            &heard[1..2],
+            Some(channel),
+        )
+        .unwrap();
+        assert_eq!(built.channel, channel);
+        apply_all(&mut project, built.edits);
+        let lane = project.pattern(built.pattern).unwrap().lane(channel);
+        assert_eq!(lane.unwrap().notes[0].start, Tick(48));
+
+        let audio = clip_file(&project, ClipId(501)).unwrap().0.id;
+        assert_eq!(
+            heard_pattern(&mut project, "Vox", None, 48_000, &heard, Some(audio)).unwrap_err(),
+            EditError::NoPianoRoll(audio)
+        );
+        if let ClipSource::Audio { audio, .. } = &mut project.playlist.clips[0].source {
+            audio.reverse = true;
+        }
+        assert_eq!(
+            heard_pattern(&mut project, "Vox", Some(ClipId(501)), 48_000, &heard, None)
+                .unwrap_err(),
+            EditError::ReversedClip(ClipId(501))
+        );
+    }
+}
