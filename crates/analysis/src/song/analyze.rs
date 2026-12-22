@@ -15,7 +15,7 @@ use super::harmony::{
 use super::mix::{band_levels, band_power, loudness, stereo_width, texture, tilt};
 use super::sections::{BarInputs, bar_infos, sections};
 use super::types::{BeatGrid, SongAnalysis, TempoInfo};
-use crate::config::{NATIVE_SAMPLE_RATE, PITCH_CLASSES};
+use crate::config::{NATIVE_SAMPLE_RATE, ONSET_DELTA, PITCH_CLASSES};
 use crate::error::AnalysisError;
 use crate::features::{duration_secs, pick_peaks};
 
@@ -106,7 +106,7 @@ pub fn analyze_song_samples(
     let progression = find_progression(&halves, key);
 
     let drums = analyze_drums(&short, &bars);
-    let onsets: Vec<f64> = pick_peaks(&envelope, short.hop_secs)
+    let onsets: Vec<f64> = pick_peaks(&envelope, short.hop_secs, ONSET_DELTA)
         .into_iter()
         .map(|frame| frame as f64 * f64::from(short.hop_secs))
         .collect();

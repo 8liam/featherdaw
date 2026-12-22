@@ -15,6 +15,6 @@ pub(crate) use apply::{apply_to, open_in_project};
 pub use atlas::load_atlas_layer;
 pub(crate) use config::*;
 pub(crate) use edit::{randomize, save_user, set_config};
-pub(crate) use kits::{dump_slices, load_loop, load_pad};
+pub(crate) use kits::{cut_loop, dump_slices, load_loop, load_pad, place_slice, set_markers};
 pub use sample::{load_sample, load_wavetable};
 pub(crate) use save::save_from;

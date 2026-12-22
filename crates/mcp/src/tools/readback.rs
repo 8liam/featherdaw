@@ -178,7 +178,9 @@ fn state(
             | Command::TransformSteps {
                 pattern, channel, ..
             }
-            | Command::DumpSlices { pattern, channel },
+            | Command::DumpSlices {
+                pattern, channel, ..
+            },
             _,
         ) => lane_state(&snapshot(studio)?, *pattern, *channel)?,
         (_, Response::TrackAdded { track }) | (Command::SetPlaylistTrack { track, .. }, _) => {

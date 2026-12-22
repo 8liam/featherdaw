@@ -18,6 +18,9 @@ mod preset_filter;
 mod presets;
 mod prism;
 mod readout;
+mod slicer_view;
+#[cfg(test)]
+mod slicer_view_tests;
 mod types;
 mod visual_view;
 

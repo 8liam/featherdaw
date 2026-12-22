@@ -125,7 +125,7 @@ Offline export builds fresh instances with `studio_project::compile_offline_host
 | `openstudio.kick` | Bass Drum | instrument | 6 |
 | `openstudio.drums` | Drum Synth | instrument | 4 |
 | `openstudio.sampler` | Sampler | instrument | 15 |
-| `openstudio.slicer` | Loop Slicer | instrument | 390 |
+| `openstudio.slicer` | Loop Slicer | instrument | 646 |
 | `openstudio.pads` | Drum Pads | instrument | 146 |
 | `openstudio.fm` | FM Synth | instrument | 13 |
 | `openstudio.atlas` | Atlas | instrument | 70 |

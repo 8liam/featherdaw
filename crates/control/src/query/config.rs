@@ -14,3 +14,5 @@ pub(super) const DRUM_WORDS: &[&str] = &[
     "kick", "snare", "clap", "hat", "hihat", "cymbal", "crash", "ride", "perc", "tom", "rim",
     "shaker", "snap", "drum", "conga", "bongo", "cowbell", "tamb",
 ];
+/// Slice starts are shown to a microsecond.
+pub(super) const MICROS_PER_SEC: f64 = 1.0e6;

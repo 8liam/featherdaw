@@ -458,7 +458,7 @@ fn build(
             channel,
             sample,
             slicing,
-        } => kits::load_loop(project, channel, &sample, slicing),
+        } => kits::load_loop(project, channel, sample.as_deref(), &slicing),
         Command::LoadDrumPad {
             channel,
             pad,
@@ -479,7 +479,11 @@ fn build(
                 sandbox,
             }]))
         }
-        Command::DumpSlices { pattern, channel } => kits::dump(project, pattern, channel),
+        Command::DumpSlices {
+            pattern,
+            channel,
+            shuffle,
+        } => kits::dump(project, pattern, channel, shuffle),
         Command::SelectTake { group, take } => Ok(Built::done(vec![Edit::SelectTake {
             group: studio_core::TakeGroupId(group),
             take,

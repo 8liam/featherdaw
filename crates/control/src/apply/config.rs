@@ -83,6 +83,19 @@ pub(super) mod labels {
     pub const DELETE_CONTROLLER: &str = "Delete controller";
 }
 
+/// Names and ranges of the loop slicing settings.
+pub(super) mod slicing {
+    use std::ops::RangeInclusive;
+
+    pub const SENSITIVITY: &str = "sensitivity";
+    pub const SENSITIVITY_RANGE: RangeInclusive<f64> = 0.0..=1.0;
+    pub const MIN_LENGTH: &str = "min_length_ms";
+    pub const MIN_LENGTH_RANGE: RangeInclusive<f64> = 20.0..=5_000.0;
+    pub const BEATS: &str = "beats";
+    pub const BEATS_RANGE: RangeInclusive<f64> = 0.0625..=64.0;
+    pub const MS_PER_SEC: f64 = 1_000.0;
+}
+
 /// `openstudio.sampler` parameters a sampler channel sets when it becomes
 /// one. Ids follow the order of the sampler's parameter list.
 pub(super) mod sampler {
