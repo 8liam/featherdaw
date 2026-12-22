@@ -37,8 +37,9 @@ pub(in crate::builtin) fn layout() -> LayoutSpec {
         "Main",
         vec![
             SectionSpec::new("Hit").row([timeline(hit_picture), meters(MeterSet::LEVELS)]),
-            SectionSpec::new("Shape").params(["Attack", "Sustain", "Sensitivity"]),
-            SectionSpec::new("Band").params(["Band", "Split"]),
+            SectionSpec::new("Shape")
+                .params(["Attack", "Sustain", "Sensitivity"])
+                .params(["Band", "Split"]),
             SectionSpec::new("Output").params(["Drive", "Output"]),
         ],
     )

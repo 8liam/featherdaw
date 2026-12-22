@@ -4,7 +4,7 @@
 use super::config::{AMOUNT, BANDS, CEILING, MAKEUP_SHARE, PICTURE_KNEE_DB, STYLE, STYLES};
 use crate::builtin::display::{read, soft_knee};
 use crate::layout::{
-    CurvePoints, LayoutSpec, LayoutWidth, MeterSet, SectionSpec, ValueOf, meters, slider, transfer,
+    CurvePoints, LayoutSpec, LayoutWidth, MeterSet, SectionSpec, ValueOf, meters, transfer,
     transfer_curve,
 };
 
@@ -32,10 +32,8 @@ pub(in crate::builtin) fn layout() -> LayoutSpec {
         vec![
             SectionSpec::new("Loudness")
                 .row([transfer(transfer_picture), meters(MeterSet::DYNAMICS)]),
-            SectionSpec::new("Amount")
-                .params(["Amount"])
-                .params(["Style"]),
-            SectionSpec::new("Output").row([slider("Ceiling")]),
+            SectionSpec::new("Amount").params(["Amount", "Style"]),
+            SectionSpec::new("Output").params(["Ceiling"]),
         ],
     )
 }

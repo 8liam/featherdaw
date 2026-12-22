@@ -229,8 +229,72 @@ fn a_unit_in_a_name_is_shortened_in_its_label() {
     assert_eq!(
         controls(&layout),
         [
-            ("Voice".into(), "Unison Detune ¢".into()),
+            ("Voice".into(), "Unison detune ¢".into()),
             ("Voice".into(), "Cutoff".into())
         ]
     );
+}
+
+fn first_control(spec: &LayoutSpec, params: &[ParamDescriptor]) -> Option<Control> {
+    let (layout, _) = resolve(spec, params);
+    layout.tabs[0].sections[0]
+        .rows
+        .iter()
+        .flatten()
+        .find_map(|item| match item {
+            Item::Control(control) => Some(control.clone()),
+            Item::Display(_) => None,
+        })
+}
+
+#[test]
+fn labels_are_in_sentence_case_with_acronyms_and_names_kept() {
+    let params = [
+        knob_param(0, "Low shelf gain"),
+        knob_param(1, "Filter Key Track"),
+        knob_param(2, "LFO Rate"),
+    ];
+    let spec = LayoutSpec::new(LayoutWidth::Narrow).tab(
+        "Main",
+        vec![
+            SectionSpec::new("Low shelf")
+                .prefix("Low shelf ")
+                .params(["Low shelf gain"]),
+            SectionSpec::new("Filter")
+                .prefix("Filter ")
+                .params(["Filter Key Track", "LFO Rate"]),
+        ],
+    );
+    let (layout, _) = resolve(&spec, &params);
+    let labels: Vec<String> = controls(&layout).into_iter().map(|(_, l)| l).collect();
+    assert_eq!(labels, ["Gain", "Key track", "LFO rate"]);
+}
+
+#[test]
+fn a_hosted_plugins_names_keep_their_case() {
+    let params = [knob_param(0, "Dry Wet MIX")];
+    let control = first_control(&auto_layout(&params), &params);
+    assert_eq!(control.map(|c| c.label), Some("Dry Wet MIX".into()));
+}
+
+#[test]
+fn an_item_can_set_its_label_and_unit() {
+    let params = [knob_param(0, "Carrier source")];
+    let spec = LayoutSpec::new(LayoutWidth::Narrow).tab(
+        "Main",
+        vec![SectionSpec::new("Carrier").row([param("Carrier source").label("Source").unit("x")])],
+    );
+    let control = first_control(&spec, &params).expect("the control resolves");
+    assert_eq!((&*control.label, control.unit), ("Source", "x"));
+}
+
+#[test]
+fn placed_gain_meters_are_found() {
+    let with = LayoutSpec::new(LayoutWidth::Narrow).tab(
+        "Main",
+        vec![SectionSpec::new("Curve").row([gain_meters(1)])],
+    );
+    let without = LayoutSpec::new(LayoutWidth::Narrow).tab("Main", vec![]);
+    assert!(resolve(&with, &[]).0.has_gain_meters());
+    assert!(!resolve(&without, &[]).0.has_gain_meters());
 }

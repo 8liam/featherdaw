@@ -53,7 +53,9 @@ pub fn auto_layout(params: &[ParamDescriptor]) -> LayoutSpec {
         count if count <= MEDIUM_UP_TO => LayoutWidth::Medium,
         _ => LayoutWidth::Wide,
     };
-    LayoutSpec::new(width).tab(MAIN_TAB, sections)
+    let mut spec = LayoutSpec::new(width).tab(MAIN_TAB, sections);
+    spec.keep_names = true;
+    spec
 }
 
 fn rows(mut section: SectionSpec, members: &[&ParamDescriptor]) -> SectionSpec {

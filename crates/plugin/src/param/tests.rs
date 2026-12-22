@@ -31,6 +31,20 @@ fn values_are_clamped_and_choices_rounded() {
 }
 
 #[test]
+fn slow_rates_keep_their_decimals() {
+    let rate = ParamDescriptor::continuous(
+        1,
+        "Rate",
+        (0.05, 20.0),
+        0.4,
+        ParamUnit::Hertz,
+        ParamCurve::Logarithmic,
+    );
+    assert_eq!(rate.format(0.4), "0.40 Hz");
+    assert_eq!(rate.format(12.0), "12 Hz");
+}
+
+#[test]
 fn formats_follow_the_unit() {
     assert_eq!(cutoff().format(440.0), "440 Hz");
     assert_eq!(cutoff().format(2_500.0), "2.50 kHz");
@@ -61,6 +75,7 @@ fn formats_follow_the_unit() {
         ParamUnit::Milliseconds,
         ParamCurve::Logarithmic,
     );
+    assert_eq!(time.format(1.5), "1.5 ms");
     assert_eq!(time.format(250.0), "250 ms");
     assert_eq!(time.format(1_500.0), "1.50 s");
 }

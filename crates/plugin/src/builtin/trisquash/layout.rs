@@ -8,7 +8,7 @@ use super::config::{
 use super::trisquash::Band;
 use crate::builtin::display::{band_split, read};
 use crate::layout::{
-    CurvePoints, LayoutSpec, LayoutWidth, MeterSet, SectionSpec, ValueOf, meters, response,
+    CurvePoints, LayoutSpec, LayoutWidth, MeterSet, SectionSpec, ValueOf, meters, param, response,
     transfer, transfer_curve,
 };
 
@@ -53,17 +53,24 @@ fn band(index: usize) -> SectionSpec {
     SectionSpec::new(title)
         .prefix(format!("{title} "))
         .row([transfer(BAND_PICTURES[index])])
-        .params([down_threshold, down_ratio, gain])
-        .params([up_threshold, up_ratio])
+        .row([
+            param(down_threshold),
+            param(down_ratio).unit(":1"),
+            param(gain),
+        ])
+        .row([param(up_threshold), param(up_ratio).unit(":1")])
 }
 
 pub(in crate::builtin) fn layout() -> LayoutSpec {
     let mut sections = vec![
         SectionSpec::new("Bands").row([response(split_picture), meters(MeterSet::DYNAMICS)]),
-        SectionSpec::new("Crossovers").params(["Low Crossover", "High Crossover"]),
+        SectionSpec::new("Crossovers").row([
+            param("Low Crossover").label("Low"),
+            param("High Crossover").label("High"),
+        ]),
         SectionSpec::new("Global").params(["Depth", "Time"]),
-        SectionSpec::new("Output").params(["Input", "Output", "Mix"]),
     ];
     sections.extend((0..BANDS).map(band));
+    sections.push(SectionSpec::new("Output").params(["Input", "Output", "Mix"]));
     LayoutSpec::new(LayoutWidth::Wide).tab("Main", sections)
 }

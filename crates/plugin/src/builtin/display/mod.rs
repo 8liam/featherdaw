@@ -6,7 +6,8 @@ pub(in crate::builtin) mod config;
 
 use config::*;
 
-use crate::layout::{CurvePoints, ValueOf, response_curve, response_x};
+use crate::builtin::dsp::MS_PER_SECOND;
+use crate::layout::{CurvePoints, ValueOf, response_curve, response_x, tap_points};
 use crate::param::ParamId;
 
 /// The value of parameter `id`.
@@ -151,6 +152,24 @@ pub(in crate::builtin) fn decay(
         points.push([x as f32, y(level_db(seconds))]);
     }
     points
+}
+
+/// Echoes `time_ms` apart as stems over [`ECHO_SPAN_MS`], the first at the
+/// `mix` level and each later one down by `feedback`.
+pub(in crate::builtin) fn echoes(time_ms: f64, feedback: f64, mix: f64) -> CurvePoints {
+    let time_ms = time_ms.max(ECHO_SPAN_MS / ECHOES_MAX as f64);
+    let count = (ECHO_SPAN_MS / time_ms) as i32;
+    tap_points((1..=count).map(|echo| {
+        let x = f64::from(echo) * time_ms / ECHO_SPAN_MS;
+        (x, mix * feedback.powi(echo - 1))
+    }))
+}
+
+/// A reverb tail at the `mix` level falling 60 dB over `decay_ms`.
+pub(in crate::builtin) fn tail(decay_ms: f64, mix: f64) -> CurvePoints {
+    let seconds = (decay_ms / MS_PER_SECOND).max(f64::EPSILON);
+    let start = to_db(mix);
+    decay(|t| start + DECAY_FLOOR_DB * t / seconds, [])
 }
 
 /// A sweep picture: an LFO swinging `centre` by `swing` (same units)

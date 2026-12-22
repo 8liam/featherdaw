@@ -24,8 +24,8 @@ pub(in crate::builtin) fn layout() -> LayoutSpec {
         vec![
             SectionSpec::new("Gain curve")
                 .row([transfer(gain_picture), meters(MeterSet::DYNAMICS)]),
-            SectionSpec::new("Ride").params(["Target", "Range", "Speed"]),
-            SectionSpec::new("Output").params(["Gate", "Output"]),
+            SectionSpec::new("Ride").params(["Target", "Range", "Speed", "Gate"]),
+            SectionSpec::new("Output").params(["Output"]),
         ],
     )
 }

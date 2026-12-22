@@ -79,7 +79,7 @@ const CASES: &[Case] = &[
     },
     Case {
         name: "delay old project",
-        factory: || Box::new(super::delay::factory()),
+        factory: || Box::new(super::delay::metered_factory()),
         params: &[
             (0, 250.0),
             (1, 0.6),
@@ -257,6 +257,30 @@ const CASES: &[Case] = &[
         factory: || Box::new(super::shift::factory()),
         params: &[(0, 0.8), (2, 3.0), (5, 2.0), (6, 8.0), (1, 5.0)],
         expected: 0xe0b9_96d8_02a2_3a4b,
+    },
+    Case {
+        name: "rotary before its meters",
+        factory: || Box::new(super::rotary::factory()),
+        params: &[(0, 1.0), (13, 6.0), (14, 0.9)],
+        expected: 0xe757_0884_8526_dcb1,
+    },
+    Case {
+        name: "tremolo before its meters",
+        factory: || Box::new(super::tremolo::factory()),
+        params: &[(0, 1.0), (1, 0.0), (2, 7.0), (5, 0.8), (6, 0.25)],
+        expected: 0x8515_2785_1641_a0d0,
+    },
+    Case {
+        name: "tape before its meters",
+        factory: || Box::new(super::tape::factory()),
+        params: &[(0, 9.0), (2, 0.4), (3, 0.3), (4, 0.2), (8, 0.8)],
+        expected: 0xacca_403c_a2ec_8ddd,
+    },
+    Case {
+        name: "stutter before its meters",
+        factory: || Box::new(super::stutter::factory()),
+        params: &[(1, 1.0), (2, 0.0), (4, 2.0)],
+        expected: 0x50a7_2e83_d92e_7811,
     },
 ];
 

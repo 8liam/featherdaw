@@ -10,7 +10,7 @@ use crate::theme::theme;
 
 impl RenderOnce for SampleView {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
-        let colors = theme(cx).colors.for_pictures();
+        let colors = self.colors.unwrap_or(theme(cx).colors).for_pictures();
         let (width, fill) = (self.width, self.fill);
         let height = self.height.unwrap_or(px(DEFAULT_HEIGHT));
         let frame = div()

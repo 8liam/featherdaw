@@ -19,6 +19,8 @@ pub(super) const DB_FLOOR: f64 = -96.0;
 pub(super) const KHZ_FROM: f64 = 1_000.0;
 /// Millisecond values at or above this are shown in seconds.
 pub(super) const SECONDS_FROM: f64 = 1_000.0;
+/// Hertz and millisecond values below this are shown with decimals.
+pub(super) const FINE_BELOW: f64 = 10.0;
 /// Milliseconds or hertz in one second or kilohertz.
 pub(super) const THOUSAND: f64 = 1_000.0;
 /// Percent parameters store 0.0 to 1.0.

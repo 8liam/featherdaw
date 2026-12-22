@@ -4,7 +4,7 @@
 use super::config::{CEILING, GAIN, LOOKAHEAD, RELEASE};
 use crate::builtin::display::{Timing, burst, read};
 use crate::layout::{
-    CurvePoints, LayoutSpec, LayoutWidth, MeterSet, SectionSpec, ValueOf, meters, slider, timeline,
+    CurvePoints, LayoutSpec, LayoutWidth, MeterSet, SectionSpec, ValueOf, meters, timeline,
     transfer, transfer_curve,
 };
 
@@ -30,7 +30,7 @@ pub(in crate::builtin) fn layout() -> LayoutSpec {
         vec![
             SectionSpec::new("Transfer")
                 .row([transfer(transfer_picture), meters(MeterSet::DYNAMICS)]),
-            SectionSpec::new("Drive").row([slider("Gain"), slider("Ceiling")]),
+            SectionSpec::new("Drive").params(["Gain", "Ceiling"]),
             SectionSpec::new("Timing")
                 .row([timeline(timing_picture)])
                 .params(["Release", "Lookahead"]),

@@ -2,6 +2,8 @@
 
 use gpui::{IntoElement, Pixels};
 
+use crate::theme::ThemeColors;
+
 /// One step of a step strip.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct StripStep {
@@ -24,6 +26,7 @@ pub struct StepStrip {
     pub(crate) steps: Vec<StripStep>,
     pub(crate) width: Option<Pixels>,
     pub(crate) height: Option<Pixels>,
+    pub(crate) colors: Option<ThemeColors>,
 }
 
 impl StepStrip {
@@ -33,7 +36,15 @@ impl StepStrip {
             steps,
             width: None,
             height: None,
+            colors: None,
         }
+    }
+
+    /// Colors to draw in; the default is the theme's. An editor with an
+    /// accent of its own passes [`ThemeColors::with_accent`].
+    pub fn colors(mut self, colors: ThemeColors) -> Self {
+        self.colors = Some(colors);
+        self
     }
 
     /// Width; the default fills the parent.

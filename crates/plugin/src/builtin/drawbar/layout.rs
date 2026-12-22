@@ -112,6 +112,7 @@ pub(in crate::builtin) fn layout() -> LayoutSpec {
                     .prefix("Drawbar ")
                     .row([wave(registration_curve)])
                     .row(drawbars),
+                SectionSpec::new("Output").row([param("Tune"), slider("Level")]),
                 SectionSpec::new("Percussion")
                     .enable("Percussion")
                     .prefix("Perc ")
@@ -119,13 +120,12 @@ pub(in crate::builtin) fn layout() -> LayoutSpec {
                     .params(["Perc Harmonic", "Perc Decay", "Perc Volume"]),
                 SectionSpec::new("Scanner").params(["Vibrato", "Vibrato Rate"]),
                 SectionSpec::new("Preamp").params(["Drive", "Tone", "Key Click", "Leakage"]),
-                SectionSpec::new("Output").row([param("Tune"), slider("Level")]),
             ],
         )
         .tab(
             "Rotary",
             vec![
-                SectionSpec::new("Speed")
+                SectionSpec::new("Rotary")
                     .enable("Rotary")
                     .params(["Speed", "Balance", "Spread"]),
                 SectionSpec::new("Horn")

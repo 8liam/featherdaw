@@ -146,7 +146,7 @@ fn partial_tab(index: usize) -> Vec<SectionSpec> {
         SectionSpec::new("Filter")
             .prefix(prefix.clone())
             .row([curve(FILTER_CURVES[index])])
-            .params([field("Filter Type")])
+            .row([param(field("Filter Type")).label("Type")])
             .params([
                 field("Cutoff"),
                 field("Resonance"),
@@ -180,12 +180,8 @@ fn mod_slot(index: usize) -> SectionSpec {
     let field = |name: &str| format!("{prefix}{name}");
     SectionSpec::new(prefix.trim_end().to_owned())
         .prefix(prefix.clone())
-        .params([
-            field("Source"),
-            field("Target"),
-            field("Destination"),
-            field("Amount"),
-        ])
+        .params([field("Source"), field("Target")])
+        .params([field("Destination"), field("Amount")])
 }
 
 pub(in crate::builtin) fn layout() -> LayoutSpec {

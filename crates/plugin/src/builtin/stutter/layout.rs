@@ -3,7 +3,9 @@
 
 use super::config::*;
 use super::patterns::{CurvePoint, StutterPattern, StutterPatterns, curve_problem};
-use crate::layout::{CurvePoints, LayoutSpec, LayoutWidth, SectionSpec, ValueOf, editable};
+use crate::layout::{
+    CurvePoints, LayoutSpec, LayoutWidth, MeterSet, SectionSpec, ValueOf, editable, meters, param,
+};
 use crate::param::ParamId;
 use crate::state::StateBlob;
 
@@ -76,7 +78,11 @@ pub(in crate::builtin) fn layout() -> LayoutSpec {
             SectionSpec::new("Volume").row([editable(volume_read, volume_write)]),
             SectionSpec::new("Time").row([editable(time_read, time_write)]),
             SectionSpec::new("Pattern").params([PATTERN_NAME, LENGTH_NAME, TRIGGER_NAME]),
-            SectionSpec::new("Output").params([MIX_NAME, SMOOTH_NAME]),
+            SectionSpec::new("Output").row([
+                meters(MeterSet::LEVELS),
+                param(MIX_NAME),
+                param(SMOOTH_NAME),
+            ]),
             SectionSpec::new("MIDI").params([BASE_NOTE_NAME, HOLD_NAME, LATCH_NAME, VELOCITY_NAME]),
         ],
     )

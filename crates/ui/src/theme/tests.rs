@@ -292,3 +292,28 @@ fn pictures_draw_in_inks_that_read_on_their_background() {
         }
     }
 }
+
+#[test]
+fn an_accented_editor_reads_in_every_theme() {
+    for choice in SHOWN {
+        let plain = colors(choice);
+        let colors = plain.with_accent(plain.aqua);
+        assert_eq!(colors.accent, plain.aqua.accent, "{choice:?}");
+        assert_eq!(colors.meter_high, plain.meter_high, "{choice:?}");
+        let pairs = [
+            ("text on background", colors.text, colors.background),
+            ("text on panel", colors.text, colors.panel),
+            ("text on step_off", colors.text, colors.step_off),
+            ("text_muted on panel", colors.text_muted, colors.panel),
+            ("accent_ink on accent", colors.accent_ink, colors.accent),
+        ];
+        for (name, ink, face) in pairs {
+            let ratio = contrast(ink, face);
+            assert!(ratio >= TEXT_CONTRAST, "{choice:?} {name}: {ratio:.2}");
+        }
+        for face in [colors.background, colors.panel, colors.panel_header] {
+            let ratio = contrast(colors.accent, face);
+            assert!(ratio >= GRAPHIC_CONTRAST, "{choice:?} accent: {ratio:.2}");
+        }
+    }
+}

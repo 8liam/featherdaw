@@ -1,12 +1,16 @@
 //! Atlas's editor: voicing and effects, then one tab per layer.
 
 use super::super::instrument::param_id;
-use super::config::ATLAS_LAYERS;
+use super::config::{
+    ATLAS_LAYERS, DELAY_FEEDBACK, DELAY_MIX, DELAY_TIME, REVERB_DECAY, REVERB_MIX,
+};
 use super::params::SPECS;
 use crate::ParamId;
+use crate::builtin::display;
 use crate::layout::{
     BASIC_FILTERS, CurvePoints, FilterShape, ItemSpec, KeyMap, LayoutSpec, LayoutWidth,
     SectionSpec, ValueOf, adsr, choice_of, curve, envelope, filter_curve, keys, param, slider,
+    taps, timeline,
 };
 
 /// Key Low, Key High, Filter, Cutoff and Resonance of each layer.
@@ -53,6 +57,18 @@ fn zone<const LAYER: usize>(value: ValueOf<'_>) -> KeyMap {
     }
 }
 
+/// The delay's echoes over [`display::config::ECHO_SPAN_MS`].
+fn echo_picture(value: ValueOf<'_>) -> CurvePoints {
+    let read = |index: usize| display::read(value, index as u32);
+    display::echoes(read(DELAY_TIME), read(DELAY_FEEDBACK), read(DELAY_MIX))
+}
+
+/// The reverb's tail at its mix.
+fn tail_picture(value: ValueOf<'_>) -> CurvePoints {
+    let read = |index: usize| display::read(value, index as u32);
+    display::tail(read(REVERB_DECAY), read(REVERB_MIX))
+}
+
 fn response<const LAYER: usize>(value: ValueOf<'_>) -> CurvePoints {
     let shape = choice_of(&BASIC_FILTERS, value(FILTER[LAYER]), FilterShape::Off);
     filter_curve(shape, value(CUTOFF[LAYER]), value(RESONANCE[LAYER]))
@@ -74,10 +90,10 @@ fn layer(index: usize) -> Vec<SectionSpec> {
     let (zone_picture, filter_picture) = pictures(index);
     vec![
         SectionSpec::new("Mix").prefix(prefix.clone()).row([
-            slider(field("Volume")),
-            param(field("Pan")),
             param(field("Transpose")),
-            param(field("Tune")),
+            param(field("Tune")).unit(" ct"),
+            param(field("Pan")),
+            slider(field("Volume")),
         ]),
         SectionSpec::new("Keys")
             .prefix(prefix.clone())
@@ -85,13 +101,13 @@ fn layer(index: usize) -> Vec<SectionSpec> {
             .params([field("Key Low"), field("Key High")]),
         SectionSpec::new("Envelope")
             .prefix(prefix.clone())
-            .params([field("Envelope")])
+            .row([param(field("Envelope")).label("Source")])
             .row([envelope(&prefix)])
             .row(adsr(&prefix)),
         SectionSpec::new("Filter")
             .prefix(prefix.clone())
             .row([filter_picture])
-            .params([field("Filter")])
+            .row([param(field("Filter")).label("Type")])
             .params([field("Cutoff"), field("Resonance")]),
     ]
 }
@@ -106,20 +122,18 @@ pub(in crate::builtin) fn layout() -> LayoutSpec {
             slider("Level"),
         ]),
         SectionSpec::new("Chorus").prefix("Chorus ").params([
-            "Chorus Mix",
             "Chorus Rate",
             "Chorus Depth",
+            "Chorus Mix",
         ]),
-        SectionSpec::new("Delay").prefix("Delay ").params([
-            "Delay Mix",
-            "Delay Time",
-            "Delay Feedback",
-        ]),
-        SectionSpec::new("Reverb").prefix("Reverb ").params([
-            "Reverb Mix",
-            "Reverb Size",
-            "Reverb Decay",
-        ]),
+        SectionSpec::new("Delay")
+            .prefix("Delay ")
+            .row([taps(echo_picture)])
+            .params(["Delay Time", "Delay Feedback", "Delay Mix"]),
+        SectionSpec::new("Reverb")
+            .prefix("Reverb ")
+            .row([timeline(tail_picture)])
+            .params(["Reverb Size", "Reverb Decay", "Reverb Mix"]),
     ];
     (0..ATLAS_LAYERS).fold(
         LayoutSpec::new(LayoutWidth::Medium).tab("Main", main),

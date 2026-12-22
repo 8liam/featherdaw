@@ -78,7 +78,7 @@ Effect layouts draw pictures with `graph(curve, style)` or its shorthands, and t
 | `taps` | `GraphStyle::Taps` | Separate stems, one per pair of points |
 | `shape` | `GraphStyle::Shape` | Sample in against sample out, -1 to 1, with centre lines |
 
-`MeterSet::LEVELS` shows input and output, `DYNAMICS` adds gain reduction and `STEREO` adds correlation and width. `layout::curve` has `transfer_curve`, `response_curve`, `shape_curve` and `tap_points` to sample a picture into the unit square, and `builtin::display` holds the shared picture maths (soft knee, filter responses, band splits, decays). Curves are plain `fn` pointers of the parameter values, so they stay cheap to redraw on every change.
+`MeterSet::LEVELS` shows input and output, `DYNAMICS` adds gain reduction and `STEREO` adds correlation and width. `gain_meters(count)` puts the bars of a `Readout::Gain` beside a picture, as Ducker and Grit do; a layout without it gets them in a strip above the page. `layout::curve` has `transfer_curve`, `response_curve`, `shape_curve` and `tap_points` to sample a picture into the unit square, and `builtin::display` holds the shared picture maths (soft knee, filter responses, band splits, decays, delay echoes and reverb tails). Curves are plain `fn` pointers of the parameter values, so they stay cheap to redraw on every change.
 
 A project stores each processor as a `ProcessorConfig`: the processor id plus `ProcessorState`, which holds the parameter values that were set (sorted by id; unset ones use the default) and an opaque `StateBlob` (base64 in JSON). On load the factory restores the blob first, then applies the saved values with `set_param`. Before a save, `ProcessorHost::capture_blobs` asks each controller for `save_blob`.
 
@@ -363,9 +363,14 @@ The editor packs a page's sections into rows (`layout::pack`, measured by `param
 - Every row fills the page width. The spare width goes to sections with pictures, or to all of them when none has one.
 - Sections in a row share its height. Pictures span their section's width and grow up to twice their height to fill it.
 - A small section without a picture, such as an output fader, stacks into a side column of the row above instead of starting a row of its own.
-- Controls in a section sit on one grid, so knobs line up from row to row. A dropdown or a long switch takes two columns.
+- Controls in a section sit on one grid, so knobs line up from row to row. A dropdown or a long switch takes two columns; a dropdown whose choices have at most 5 characters takes one.
+- The controls of a row are centred in one band, so the names under a dropdown, a fader and a knob share a line and so do the values.
 
-`cargo test -p studio-panels measure` checks that every built-in page fills its rows and leaves no small section on its own. `FEATHERDAW_PRINT_PLANS=1` with `-- --nocapture` prints each packed page.
+Labels lose their section's prefix and are shown in sentence case, with acronyms and proper names kept (`layout/config.rs`). A hosted plugin's names keep their own case. `param("Carrier source").label("Source")` sets a label by hand, and `.unit(":1")` adds a unit to the value of a parameter that has none. Neither changes the parameter's name, which presets, automation and the MCP tools use. In a built-in, an instrument's output level is a fader and an effect's output is a knob, with Mix last.
+
+An editor whose colours are part of its identity declares an accent: `LayoutSpec::accent(EditorAccent::Aqua)`, as Prism does. Every theme has its own version of that accent (`ThemeColors::aqua`), and `ThemeColors::with_accent` puts it in place of the theme's accent and gives the surfaces its hue at the theme's lightness. Text, meters and warnings stay the theme's. To add another accent, add a variant, an `AccentColors` token and its values for each theme; a test checks the contrast in all of them.
+
+`cargo test -p studio-panels measure` checks that every built-in page fills its rows and leaves no small section on its own. `FEATHERDAW_PRINT_PLANS=1` with `-- --nocapture` prints each packed page. `cargo run -p studio-panels --example plugin_gallery -- <folder> [--theme=light] [id words]` renders every tab of every built-in to a PNG without opening a window.
 
 ## Wavetable
 

@@ -6,7 +6,7 @@ use super::distortion::shape as shape_of;
 use crate::builtin::display::{SvfKind, read, response, svf_db};
 use crate::builtin::dsp::db_to_lin;
 use crate::layout::{
-    CurvePoints, LayoutSpec, LayoutWidth, MeterSet, SectionSpec, ValueOf, meters,
+    CurvePoints, LayoutSpec, LayoutWidth, MeterSet, SectionSpec, ValueOf, meters, param,
     response as response_graph, shape, shape_curve,
 };
 
@@ -46,8 +46,11 @@ pub(in crate::builtin) fn layout() -> LayoutSpec {
             SectionSpec::new("Drive").params(["Shape", "Drive", "Oversample"]),
             SectionSpec::new("Tone")
                 .row([response_graph(tone_picture)])
-                .params(["Tone"]),
-            SectionSpec::new("Lo-fi").params(["Bits", "Downsample"]),
+                .row([
+                    param("Tone"),
+                    param("Bits").unit(" bit"),
+                    param("Downsample").label("Decimate"),
+                ]),
             SectionSpec::new("Output").params(["Output", "Mix"]),
         ],
     )

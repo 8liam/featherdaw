@@ -206,7 +206,7 @@ pub fn factories() -> Vec<Arc<dyn ProcessorFactory>> {
         Arc::new(fm::factory()),
         Arc::new(atlas::factory()),
         Arc::new(prism::factory()),
-        Arc::new(delay::factory()),
+        Arc::new(delay::metered_factory()),
         Arc::new(eq::factory()),
         Arc::new(compressor::metered_factory()),
         Arc::new(limiter::factory()),

@@ -12,6 +12,7 @@ use crate::param_editor::visual_view::line;
 
 /// A display `[width, height]` that paints with `paint`.
 fn panel(
+    palette: Palette,
     [width, height]: [f32; 2],
     paint: impl Fn(Bounds<Pixels>, &mut Window) + 'static,
 ) -> AnyElement {
@@ -21,8 +22,8 @@ fn panel(
         .flex_shrink_0()
         .rounded(px(CORNER))
         .border_1()
-        .border_color(PALETTE.border)
-        .bg(PALETTE.display)
+        .border_color(palette.border)
+        .bg(palette.display)
         .overflow_hidden()
         .child(
             canvas(
@@ -35,12 +36,12 @@ fn panel(
 }
 
 /// Faint horizontal guides.
-fn grid(bounds: Bounds<Pixels>, window: &mut Window) {
+fn grid(palette: Palette, bounds: Bounds<Pixels>, window: &mut Window) {
     for guide in 1..=GRID_LINES {
         let y = bounds.origin.y + bounds.size.height * (guide as f32 / (GRID_LINES + 1) as f32);
         window.paint_quad(fill(
             Bounds::new(point(bounds.origin.x, y), size(bounds.size.width, px(1.0))),
-            PALETTE.grid,
+            palette.grid,
         ));
     }
 }
@@ -48,18 +49,22 @@ fn grid(bounds: Bounds<Pixels>, window: &mut Window) {
 /// A wavetable display. `frames` run from the farthest back frame to the
 /// current one, which is drawn last and brightest; each frame is one cycle
 /// from -1.0 to 1.0.
-pub(super) fn wavetable(frames: Vec<Vec<f32>>, dimensions: [f32; 2]) -> AnyElement {
-    panel(dimensions, move |bounds, window| {
-        grid(bounds, window);
+pub(super) fn wavetable(
+    palette: Palette,
+    frames: Vec<Vec<f32>>,
+    dimensions: [f32; 2],
+) -> AnyElement {
+    panel(palette, dimensions, move |bounds, window| {
+        grid(palette, bounds, window);
         let count = frames.len();
         for (index, cycle) in frames.iter().enumerate() {
             let depth = (count - 1 - index) as f32;
             let current = depth == 0.0;
             let color = if current {
-                PALETTE.accent
+                palette.accent
             } else {
                 let fade = 1.0 - depth / count as f32;
-                PALETTE.accent.opacity(BACK_FRAME_ALPHA * fade)
+                palette.accent.opacity(BACK_FRAME_ALPHA * fade)
             };
             let points = cycle_points(cycle, bounds, depth);
             line(&points, color, window);
@@ -89,9 +94,13 @@ fn cycle_points(cycle: &[f32], bounds: Bounds<Pixels>, depth: f32) -> Vec<Point<
 }
 
 /// A curve display: points with x and y from 0.0 to 1.0, y up, filled below.
-pub(super) fn curve(points: Vec<PreviewPoint>, dimensions: [f32; 2]) -> AnyElement {
-    panel(dimensions, move |bounds, window| {
-        grid(bounds, window);
+pub(super) fn curve(
+    palette: Palette,
+    points: Vec<PreviewPoint>,
+    dimensions: [f32; 2],
+) -> AnyElement {
+    panel(palette, dimensions, move |bounds, window| {
+        grid(palette, bounds, window);
         if points.len() < 2 {
             return;
         }
@@ -111,8 +120,8 @@ pub(super) fn curve(points: Vec<PreviewPoint>, dimensions: [f32; 2]) -> AnyEleme
         let mut under = PathBuilder::fill();
         under.add_polygon(&area, true);
         if let Ok(under) = under.build() {
-            window.paint_path(under, PALETTE.accent.opacity(FILL_ALPHA));
+            window.paint_path(under, palette.accent.opacity(FILL_ALPHA));
         }
-        line(&stroke, PALETTE.accent, window);
+        line(&stroke, palette.accent, window);
     })
 }

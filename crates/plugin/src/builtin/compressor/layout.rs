@@ -4,7 +4,7 @@
 use super::config::{ATTACK, KNEE, MAKEUP, RATIO, RELEASE, THRESHOLD};
 use crate::builtin::display::{Timing, burst, read, soft_knee};
 use crate::layout::{
-    CurvePoints, LayoutSpec, LayoutWidth, MeterSet, SectionSpec, ValueOf, meters, slider, timeline,
+    CurvePoints, LayoutSpec, LayoutWidth, MeterSet, SectionSpec, ValueOf, meters, param, timeline,
     transfer, transfer_curve,
 };
 
@@ -30,12 +30,16 @@ pub(in crate::builtin) fn layout() -> LayoutSpec {
         vec![
             SectionSpec::new("Transfer")
                 .row([transfer(transfer_picture), meters(MeterSet::DYNAMICS)]),
-            SectionSpec::new("Dynamics").params(["Threshold", "Ratio", "Knee"]),
+            SectionSpec::new("Dynamics").row([
+                param("Threshold"),
+                param("Ratio").unit(":1"),
+                param("Knee"),
+            ]),
             SectionSpec::new("Timing")
                 .row([timeline(timing_picture)])
                 .params(["Attack", "Release", "Lookahead"]),
-            SectionSpec::new("Output").row([slider("Makeup")]),
-            SectionSpec::new("Sidechain").params(["Sidechain"]),
+            SectionSpec::new("Output").params(["Makeup"]),
+            SectionSpec::new("Sidechain").row([param("Sidechain").label("Source")]),
         ],
     )
 }

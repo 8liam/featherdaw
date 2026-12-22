@@ -25,6 +25,7 @@ use crate::registry::{
     Readout,
 };
 use crate::state::{ProcessorId, ProcessorState, StateBlob};
+use crate::visual::{MeterReading, MeterTap};
 
 /// Registry entry of Reelcut.
 pub(in crate::builtin) fn factory() -> StutterFactory {
@@ -67,8 +68,11 @@ impl ProcessorFactory for StutterFactory {
     fn create(&self, state: &ProcessorState) -> Result<ProcessorInstance, PluginError> {
         let patterns = StutterPatterns::from_blob(&state.blob)?;
         let params = params();
-        let tap = GainTap::new();
-        let mut processor = EffectProcessor::new(Stutter::new(&patterns, Arc::clone(&tap)));
+        let (tap, meter) = (GainTap::new(), MeterTap::shared());
+        let mut processor = EffectProcessor::metered(
+            Stutter::new(&patterns, Arc::clone(&tap)),
+            Arc::clone(&meter),
+        );
         apply_params(&mut processor, &params, state);
         Ok(ProcessorInstance {
             processor: Box::new(processor),
@@ -76,16 +80,18 @@ impl ProcessorFactory for StutterFactory {
                 params,
                 blob: patterns.to_blob(),
                 tap,
+                meter,
             }),
         })
     }
 }
 
-/// Serves the parameters, the saved patterns and the playhead.
+/// Serves the parameters, the saved patterns, the playhead and the meters.
 struct StutterController {
     params: Vec<ParamDescriptor>,
     blob: StateBlob,
     tap: Arc<GainTap>,
+    meter: Arc<MeterTap>,
 }
 
 impl Controller for StutterController {
@@ -95,6 +101,10 @@ impl Controller for StutterController {
 
     fn save_blob(&mut self) -> Option<StateBlob> {
         Some(self.blob.clone())
+    }
+
+    fn meters(&self) -> Option<MeterReading> {
+        Some(self.meter.reading())
     }
 
     fn readout(&self) -> Option<Readout> {

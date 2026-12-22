@@ -5,6 +5,7 @@ use std::sync::Arc;
 use gpui::{IntoElement, Pixels};
 
 use super::config::INSET;
+use crate::theme::ThemeColors;
 
 /// A sample's peak overview with the stretch that plays, a loop mark and a
 /// highlighted region.
@@ -21,6 +22,7 @@ pub struct SampleView {
     pub(crate) height: Option<Pixels>,
     /// Grow to the parent's height.
     pub(crate) fill: bool,
+    pub(crate) colors: Option<ThemeColors>,
 }
 
 impl SampleView {
@@ -40,7 +42,15 @@ impl SampleView {
             width: None,
             height: None,
             fill: false,
+            colors: None,
         }
+    }
+
+    /// Colors to draw in; the default is the theme's. An editor with an
+    /// accent of its own passes [`ThemeColors::with_accent`].
+    pub fn colors(mut self, colors: ThemeColors) -> Self {
+        self.colors = Some(colors);
+        self
     }
 
     /// The stretch that plays, as shares of the length.

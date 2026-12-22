@@ -7,6 +7,9 @@ pub(super) const ADSR_SUFFIXES: [&str; 4] = ["Attack", "Decay", "Sustain", "Rele
 /// so a name such as "Unison Detune (cents)" fits two lines under a knob.
 pub(super) const LABEL_UNITS: [(&str, &str); 1] = [(" (cents)", " ¢")];
 
+/// Words that keep their capital inside a label.
+pub(super) const PROPER_NAMES: [&str; 2] = ["Haas", "Doppler"];
+
 /// Section of the parameters a layout leaves out, and of an automatic
 /// layout's single parameters.
 pub(super) const GENERAL_TITLE: &str = "General";

@@ -15,6 +15,7 @@ use gpui::{
     StatefulInteractiveElement as _, Styled as _, div, px,
 };
 use studio_plugin::{ParamDescriptor, ProcessorConfig};
+use studio_ui::ThemeColors;
 
 pub(crate) use config::DIALOG_WIDTH;
 use config::*;
@@ -68,15 +69,16 @@ impl ParamEditor {
         &mut self,
         config: &ProcessorConfig,
         params: &[ParamDescriptor],
+        theme: ThemeColors,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let theme = studio_ui::theme(cx).colors;
         let view = View {
             key: self.key,
             config,
             index: ParamIndex::new(params),
             text: param_text(self.key, params.iter().map(|param| param.id), cx),
             theme,
+            palette: Palette::of(theme),
             live: super::live::LiveParams::of(cx, self.key),
         };
         let state = self.prism;
@@ -100,10 +102,10 @@ impl ParamEditor {
             .gap(px(GAP))
             .p(px(PADDING))
             .rounded(px(CORNER))
-            .bg(PALETTE.backdrop)
+            .bg(view.palette.backdrop)
             .border_1()
-            .border_color(PALETTE.border)
-            .text_color(PALETTE.text)
+            .border_color(view.palette.border)
+            .text_color(view.palette.text)
             .child(header)
             .child(
                 div()
@@ -151,9 +153,9 @@ impl ParamEditor {
                     .h(px(BUTTON_HEIGHT))
                     .px(px(PADDING))
                     .rounded(px(CORNER / 2.0))
-                    .bg(PALETTE.display)
+                    .bg(view.palette.display)
                     .border_1()
-                    .border_color(PALETTE.border)
+                    .border_color(view.palette.border)
                     .text_xs()
                     .truncate()
                     .child(self.preset_label(view.config)),
@@ -170,12 +172,12 @@ impl ParamEditor {
             .gap(px(GAP * 2.0))
             .px(px(PADDING))
             .rounded(px(CORNER))
-            .bg(PALETTE.panel)
+            .bg(view.palette.panel)
             .child(
                 div()
                     .text_lg()
                     .font_weight(FontWeight::BOLD)
-                    .text_color(PALETTE.accent)
+                    .text_color(view.palette.accent)
                     .child(WORDMARK),
             )
             .child(tabs)

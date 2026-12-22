@@ -10,7 +10,7 @@ mod delay;
 mod tests;
 
 pub use config::DELAY_ID;
-pub(super) use delay::factory;
+pub(super) use delay::{factory, metered_factory};
 
 /// Parameter ids other built-ins drive.
 pub(super) mod ids {

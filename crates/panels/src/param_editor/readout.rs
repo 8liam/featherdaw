@@ -107,7 +107,7 @@ fn cents_meter(cents: Option<f32>, width: f32, colors: ThemeColors) -> AnyElemen
                 .h_full()
                 .w(px(band * 2.0))
                 .left(px(half - band))
-                .bg(colors.step_off_alt),
+                .bg(colors.success.opacity(IN_TUNE_ALPHA)),
         )
         .child(
             div()
