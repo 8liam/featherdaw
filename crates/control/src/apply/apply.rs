@@ -134,7 +134,11 @@ pub fn apply_recorded(
     Ok(applied.response)
 }
 
-fn apply_edit(project: &mut Project, edit: Edit) -> Result<Option<UndoStep>, ControlError> {
+/// Applies one edit, unless it is an empty batch.
+pub(crate) fn apply_edit(
+    project: &mut Project,
+    edit: Edit,
+) -> Result<Option<UndoStep>, ControlError> {
     if matches!(&edit, Edit::Batch { edits, .. } if edits.is_empty()) {
         return Ok(None);
     }

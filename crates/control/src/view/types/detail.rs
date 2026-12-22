@@ -371,3 +371,16 @@ pub struct ControllerLinkView {
     /// such a link does nothing.
     pub target_exists: bool,
 }
+
+/// One sung note. Times are seconds in the result.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct PitchNoteView {
+    /// Start.
+    pub start: f64,
+    /// End.
+    pub end: f64,
+    /// Pitch as sung, in MIDI keys.
+    pub sung: f64,
+    /// Pitch after the edits.
+    pub pitch: f64,
+}

@@ -32,6 +32,9 @@ pub enum ControlError {
     /// An audio file edit failed.
     #[error(transparent)]
     AudioEdit(#[from] studio_media::edit::AudioEditError),
+    /// A pitch edit failed.
+    #[error(transparent)]
+    Pitch(#[from] studio_media::pitch::PitchError),
     /// A loop could not be decoded or sliced.
     #[error(transparent)]
     Analysis(#[from] AnalysisError),
@@ -603,6 +606,26 @@ pub enum Invalid {
         min: f64,
         /// Highest allowed.
         max: f64,
+    },
+    /// A pitch edit needs exactly one source.
+    #[error("give either clip or source")]
+    PitchSource,
+    /// A render of an unchanged file.
+    #[error("nothing is changed, so there is nothing to render; add edits or correction")]
+    NoPitchEdits,
+    /// Splits, joins and edge moves work on one note.
+    #[error("split_at, join, start and end need a note index")]
+    PitchNoteNeeded,
+    /// A note moved two ways at once.
+    #[error("give either key or semitones")]
+    PitchTarget,
+    /// One entry of a pitch edit list failed.
+    #[error("edits[{index}]: {message}")]
+    PitchEdit {
+        /// Index in the list.
+        index: usize,
+        /// What was wrong.
+        message: String,
     },
     /// An envelope controller point later than the longest envelope.
     #[error("envelope point at tick {0} is past the {max}-tick limit", max = studio_core::MAX_ENVELOPE_CONTROLLER_TICKS)]

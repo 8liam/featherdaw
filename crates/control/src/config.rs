@@ -119,6 +119,10 @@ pub const CONSOLIDATE_LABEL: &str = "Consolidate";
 pub const CONSOLIDATE_MASTER_GAIN: f32 = std::f32::consts::SQRT_2;
 /// Undo label of a pattern bounce.
 pub const BOUNCE_PATTERN_LABEL: &str = "Render pattern to audio";
+/// Undo label of a clip that plays its pitch-edited render.
+pub const PITCH_RENDER_LABEL: &str = "Edit pitch";
+/// Undo label of a pattern made from sung notes.
+pub const PITCH_NOTES_LABEL: &str = "Pitch to notes";
 /// Most numbered consolidate files tried before giving up on a free name.
 pub const CONSOLIDATE_MAX_FILES: u32 = 10_000;
 /// Shown in a preset mismatch error when the target's processor has no

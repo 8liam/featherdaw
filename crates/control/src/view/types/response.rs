@@ -243,6 +243,36 @@ pub enum Response {
         #[schemars(with = "Option<u64>")]
         length: Option<Tick>,
     },
+    /// The notes sung in an audio file, after a pitch edit.
+    Pitch {
+        /// File the notes were found in.
+        source: PathBuf,
+        /// Length of the result.
+        duration_secs: f64,
+        /// Notes in time order; their index is the `note` of an edit.
+        notes: Vec<PitchNoteView>,
+        /// New WAV, after a render.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        path: Option<PathBuf>,
+        /// Largest absolute sample of the render.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        peak: Option<f32>,
+        /// Clip edited, when the request named one.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[schemars(with = "Option<u64>")]
+        clip: Option<ClipId>,
+        /// Channel the clip or the new pattern plays.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[schemars(with = "Option<u32>")]
+        channel: Option<ChannelId>,
+        /// New pattern.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[schemars(with = "Option<u32>")]
+        pattern: Option<PatternId>,
+        /// Notes in the new pattern: those the clip plays.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        midi_notes: Option<usize>,
+    },
     /// A zipped project package was written.
     PackageExported {
         /// File written.

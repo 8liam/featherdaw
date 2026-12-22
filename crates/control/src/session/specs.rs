@@ -109,7 +109,10 @@ impl BouncePatternSpec {
     }
 }
 
-fn render_dir(dir: Option<&PathBuf>, project_path: Option<&Path>) -> Result<PathBuf, ControlError> {
+pub(super) fn render_dir(
+    dir: Option<&PathBuf>,
+    project_path: Option<&Path>,
+) -> Result<PathBuf, ControlError> {
     if let Some(dir) = dir {
         return Ok(dir.clone());
     }

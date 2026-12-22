@@ -131,7 +131,8 @@ fn direction(spec: NoteDirectionSpec) -> NoteDirection {
     }
 }
 
-fn scale_kind(spec: ScaleSpec) -> ScaleKind {
+/// The core scale for `spec`.
+pub(crate) fn scale_kind(spec: ScaleSpec) -> ScaleKind {
     match spec {
         ScaleSpec::Chromatic => ScaleKind::Chromatic,
         ScaleSpec::Major => ScaleKind::Major,

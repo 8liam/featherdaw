@@ -35,9 +35,9 @@ pub use render::*;
 pub use schema::{command_schema, request_schema, response_schema};
 pub use session::{
     AudioEdit, AudioEditOpSpec, AudioEditSpec, AudioPlaceSpec, BouncePatternSpec, ConsolidateSpec,
-    FrameRangeSpec, LiveCommand, RenderSpec, Session, SessionCommand, StemSpec, amplitude_db,
-    edit_audio_file, edit_preset, effect_meters_readout, export_midi, export_package, import_flp,
-    list_templates, new_project, save_template, save_user_preset, template_project, unpack_package,
-    visualizer_readout,
+    FrameRangeSpec, LiveCommand, PitchEditSpec, PitchJob, PitchOpSpec, PitchResult, PitchSpec,
+    RenderSpec, Session, SessionCommand, StemSpec, amplitude_db, edit_audio_file, edit_preset,
+    effect_meters_readout, export_midi, export_package, import_flp, list_templates, new_project,
+    save_template, save_user_preset, template_project, unpack_package, visualizer_readout,
 };
 pub use view::*;

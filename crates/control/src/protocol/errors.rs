@@ -2,6 +2,7 @@
 
 use studio_core::EditError;
 use studio_media::edit::AudioEditError;
+use studio_media::pitch::PitchError;
 use studio_project::ProjectError;
 
 use super::types::{ErrorCode, Outcome, RequestId, ResponseEnvelope, WireError};
@@ -21,7 +22,10 @@ impl ControlError {
             Self::Library(_) | Self::Media(_) | Self::Analysis(_) | Self::Io { .. } => {
                 ErrorCode::Io
             }
-            Self::AudioEdit(error) => audio_edit_code(error),
+            Self::AudioEdit(error) | Self::Pitch(PitchError::Audio(error)) => {
+                audio_edit_code(error)
+            }
+            Self::Pitch(_) => ErrorCode::InvalidArgument,
             Self::Engine(_) | Self::PluginCrashed { .. } => ErrorCode::Internal,
             Self::Paths(_) | Self::SocketPathTooLong(_) | Self::Unsaved | Self::UnsavedNew => {
                 ErrorCode::Unavailable

@@ -11,7 +11,7 @@ use studio_core::{
 use studio_plugin::Registry;
 use studio_project::History;
 
-use crate::command::{PresetChange, PresetSpec};
+use crate::command::{PresetChange, PresetSpec, ScaleSpec};
 use crate::library::Library;
 use crate::model::{
     AudioFormatSpec, BitDepthSpec, LevelSpec, PanelSpec, PatternEditorSpec, PlayModeSpec,
@@ -127,6 +127,9 @@ pub enum SessionCommand {
     /// Apply edits to an audio file and write the result to a new WAV
     /// file, optionally placing it in the playlist.
     EditAudioFile(AudioEditSpec),
+    /// Find the notes sung in an audio clip or file, change them one by one,
+    /// and report them, render them to a new WAV or write them to a pattern.
+    EditPitch(PitchSpec),
     /// Undo the last step.
     Undo,
     /// Redo the last undone step.
@@ -386,6 +389,105 @@ pub enum AudioEditOpSpec {
     },
 }
 
+/// A pitch edit. Every request starts from the source file, so it carries
+/// all the edits it wants; nothing is kept between requests.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PitchSpec {
+    /// What to do with the notes.
+    pub op: PitchOpSpec,
+    /// Audio clip to edit. Give this or `source`.
+    #[serde(default)]
+    #[schemars(with = "Option<u64>")]
+    pub clip: Option<ClipId>,
+    /// Absolute path of an audio file.
+    #[serde(default)]
+    pub source: Option<PathBuf>,
+    /// Root of the scale; 0 is C.
+    #[serde(default)]
+    pub root: Option<u8>,
+    /// Scale correction pulls to; default chromatic.
+    #[serde(default)]
+    pub scale: Option<ScaleSpec>,
+    /// Pull of all notes to the scale, 0 (default) to 1.
+    #[serde(default)]
+    pub correction: Option<f32>,
+    /// Glide between touching notes, 0 to 500; default 40.
+    #[serde(default)]
+    pub transition_ms: Option<f32>,
+    /// Applied in order; splits and joins renumber later notes.
+    #[serde(default)]
+    pub edits: Vec<PitchEditSpec>,
+    /// render: absolute folder for the file; defaults to a "Rendered"
+    /// folder next to the project file.
+    #[serde(default)]
+    pub dir: Option<PathBuf>,
+    /// to_midi: channel for the notes; default a new synth channel.
+    #[serde(default)]
+    #[schemars(with = "Option<u32>")]
+    pub channel: Option<ChannelId>,
+    /// to_midi: pattern name; default the file name.
+    #[serde(default)]
+    pub name: Option<String>,
+}
+
+/// What a pitch request does with the edited notes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum PitchOpSpec {
+    /// Only list the notes.
+    Detect,
+    /// Write a new WAV; a `clip` then plays it.
+    Render,
+    /// Write the notes to a new pattern.
+    ToMidi,
+}
+
+/// Changes to one sung note. Times are seconds in the result.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PitchEditSpec {
+    /// Index from 0; omitted changes every note.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<usize>,
+    /// Drop earlier edits of the note first.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub reset: bool,
+    /// Join with the next note.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub join: bool,
+    /// New start; stretches the audio.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start: Option<f64>,
+    /// New end.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end: Option<f64>,
+    /// Semitones from the sung pitch.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub semitones: Option<f32>,
+    /// MIDI key to move to, instead of `semitones`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key: Option<f32>,
+    /// Overrides the global correction.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub correction: Option<f32>,
+    /// Slow pitch movement kept: 0 none, 1 as sung, 2 double.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub drift: Option<f32>,
+    /// Vibrato kept, 0 to 2.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vibrato: Option<f32>,
+    /// Formant shift, -12 to 12 semitones.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub formant: Option<f32>,
+    /// -60 to 24.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gain_db: Option<f32>,
+    /// Split here, after the changes above.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub split_at: Option<f64>,
+}
+
 /// Transport and selection requests. They change what the running app plays
 /// or shows, not the saved song, so only the app handles them.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -481,6 +583,17 @@ pub enum LiveCommand {
     OpenAudioEditor {
         /// Absolute path to an audio file inside a library folder.
         path: PathBuf,
+    },
+    /// Open an audio clip or an audio file in the pitch editor panel and
+    /// show the panel. Give one of the two.
+    OpenPitchEditor {
+        /// Audio clip id.
+        #[serde(default)]
+        #[schemars(with = "Option<u64>")]
+        clip: Option<ClipId>,
+        /// Absolute path to an audio file inside a library folder.
+        #[serde(default)]
+        path: Option<PathBuf>,
     },
     /// Write the notes played on MIDI inputs in the last minutes into the
     /// current pattern, for the selected channel, as FL's "Dump score log
