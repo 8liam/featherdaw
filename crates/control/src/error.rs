@@ -409,6 +409,13 @@ pub enum Invalid {
     /// A number that is NaN or infinite.
     #[error("value must be a finite number")]
     NonFinite,
+    /// MPE member count or bend range outside its limits.
+    #[error("members must be 1 to {members} and bend_range 1 to {range}", members = studio_core::MPE_MEMBERS_MAX, range = studio_core::MPE_BEND_RANGE_MAX)]
+    Mpe,
+    /// Note bend, pressure or timbre points out of order, out of range or
+    /// too many.
+    #[error("note curves need at most {points} points in rising tick order; bend is -{bend}..={bend} semitones, pressure and timbre are 0..=1", points = studio_core::NOTE_CURVE_POINTS_MAX, bend = studio_core::NOTE_BEND_MAX)]
+    NoteCurves,
     /// Swing outside its range or not finite.
     #[error("swing {0} is outside 0..={max}", max = studio_core::SWING_MAX)]
     Swing(f32),

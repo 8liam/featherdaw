@@ -157,6 +157,13 @@ fn builds_and_renders_a_drum_and_bass_song() {
     // Channel rack: swing, clone, move, fill and free mixer routing.
     client.call("set_swing", json!({"amount": 0.5}));
     assert_eq!(client.call("project_info", json!({}))["swing"], 0.5);
+    let mpe = client.call("set_mpe", json!({"mode": "lower", "bend_range": 24}));
+    assert_eq!(
+        mpe["state"]["mpe"],
+        json!({"mode": "lower", "members": 15, "bend_range": 24}),
+        "readback: {mpe}"
+    );
+    assert!(client.try_call("set_mpe", json!({"members": 16})).is_err());
     let kick_copy = client.call("clone_channel", json!({"channel": kick_channel}))["channel"]
         .as_u64()
         .unwrap();
@@ -775,7 +782,8 @@ fn note_expression_round_trips_through_write_notes_and_get_pattern() {
         "write_notes",
         json!({"pattern": pattern, "channel": channel, "notes": [
             {"start": 0, "length": 96, "key": 60, "release": 0.25, "mod_x": 0.1,
-             "mod_y": 0.9, "glide": "slide", "color": 3, "fine_pitch": -35.0, "group": 4},
+             "mod_y": 0.9, "glide": "slide", "color": 3, "fine_pitch": -35.0, "group": 4,
+             "bend": [[0, 0.0], [48, 2.0]], "pressure": [[0, 0.5]]},
             {"start": 96, "length": 96, "key": 62, "glide": "portamento"}
         ]}),
     );
@@ -786,6 +794,12 @@ fn note_expression_round_trips_through_write_notes_and_get_pattern() {
     assert_eq!(notes[0]["color"], 3);
     assert_eq!(notes[0]["fine_pitch"], -35.0);
     assert_eq!(notes[1]["fine_pitch"], 0.0);
+    assert_eq!(notes[0]["bend"], json!([[0, 0.0], [48, 2.0]]));
+    assert_eq!(notes[0]["pressure"], json!([[0, 0.5]]));
+    assert!(
+        notes[0].get("timbre").is_none(),
+        "empty curves are left out"
+    );
     assert_eq!(notes[0]["group"], 4);
     assert!(
         notes[1].get("group").is_none(),
@@ -805,6 +819,12 @@ fn note_expression_round_trips_through_write_notes_and_get_pattern() {
                "notes": [{"start": 0, "length": 24, "key": 60, "fine_pitch": 121.0}]}),
     );
     assert!(detuned.unwrap_err().contains("fine pitch"));
+    let bent = client.try_call(
+        "write_notes",
+        json!({"pattern": pattern, "channel": channel,
+               "notes": [{"start": 0, "length": 24, "key": 60, "bend": [[9, 0.0], [3, 1.0]]}]}),
+    );
+    assert!(bent.unwrap_err().contains("rising tick order"));
 }
 
 #[test]

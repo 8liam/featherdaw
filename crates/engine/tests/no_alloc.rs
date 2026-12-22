@@ -7,10 +7,12 @@ use assert_no_alloc::{AllocDisabler, assert_no_alloc};
 use std::sync::Arc;
 
 use studio_core::{
-    ArpChord, ArpDirection, ArpSettings, AutomationPoint, AutomationScale, Bpm, ChannelParam,
-    CurveShape, EngineCommand, EngineControl, MixerParam, PlayMode, PreviewRequest, ProcessorBox,
+    ArpChord, ArpDirection, ArpSettings, AutomationPoint, AutomationScale, Bpm, ChannelId,
+    ChannelParam, CurveKey, CurvePoint, CurveShape, EngineCommand, EngineControl, ExpressionKind,
+    MixerParam, NoteCurves, NoteId, PatternId, PlayMode, PreviewRequest, ProcessorBox,
     RenderAutomation, RenderAutomationSpan, RenderAutomationTarget, RenderController,
-    RenderControllerKind, RenderControllerTarget, RenderEffect, RenderSend, RenderSong, Tick,
+    RenderControllerKind, RenderControllerTarget, RenderCurve, RenderEffect, RenderSend,
+    RenderSong, Tick,
 };
 use studio_core::{MAX_MONITOR_ROUTES, MonitorInput, MonitorRoute, PrintCapture};
 use studio_engine::Renderer;
@@ -146,6 +148,29 @@ fn hosted(seed: u64) -> RenderSong {
         let channel = &mut song.channels[index as usize];
         channel.sample = None;
         channel.instrument = Some(index);
+    }
+    // Every note of the synths bends as it sounds.
+    let line = |to: f32| {
+        let point = |at, value| CurvePoint {
+            at: Tick(at),
+            value,
+        };
+        vec![point(0, 0.0), point(48, to)]
+    };
+    song.curves = vec![RenderCurve {
+        key: CurveKey {
+            pattern: PatternId(1),
+            channel: ChannelId(1),
+            note: NoteId(1),
+        },
+        curves: Arc::new(NoteCurves {
+            bend: line(12.0),
+            pressure: line(1.0),
+            timbre: line(1.0),
+        }),
+    }];
+    for note in song.patterns.iter_mut().flat_map(|p| &mut p.notes) {
+        note.curve = (note.channel < INSTRUMENTS).then_some(0);
     }
     // Voice rules: cut groups across samplers and an instrument, mono with
     // portamento, and arpeggios on a sampler and an instrument.
@@ -346,11 +371,19 @@ fn command(step: usize) -> Vec<EngineCommand> {
             buffer: sample(2_000),
             max_frames: (step.is_multiple_of(3)).then_some(500),
         })],
-        2 => vec![EngineCommand::NoteOn {
-            channel,
-            key: 64,
-            velocity: 0.8,
-        }],
+        2 => vec![
+            EngineCommand::NoteOn {
+                channel,
+                key: 64,
+                velocity: 0.8,
+            },
+            EngineCommand::NoteExpression {
+                channel,
+                key: 64,
+                kind: ExpressionKind::ALL[step % ExpressionKind::ALL.len()],
+                value: 0.7,
+            },
+        ],
         3 => vec![EngineCommand::NoteOff {
             channel: (step - 1) as u32 % CHANNELS,
             key: 64,

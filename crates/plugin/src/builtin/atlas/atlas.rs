@@ -268,6 +268,7 @@ impl Segmented for Atlas {
                 self.release_all(true);
             }
             EventKind::Param { id, value } => self.set_param(id, value),
+            EventKind::NoteExpression(_) => {}
             EventKind::PitchBend { value, .. } => self.bend = f64::from(value.clamp(-1.0, 1.0)),
         }
     }

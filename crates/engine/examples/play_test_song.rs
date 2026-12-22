@@ -75,6 +75,7 @@ fn drums(rate: u32, gain: f32) -> RenderSong {
                     pan: 0.0,
                     glide: Default::default(),
                     fine_pitch: 0.0,
+                    curve: None,
                 })
         })
         .collect();
@@ -124,6 +125,7 @@ fn drums(rate: u32, gain: f32) -> RenderSong {
         tempo_map: Default::default(),
         clip_buffers: Vec::new(),
         controllers: Vec::new(),
+        curves: Vec::new(),
     }
 }
 

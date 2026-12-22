@@ -1,6 +1,6 @@
 //! Settings window strings and sizes.
 
-use studio_core::ThemeChoice;
+use studio_core::{MpeMode, ThemeChoice};
 
 pub(super) const TITLE: &str = "Settings";
 pub(super) const WIDTH: f32 = 620.0;
@@ -15,6 +15,8 @@ pub(super) const SAMPLE_RATES: [u32; 6] = [44_100, 48_000, 88_200, 96_000, 176_4
 pub(super) const BUFFER_FRAMES: [u32; 8] = [32, 64, 128, 256, 512, 1024, 2048, 4096];
 pub(super) const AUTOSAVE_MINUTES: [u32; 6] = [1, 2, 5, 10, 15, 30];
 pub(super) const DENOMINATORS: [u32; 6] = [1, 2, 4, 8, 16, 32];
+/// Member bend ranges controllers offer; MCP can set any other.
+pub(super) const MPE_BEND_RANGES: [u32; 6] = [2, 12, 24, 36, 48, 96];
 pub(super) const COUNT_IN_BAR_CHOICES: [u32; 4] = [1, 2, 3, 4];
 
 pub(super) const CANCEL: &str = "Cancel";
@@ -62,7 +64,20 @@ pub(super) const UNKNOWN_LOCATION: &str = "Unavailable";
 pub(super) const TEMPO: &str = "Tempo (BPM)";
 pub(super) const NUMERATOR: &str = "Beats per bar";
 pub(super) const DENOMINATOR: &str = "Beat value";
+pub(super) const MPE_MODE: &str = "MPE controllers";
+pub(super) const MPE_MEMBERS: &str = "MPE note channels (manual zones)";
+pub(super) const MPE_BEND_RANGE: &str = "MPE note bend range (semitones)";
 pub(super) const PPQ: &str = "Timebase (PPQ)";
+
+/// The mode's name in the choice.
+pub(super) const fn mpe_label(mode: MpeMode) -> &'static str {
+    match mode {
+        MpeMode::Auto => "Auto (as the controller announces)",
+        MpeMode::Off => "Off",
+        MpeMode::Lower => "Lower zone (master channel 1)",
+        MpeMode::Upper => "Upper zone (master channel 16)",
+    }
+}
 
 // Info
 pub(super) const INFO_TITLE: &str = "Title";

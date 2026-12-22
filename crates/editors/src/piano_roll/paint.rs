@@ -12,7 +12,7 @@ const MIN_NOTE_LIGHT: f32 = 0.42;
 
 /// `base` (the group 0 face) turned to the note's color group, before
 /// velocity shading.
-pub(crate) fn group_color(note: Note, base: Hsla) -> Hsla {
+pub(crate) fn group_color(note: &Note, base: Hsla) -> Hsla {
     let turn = f32::from(note.expr.color.0) * COLOR_GROUP_HUE_STEP;
     Hsla {
         h: (base.h + turn).fract(),
@@ -20,7 +20,7 @@ pub(crate) fn group_color(note: Note, base: Hsla) -> Hsla {
     }
 }
 
-pub(crate) fn note_color(note: Note, selected: bool, colors: ThemeColors) -> Hsla {
+pub(crate) fn note_color(note: &Note, selected: bool, colors: ThemeColors) -> Hsla {
     if selected {
         colors.note_selected
     } else if note.muted {
@@ -36,7 +36,7 @@ pub(crate) fn note_color(note: Note, selected: bool, colors: ThemeColors) -> Hsl
 
 /// Draws FL's glide marks: a triangle pointing right over a slide note and a
 /// flag at the start of a portamento note.
-pub(crate) fn glide_mark(note: Note, bounds: Bounds<Pixels>, ink: Hsla, window: &mut Window) {
+pub(crate) fn glide_mark(note: &Note, bounds: Bounds<Pixels>, ink: Hsla, window: &mut Window) {
     if bounds.size.width < px(GLIDE_MARK_MIN_WIDTH) {
         return;
     }
@@ -92,9 +92,9 @@ mod tests {
             muted: false,
             expr: NoteExpression::default(),
         };
-        let first = group_color(note, base);
+        let first = group_color(&note, base);
         note.expr.color = NoteColor::new(8);
-        let opposite = group_color(note, base);
+        let opposite = group_color(&note, base);
         assert_eq!(first.l, opposite.l);
         assert!((first.h - opposite.h).abs() > 0.4);
     }

@@ -45,30 +45,42 @@ fn step_preview_accepts_mixed_velocities_and_overlapping_step_hits() {
         id: NoteId(2),
         start: step,
         velocity: 0.3,
-        ..hit
+        ..hit.clone()
     };
     let double = Note {
         id: NoteId(3),
         velocity: 0.6,
-        ..soft
+        ..soft.clone()
     };
-    assert!(plain_lane(&[hit, soft, double]));
+    assert!(plain_lane(&[hit.clone(), soft.clone(), double]));
     // The graph editor's note and shift lanes pitch and delay steps.
-    assert!(plain_lane(&[hit, Note { key: 65, ..soft }]));
     assert!(plain_lane(&[
-        hit,
+        hit.clone(),
+        Note {
+            key: 65,
+            ..soft.clone()
+        }
+    ]));
+    assert!(plain_lane(&[
+        hit.clone(),
         Note {
             start: Tick(step.0 + 1),
-            ..soft
+            ..soft.clone()
         }
     ]));
     // Two keys on one step are a chord, not a step.
-    assert!(!plain_lane(&[hit, Note { key: 65, ..hit }]));
     assert!(!plain_lane(&[
-        hit,
+        hit.clone(),
+        Note {
+            key: 65,
+            ..hit.clone()
+        }
+    ]));
+    assert!(!plain_lane(&[
+        hit.clone(),
         Note {
             length: Tick(1),
-            ..soft
+            ..soft.clone()
         }
     ]));
 }

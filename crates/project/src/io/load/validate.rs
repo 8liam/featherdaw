@@ -17,6 +17,9 @@ use crate::error::ProjectError;
 pub(crate) fn validate(project: &mut Project) -> Result<(), ProjectError> {
     use ProjectError::InvalidProject;
 
+    if !project.mpe.is_valid() {
+        return Err(InvalidProject("MPE setting is out of range"));
+    }
     if !(TEMPO_MIN..=TEMPO_MAX).contains(&project.tempo.0) {
         return Err(InvalidProject("tempo is out of range"));
     }
@@ -189,7 +192,7 @@ pub(crate) fn validate(project: &mut Project) -> Result<(), ProjectError> {
                 {
                     return Err(InvalidProject("note key, velocity, or pan is out of range"));
                 }
-                let expr = note.expr;
+                let expr = &note.expr;
                 if [expr.release, expr.mod_x, expr.mod_y]
                     .iter()
                     .any(|value| !(0.0..=1.0).contains(value))
@@ -199,6 +202,13 @@ pub(crate) fn validate(project: &mut Project) -> Result<(), ProjectError> {
                     return Err(InvalidProject(
                         "note release, modulation, color, or fine pitch is out of range",
                     ));
+                }
+                if expr
+                    .curves
+                    .as_ref()
+                    .is_some_and(|curves| !curves.is_valid())
+                {
+                    return Err(InvalidProject("note curve is out of order or range"));
                 }
                 max_id = max_id.max(note.id.0);
             }
@@ -251,6 +261,11 @@ pub(crate) fn validate(project: &mut Project) -> Result<(), ProjectError> {
                 .iter()
                 .flat_map(|take| take.lanes.iter().flat_map(|lane| lane.notes.iter()));
             for note in notes {
+                if let Some(curves) = &note.expr.curves
+                    && !curves.is_valid()
+                {
+                    return Err(InvalidProject("note curve is out of order or range"));
+                }
                 max_id = max_id.max(note.id.0);
             }
         }

@@ -2,8 +2,8 @@
 
 use studio_core::{
     AutomationTarget, ChannelAutomation, ChannelIcon, ChopGrid, ClipStretch, CurveShape, FadeCurve,
-    Glide, MixerAutomation, PanelKind, PlayMode, ProcessorKey, SOURCE_BPM_SCALE, STRETCH_UNITY_PPM,
-    SlotAutomation, StretchMode, ThemeChoice, TrackMode,
+    Glide, MixerAutomation, MpeMode, PanelKind, PlayMode, ProcessorKey, SOURCE_BPM_SCALE,
+    STRETCH_UNITY_PPM, SlotAutomation, StretchMode, ThemeChoice, TrackMode,
 };
 use studio_engine::{BitDepth, LevelMode, TailMode};
 use studio_plugin::{ParamId, ProcessorKind};
@@ -109,6 +109,28 @@ impl From<CurveShape> for CurveSpec {
             CurveShape::Stairs => Self::Stairs,
             CurveShape::DoubleCurve => Self::Double,
             CurveShape::Pulse => Self::Pulse,
+        }
+    }
+}
+
+impl From<MpeModeSpec> for MpeMode {
+    fn from(spec: MpeModeSpec) -> Self {
+        match spec {
+            MpeModeSpec::Auto => Self::Auto,
+            MpeModeSpec::Off => Self::Off,
+            MpeModeSpec::Lower => Self::Lower,
+            MpeModeSpec::Upper => Self::Upper,
+        }
+    }
+}
+
+impl From<MpeMode> for MpeModeSpec {
+    fn from(mode: MpeMode) -> Self {
+        match mode {
+            MpeMode::Auto => Self::Auto,
+            MpeMode::Off => Self::Off,
+            MpeMode::Lower => Self::Lower,
+            MpeMode::Upper => Self::Upper,
         }
     }
 }

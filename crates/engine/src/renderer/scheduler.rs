@@ -378,6 +378,10 @@ impl Scheduler {
 
 fn start_note(note: &RenderNote, frames: u64, stage: &mut Stage<'_>) {
     let offset = stage.offset;
+    let curve = note
+        .curve
+        .and_then(|index| stage.song.curves.get(index as usize))
+        .map(|curve| curve.key);
     stage.players().schedule(NotePlay {
         channel: note.channel,
         key: note.key,
@@ -388,6 +392,7 @@ fn start_note(note: &RenderNote, frames: u64, stage: &mut Stage<'_>) {
         offset,
         glide: note.glide,
         fine_pitch: note.fine_pitch,
+        curve,
     });
 }
 
