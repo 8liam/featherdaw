@@ -291,6 +291,37 @@ fn live_mode_talks_to_the_app_and_falls_back_when_it_quits() {
     let routed = client.call("assign_free_mixer_track", json!({"channel": copy}));
     assert_eq!(routed["track"], 1);
     assert_eq!(routed["state"]["id"], copy, "readback: {routed}");
+    let first_pattern = client.call("project_snapshot", json!({}))["patterns"][0]["id"]
+        .as_u64()
+        .unwrap();
+    client.call(
+        "fill_steps",
+        json!({"pattern": first_pattern, "channel": copy, "every": 4}),
+    );
+    let reversed = client.call(
+        "transform_steps",
+        json!({"pattern": first_pattern, "channel": copy, "transform": {"kind": "reverse"}}),
+    );
+    assert_eq!(
+        reversed["state"]["lane"]["channel"], copy,
+        "readback: {reversed}"
+    );
+    client.call(
+        "transform_steps",
+        json!({"pattern": first_pattern, "channel": copy,
+               "transform": {"kind": "randomize", "seed": 3}}),
+    );
+    client.call(
+        "set_channel",
+        json!({"channel": copy, "setting": {"setting": "loop_steps", "value": 5}}),
+    );
+    client.call(
+        "set_channel",
+        json!({"channel": copy, "setting": {"setting": "group", "value": "Perc"}}),
+    );
+    let looped = client.call("project_snapshot", json!({}))["channels"][0].clone();
+    assert_eq!(looped["loop_steps"], 5, "{looped}");
+    assert_eq!(looped["group"], "Perc", "{looped}");
     let created = client.call("create_pattern", json!({"name": "Live"}));
     let pattern = created["pattern"].as_u64().unwrap();
     assert_eq!(created["state"]["id"], pattern, "readback: {created}");
@@ -548,6 +579,17 @@ fn live_mode_talks_to_the_app_and_falls_back_when_it_quits() {
         json!({"pattern": pattern, "channel": slicer}),
     );
     assert_eq!(dumped["notes"].as_array().unwrap().len(), 4, "{dumped}");
+    let recut = client.call(
+        "load_slicer_loop",
+        json!({"channel": slicer,
+               "slicing": {"mode": "markers", "starts_secs": [0.0, 0.5]}}),
+    );
+    assert_eq!(recut["starts_secs"], json!([0.0, 0.5]), "{recut}");
+    let shuffled = client.call(
+        "dump_slices",
+        json!({"pattern": pattern, "channel": slicer, "shuffle": 1}),
+    );
+    assert_eq!(shuffled["notes"].as_array().unwrap().len(), 2, "{shuffled}");
     let pads = client.call(
         "add_instrument_channel",
         json!({"processor": "openstudio.pads"}),
@@ -3036,4 +3078,48 @@ fn preset_tools_reach_the_app() {
         log.iter().filter(|seen| *seen == "session").count() >= 3,
         "{log:?}"
     );
+}
+
+#[test]
+fn automation_lfo_fills_and_current_values_reach_the_app() {
+    let sandbox = Sandbox::new();
+    sandbox.write_library_config();
+    let socket = sandbox.config().join(SOCKET_FILE_NAME);
+    let listener = UnixListener::bind(&socket).unwrap();
+    let seen: Seen = Arc::default();
+    let app = fake_app(listener, socket.clone(), Arc::clone(&seen));
+
+    let mut client = Client::spawn(&sandbox);
+    assert_eq!(client.call("connection_status", json!({}))["mode"], "live");
+    let slot = client.call(
+        "add_effect",
+        json!({"track": 1, "processor": "openstudio.delay"}),
+    )["slot"]
+        .as_u64()
+        .unwrap();
+    let owner = json!({"owner": "effect", "slot": slot});
+    let created = client.call(
+        "create_automation",
+        json!({"target": {"target": "processor_param", "owner": owner, "param": 0}}),
+    );
+    let automation = created["automation"].as_u64().unwrap();
+    assert_eq!(created["state"]["automation"]["points"], 2, "{created}");
+    let filled = client.call(
+        "set_automation_points",
+        json!({"automation": automation, "lfo": {
+            "start": 0, "end": 192, "shape": "triangle", "rate": 0.5, "phase": 0.25}}),
+    );
+    assert!(
+        filled["state"]["automation"]["points"].as_u64().unwrap() > 2,
+        "{filled}"
+    );
+    let detail = client.call("get_automation", json!({"automation": automation}));
+    assert_eq!(detail["points"][0]["value"], 1.0, "{detail}");
+    assert_eq!(detail["points"][0]["curve"], "single", "{detail}");
+    client.call("stop", json!({}));
+    app.join().unwrap();
+    let log = seen.lock().unwrap().clone();
+    for expected in ["command:create_automation", "command:set_automation_points"] {
+        assert!(log.iter().any(|seen| seen == expected), "{log:?}");
+    }
 }

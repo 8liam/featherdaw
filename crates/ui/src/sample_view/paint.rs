@@ -59,6 +59,17 @@ pub(super) fn paint(
             colors.accent,
         ));
     }
+    for share in &view.markers {
+        let x = at(*share);
+        let line = size(px(SLICE_WIDTH), height);
+        let grip = size(px(SLICE_GRIP), px(SLICE_GRIP));
+        for (origin, size) in [
+            (point(x, top), line),
+            (point(x - px((SLICE_GRIP - SLICE_WIDTH) / 2.0), top), grip),
+        ] {
+            window.paint_quad(fill(Bounds::new(origin, size), colors.accent));
+        }
+    }
     for share in [view.start, view.end] {
         window.paint_quad(fill(
             Bounds::new(

@@ -1,10 +1,11 @@
 //! The Loop Slicer's saved state: the loop file and where its slices start.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
 use super::super::sample_kit::reference;
+use super::super::sampler::sample_file;
 use super::config::{BLOB_VERSION, MAX_SLICES};
 use crate::StateBlob;
 
@@ -54,6 +55,19 @@ impl SlicerLoop {
         }
     }
 
+    /// This loop cut at other `starts`.
+    pub fn with_starts(&self, starts: &[u64]) -> Self {
+        let mut cut = Self::new(Path::new(&self.path), self.sample_rate, self.frames, starts);
+        cut.path.clone_from(&self.path);
+        cut
+    }
+
+    /// The loop file with a `pack:/` reference resolved, or `None` when the
+    /// pack file is missing.
+    pub fn file(&self) -> Option<PathBuf> {
+        sample_file(&StateBlob(self.path.as_bytes().to_vec()))
+    }
+
     /// The loop saved in `blob`, or `None` for an empty or unreadable blob.
     pub fn from_blob(blob: &StateBlob) -> Option<Self> {
         let parsed: Self = serde_json::from_slice(&blob.0).ok()?;
@@ -78,4 +92,18 @@ impl SlicerLoop {
             |name| name.to_string_lossy().into_owned(),
         )
     }
+}
+
+/// Which slice of `old` each slice of `new` takes its settings from. One
+/// moved marker keeps every slice in its place. Otherwise a slice follows
+/// the old slice its start falls in, so both halves of a split keep the
+/// settings and a removed slice takes its own away.
+pub fn slice_sources(old: &[u64], new: &[u64]) -> Vec<usize> {
+    let moved = old.iter().zip(new).filter(|(a, b)| a != b).count();
+    if old.len() == new.len() && moved <= 1 {
+        return (0..new.len()).collect();
+    }
+    new.iter()
+        .map(|start| old.partition_point(|at| at <= start).saturating_sub(1))
+        .collect()
 }

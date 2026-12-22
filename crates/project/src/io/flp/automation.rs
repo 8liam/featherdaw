@@ -174,6 +174,8 @@ pub(crate) fn shape(mode: u8) -> CurveShape {
         CURVE_HOLD => CurveShape::Hold,
         CURVE_STAIRS => CurveShape::Stairs,
         CURVE_SMOOTH => CurveShape::Smooth,
+        CURVE_PULSE => CurveShape::Pulse,
+        mode if CURVE_DOUBLE.contains(&mode) => CurveShape::DoubleCurve,
         _ => CurveShape::Single,
     }
 }

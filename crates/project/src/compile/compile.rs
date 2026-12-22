@@ -5,15 +5,16 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use studio_core::{
-    AudioClipParams, Bpm, ChannelId, ChannelKind, ClipNeighbors, ClipSource, DEFAULT_ROOT_KEY,
-    MAX_EFFECT_SLOTS, MAX_MIXER_SENDS, MixerTrackIndex, PlaylistTrackId, ProcessorKey, Project,
-    RenderAutomation, RenderAutomationTarget, RenderChannel, RenderClip, RenderClipAudio,
-    RenderClipKind, RenderEffect, RenderMixerTrack, RenderNote, RenderPattern, RenderSend,
-    RenderSong, RenderStereo, STEREO_SEPARATION_MAX, STEREO_SEPARATION_MIN, STRETCH_UNITY_PPM,
-    SampleBuffer, SampleId, SamplePool, TempoMap, Tick,
+    ACCENT_VELOCITY_BOOST, AudioClipParams, Bpm, ChannelId, ChannelKind, ClipNeighbors, ClipSource,
+    DEFAULT_ROOT_KEY, MAX_EFFECT_SLOTS, MAX_MIXER_SENDS, MixerTrackIndex, PlaylistTrackId,
+    ProcessorKey, Project, RenderAutomation, RenderAutomationTarget, RenderChannel, RenderClip,
+    RenderClipAudio, RenderClipKind, RenderEffect, RenderMixerTrack, RenderNote, RenderPattern,
+    RenderSend, RenderSong, RenderStereo, STEREO_SEPARATION_MAX, STEREO_SEPARATION_MIN,
+    STRETCH_UNITY_PPM, SampleBuffer, SampleId, SamplePool, TempoMap, Tick,
 };
 
-use studio_core::rack::swung_start;
+use studio_core::rack::{channel_steps, swung_start};
+use studio_core::time::step_to_tick;
 
 use super::automation::{compile_automation, compile_controllers};
 use super::stretch_cache;
@@ -79,29 +80,48 @@ pub fn compile_song(project: &Project, pool: &SamplePool, slots: &ProcessorSlots
                 let Some(players) = players.get(&lane.channel) else {
                     continue;
                 };
+                let lane_loop = lane_loop_ticks(project, lane.channel, length);
                 for note in &lane.notes {
                     if note.muted {
                         continue;
                     }
-                    for &channel in players {
-                        // Each player follows its own share of the swing.
-                        let mix = project
-                            .channels
-                            .get(channel as usize)
-                            .map_or(0.0, |player| player.voice.clamped().swing_mix);
-                        let swung = swung_start(note.start, project.swing * mix);
-                        notes.push(RenderNote {
-                            // Swing never pushes a step out of the loop.
-                            start: if swung < length { swung } else { note.start },
-                            length: note.length,
-                            channel,
-                            key: note.key,
-                            velocity: note.velocity,
-                            release: note.expr.release,
-                            pan: note.pan,
-                            glide: note.expr.glide,
-                            fine_pitch: note.expr.fine_pitch,
-                        });
+                    // A channel shorter than the pattern repeats its first
+                    // steps; notes past its loop stay silent.
+                    let offsets: Vec<Tick> = match lane_loop {
+                        None => vec![Tick::ZERO],
+                        Some(every) if note.start < every => (0..)
+                            .map(|n: u64| Tick(every.0.saturating_mul(n)))
+                            .take_while(|at| note.start.saturating_add(*at) < length)
+                            .collect(),
+                        Some(_) => Vec::new(),
+                    };
+                    let velocity = if note.expr.accent {
+                        (note.velocity + ACCENT_VELOCITY_BOOST).min(1.0)
+                    } else {
+                        note.velocity
+                    };
+                    for offset in offsets {
+                        let start = note.start.saturating_add(offset);
+                        for &channel in players {
+                            // Each player follows its own share of the swing.
+                            let mix = project
+                                .channels
+                                .get(channel as usize)
+                                .map_or(0.0, |player| player.voice.clamped().swing_mix);
+                            let swung = swung_start(start, project.swing * mix);
+                            notes.push(RenderNote {
+                                // Swing never pushes a step out of the loop.
+                                start: if swung < length { swung } else { start },
+                                length: note.length,
+                                channel,
+                                key: note.key,
+                                velocity,
+                                release: note.expr.release,
+                                pan: note.pan,
+                                glide: note.expr.glide,
+                                fine_pitch: note.expr.fine_pitch,
+                            });
+                        }
                     }
                 }
             }
@@ -181,6 +201,21 @@ pub fn compile_song(project: &Project, pool: &SamplePool, slots: &ProcessorSlots
         clip_buffers: buffers.buffers,
         controllers: compile_controllers(project, &channel_indices, slots),
     }
+}
+
+/// How often a channel's lane repeats in a pattern `length` long: its loop
+/// length when it sets one shorter than the pattern.
+fn lane_loop_ticks(project: &Project, channel: ChannelId, length: Tick) -> Option<Tick> {
+    let channel = project.channel(channel)?;
+    channel.loop_steps?;
+    let pattern = u32::try_from(
+        length
+            .0
+            .div_ceil(studio_core::time::ticks_per_step().0.max(1)),
+    )
+    .unwrap_or(u32::MAX);
+    let every = step_to_tick(u64::from(channel_steps(channel, pattern)));
+    (every < length && every > Tick::ZERO).then_some(every)
 }
 
 /// Prepared audio frames per sample frame, in parts per million.

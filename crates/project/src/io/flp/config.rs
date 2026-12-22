@@ -124,9 +124,12 @@ pub(crate) const AUTOMATION_POINT_TENSION_OFFSET: usize = 16;
 pub(crate) const AUTOMATION_POINT_MODE_OFFSET: usize = 20;
 /// Automation curve modes FeatherDAW has a shape for. Others play as a
 /// single curve.
+/// FL point modes: double curve and its two later variants.
+pub(crate) const CURVE_DOUBLE: [u8; 3] = [1, 8, 12];
 pub(crate) const CURVE_HOLD: u8 = 2;
 pub(crate) const CURVE_STAIRS: u8 = 3;
 pub(crate) const CURVE_SMOOTH: u8 = 10;
+pub(crate) const CURVE_PULSE: u8 = 5;
 /// Bytes of one pattern control point: position, the target's setting and
 /// channel words, then the value.
 pub(crate) const CONTROL_SIZE: usize = 12;

@@ -46,43 +46,32 @@ impl Renderer {
                 .any(|lane| affects_gain(lane.target))
     }
 
-    /// Keep the control rate for curves and also land on every gain breakpoint.
+    /// Keep the control rate for curves and also land on every point, step
+    /// and pulse edge, so jumps play on their own sample.
     pub(super) fn automation_interval(&self) -> usize {
         let mut frames = AUTOMATION_INTERVAL_FRAMES;
-        for lane in self
-            .song
-            .automation
-            .iter()
-            .filter(|lane| affects_gain(lane.target))
-        {
+        let position = self.transport.position() + FRAME_EPSILON / self.transport.frames_per_tick();
+        for lane in &self.song.automation {
             let next = lane
                 .spans
                 .partition_point(|span| self.transport.due(span.start.0));
-            let mut consider = |tick| {
-                let until = self.transport.frames_until(tick);
+            let mut consider = |until: i64| {
                 if until > 0 {
                     frames = frames.min(until as usize);
                 }
             };
             if let Some(span) = lane.spans.get(next) {
-                consider(span.start.0);
+                consider(self.transport.frames_until(span.start.0));
             }
             if let Some(span) = next.checked_sub(1).and_then(|at| lane.spans.get(at))
                 && !self.transport.due(span.end.0)
             {
-                let origin = span.start.0;
-                let offset = span.offset.0;
-                let tick_of = |point: &studio_core::AutomationPoint| {
-                    origin.saturating_add(point.time.0.saturating_sub(offset))
-                };
-                let next = span
-                    .points
-                    .partition_point(|point| self.transport.due(tick_of(point)));
-                if let Some(point) = span.points.get(next) {
-                    consider(tick_of(point).min(span.end.0));
-                } else {
-                    consider(span.end.0);
-                }
+                let origin = span.start.0 as f64 - span.offset.0 as f64;
+                let change = studio_core::next_change(&span.points, position - origin)
+                    .map_or(span.end.0 as f64, |time| {
+                        (origin + time).min(span.end.0 as f64)
+                    });
+                consider(self.transport.frames_until_exact(change));
             }
         }
         frames
@@ -91,16 +80,13 @@ impl Renderer {
     /// Moves every automated target to its value at the playhead. A changed
     /// processor value is queued at `offset` inside the block.
     pub(super) fn automate(&mut self, offset: usize) {
-        let position = self.transport.position();
+        // A frame that lands on a jump reads the value after it, despite
+        // rounding.
+        let tick = self.transport.position() + FRAME_EPSILON / self.transport.frames_per_tick();
         let mut gains = false;
         for index in 0..self.song.automation.len() {
             let lane = &self.song.automation[index];
             let target = lane.target;
-            let tick = if affects_gain(target) {
-                position + FRAME_EPSILON / self.transport.frames_per_tick()
-            } else {
-                position
-            };
             let Some(value) = lane.value_at(tick) else {
                 continue;
             };

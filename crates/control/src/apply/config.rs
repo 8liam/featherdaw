@@ -67,6 +67,8 @@ pub(super) mod labels {
     pub const CLONE_CHANNEL: &str = "Clone channel";
     pub const MOVE_CHANNEL: &str = "Move channel";
     pub const FILL_STEPS: &str = "Fill steps";
+    /// `transform_steps`.
+    pub const TRANSFORM_STEPS: &str = "Transform steps";
     pub const ASSIGN_FREE_MIXER_TRACK: &str = "Assign free mixer track";
     pub const LOAD_SLICER_LOOP: &str = "Load loop";
     pub const LOAD_DRUM_PAD: &str = "Load pad sample";
@@ -78,6 +80,19 @@ pub(super) mod labels {
     pub const LINK_CONTROLLER_TARGET: &str = "Link controller";
     pub const UNLINK_CONTROLLER_TARGET: &str = "Unlink controller";
     pub const DELETE_CONTROLLER: &str = "Delete controller";
+}
+
+/// Names and ranges of the loop slicing settings.
+pub(super) mod slicing {
+    use std::ops::RangeInclusive;
+
+    pub const SENSITIVITY: &str = "sensitivity";
+    pub const SENSITIVITY_RANGE: RangeInclusive<f64> = 0.0..=1.0;
+    pub const MIN_LENGTH: &str = "min_length_ms";
+    pub const MIN_LENGTH_RANGE: RangeInclusive<f64> = 20.0..=5_000.0;
+    pub const BEATS: &str = "beats";
+    pub const BEATS_RANGE: RangeInclusive<f64> = 0.0625..=64.0;
+    pub const MS_PER_SEC: f64 = 1_000.0;
 }
 
 /// `openstudio.sampler` parameters a sampler channel sets when it becomes

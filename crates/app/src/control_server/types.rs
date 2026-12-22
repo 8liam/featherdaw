@@ -42,6 +42,14 @@ impl Change {
             Self::Batch { commands, .. } => commands,
         }
     }
+
+    /// Every command in the change, to fill in before it applies.
+    pub(crate) fn commands_mut(&mut self) -> &mut [Command] {
+        match self {
+            Self::One(command) => std::slice::from_mut(command),
+            Self::Batch { commands, .. } => commands,
+        }
+    }
 }
 
 /// A request handled on the main thread.

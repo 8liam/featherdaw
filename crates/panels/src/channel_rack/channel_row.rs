@@ -10,6 +10,7 @@ use gpui::{
     Window, div, prelude::FluentBuilder as _, px,
 };
 use studio_core::config::{CHANNEL_VOLUME_MAX, DEFAULT_CHANNEL_VOLUME, MAX_MIXER_TRACKS};
+use studio_core::rack::channel_steps;
 use studio_core::{
     AutomationTarget, Channel, ChannelAutomation, ChannelField, ChannelId, ChannelKind,
     ChannelParam, Edit, EngineCommand, MixerTrackIndex,
@@ -117,14 +118,15 @@ impl ChannelRack {
                 cx.notify();
             });
         }
-        if grid.read(cx).needs_update(revision, steps, &preview) {
+        let counts = (steps, channel_steps(&channel, steps));
+        if grid.read(cx).needs_update(revision, counts, &preview) {
             grid.update(cx, |grid, cx| {
                 let project = AppState::global(cx).project.read(cx).project();
                 let notes = project
                     .pattern(pattern)
                     .and_then(|pattern| pattern.lane(id))
                     .map_or(&[][..], |lane| lane.notes.as_slice());
-                grid.sync(revision, steps, notes, preview);
+                grid.sync(revision, counts, notes, preview);
                 cx.notify();
             });
         }
@@ -494,6 +496,8 @@ pub(super) fn row_channel(channel: &Channel) -> Channel {
         voice: channel.voice,
         icon: channel.icon,
         mute_locked: channel.mute_locked,
+        loop_steps: channel.loop_steps,
+        group: channel.group.clone(),
     }
 }
 

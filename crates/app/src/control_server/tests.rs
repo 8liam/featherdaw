@@ -407,6 +407,29 @@ fn rack_commands_change_the_live_project(cx: &mut TestAppContext) {
                     index: 1,
                 }),
             ),
+            request(
+                7,
+                RequestPayload::Command(Command::TransformSteps {
+                    pattern,
+                    channel: source,
+                    transform: studio_control::StepOpSpec::Shift { by: 1 },
+                    key: None,
+                }),
+            ),
+            request(
+                8,
+                RequestPayload::Command(Command::SetChannel {
+                    channel: source,
+                    setting: studio_control::ChannelSetting::LoopSteps(Some(6)),
+                }),
+            ),
+            request(
+                9,
+                RequestPayload::Command(Command::SetChannel {
+                    channel: source,
+                    setting: studio_control::ChannelSetting::Group(Some("Drums".into())),
+                }),
+            ),
         ],
         cx,
     );
@@ -425,7 +448,14 @@ fn rack_commands_change_the_live_project(cx: &mut TestAppContext) {
         assert_eq!(project.swing, 0.5);
         let step = studio_core::time::ticks_per_step().0;
         let lane = project.patterns[0].lane(source).unwrap();
-        assert_eq!(lane.notes[0].start.0, step, "fill starts at the offset");
+        assert_eq!(
+            lane.notes[0].start.0,
+            2 * step,
+            "fill starts at the offset and the shift moves it one step"
+        );
+        let channel = project.channel(source).unwrap();
+        assert_eq!(channel.loop_steps, Some(6));
+        assert_eq!(channel.group.as_deref(), Some("Drums"));
         assert_eq!(project.channels[0].id, copy);
         assert_eq!(project.channels[1].id, source);
         assert_ne!(project.channels[1].mixer_track.0, 0);
@@ -490,7 +520,7 @@ fn slicer_and_pad_commands_change_the_live_project(cx: &mut TestAppContext) {
                 4,
                 RequestPayload::Command(Command::LoadSlicerLoop {
                     channel: slicer,
-                    sample: loop_path.clone(),
+                    sample: Some(loop_path.clone()),
                     slicing: SliceSpec::Grid { slices: 8 },
                 }),
             ),
@@ -499,6 +529,7 @@ fn slicer_and_pad_commands_change_the_live_project(cx: &mut TestAppContext) {
                 RequestPayload::Command(Command::DumpSlices {
                     pattern,
                     channel: slicer,
+                    shuffle: Some(3),
                 }),
             ),
             request(
@@ -517,6 +548,16 @@ fn slicer_and_pad_commands_change_the_live_project(cx: &mut TestAppContext) {
                     sample: loop_path.clone(),
                 }),
             ),
+            request(
+                8,
+                RequestPayload::Command(Command::LoadSlicerLoop {
+                    channel: slicer,
+                    sample: None,
+                    slicing: SliceSpec::Markers {
+                        starts_secs: vec![0.0, 0.25, 0.5],
+                    },
+                }),
+            ),
         ],
         cx,
     );
@@ -526,15 +567,20 @@ fn slicer_and_pad_commands_change_the_live_project(cx: &mut TestAppContext) {
     assert!(matches!(ok(&replies[2]), Response::NotesWritten { notes, .. } if notes.len() == 8));
     assert!(matches!(ok(&replies[3]), Response::Done));
     assert!(matches!(ok(&replies[4]), Response::Done));
+    assert!(
+        matches!(ok(&replies[5]), Response::LoopSliced { starts_secs, .. } if starts_secs == &[0.0, 0.25, 0.5])
+    );
     cx.update(|cx| {
         let project = AppState::global(cx).project.read(cx).project();
         let blob = |id| &project.channel(id).unwrap().processor().unwrap().state.blob;
-        assert_eq!(SlicerLoop::from_blob(blob(slicer)).unwrap().starts.len(), 8);
+        assert_eq!(SlicerLoop::from_blob(blob(slicer)).unwrap().starts.len(), 3);
         let kit = PadKit::from_blob(blob(pads)).unwrap();
         assert_eq!(kit.pad_name(3).as_deref(), Some("Break - 140 BPM.wav"));
         assert_eq!(sample_name(blob(grain)), "Break - 140 BPM.wav");
         let lane = project.pattern(pattern).unwrap().lane(slicer).unwrap();
         assert_eq!(lane.notes.len(), 8);
+        // Shuffled: the keys no longer climb with the notes.
+        assert!(!lane.notes.is_sorted_by_key(|note| note.key));
     });
 }
 
@@ -2287,6 +2333,106 @@ fn send_and_effect_slot_automation_reaches_the_store(cx: &mut TestAppContext) {
             ]
         );
     });
+}
+
+#[gpui::test]
+fn processor_automation_starts_at_the_param_value_and_takes_an_lfo(cx: &mut TestAppContext) {
+    use studio_control::{LfoFillSpec, LfoShapeSpec, ProcessorOwner};
+    use studio_core::{CurveShape, MixerTrackIndex, Tick};
+
+    init(cx);
+    let (_dir, server, queue) = start();
+    let hello = |id| {
+        request(
+            id,
+            RequestPayload::Hello {
+                protocol_version: PROTOCOL_VERSION,
+            },
+        )
+    };
+    let command = |command| RequestPayload::Command(command);
+    let replies = exchange(
+        &server,
+        &queue,
+        vec![
+            hello(1),
+            request(
+                2,
+                command(Command::AddEffect {
+                    track: MixerTrackIndex(1),
+                    processor: "openstudio.delay".into(),
+                    index: None,
+                }),
+            ),
+        ],
+        cx,
+    );
+    let Response::EffectAdded { slot } = ok(&replies[1]) else {
+        panic!("expected a slot, got {:?}", replies[1]);
+    };
+    let owner = ProcessorOwner::Effect { slot: *slot };
+    let replies = exchange(
+        &server,
+        &queue,
+        vec![
+            hello(3),
+            request(
+                4,
+                command(Command::CreateAutomation {
+                    name: None,
+                    target: AutomationTargetSpec::ProcessorParam { owner, param: 0 },
+                    points: Vec::new(),
+                    place: None,
+                    pattern: None,
+                }),
+            ),
+        ],
+        cx,
+    );
+    let Response::AutomationCreated { automation, .. } = ok(&replies[1]) else {
+        panic!("expected an envelope, got {:?}", replies[1]);
+    };
+    let automation = *automation;
+    let lfo = LfoFillSpec {
+        start: Tick(0),
+        end: Tick(192),
+        shape: LfoShapeSpec::Saw,
+        rate: 1.0,
+        amplitude: None,
+        center: None,
+        phase: None,
+        tension: None,
+    };
+    let replies = exchange(
+        &server,
+        &queue,
+        vec![
+            hello(5),
+            request(
+                6,
+                command(Command::SetAutomationPoints {
+                    automation,
+                    points: Vec::new(),
+                    lfo: Some(lfo),
+                }),
+            ),
+        ],
+        cx,
+    );
+    ok(&replies[1]);
+    cx.update(|cx| {
+        let project = AppState::global(cx).project.read(cx).project();
+        let points = &project.automation(automation).unwrap().points;
+        // A saw of two cycles (rise, drop, rise, top), then the bar end
+        // still at the delay's own value.
+        let values: Vec<f32> = points.iter().map(|point| point.value).collect();
+        assert_eq!(values[..4], [0.0, 1.0, 0.0, 1.0], "{points:?}");
+        assert_eq!(points.len(), 5, "{points:?}");
+        assert_eq!(points[4].time, Tick(384), "{points:?}");
+        assert!(values[4] > 0.0 && values[4] < 1.0, "{points:?}");
+        assert!(points.iter().all(|point| point.shape == CurveShape::Single));
+    });
+    assert!(undo_steps(cx) >= 3);
 }
 
 #[gpui::test]

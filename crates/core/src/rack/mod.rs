@@ -4,6 +4,7 @@
 mod ops;
 mod steps;
 mod swing;
+mod transform;
 
 #[cfg(test)]
 mod tests;
@@ -14,3 +15,4 @@ pub use ops::{
 };
 pub use steps::{lane_key, melodic_lane, plain_lane, step_cell, step_index, step_shift};
 pub use swing::swung_start;
+pub use transform::{StepTransform, channel_steps, transform_steps};

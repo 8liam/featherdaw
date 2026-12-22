@@ -53,6 +53,12 @@ pub enum CurveShape {
     Smooth,
     /// Equal steps. Tension sets how many.
     Stairs,
+    /// Two mirrored curves meeting half way, an S or its inverse. Tension
+    /// bends both; zero tension is a straight line.
+    DoubleCurve,
+    /// A square wave between the start and end values, ending on the end
+    /// value. Tension sets how many pulses, as stairs sets steps.
+    Pulse,
 }
 
 /// What an automation clip drives.
