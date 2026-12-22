@@ -116,11 +116,11 @@ pub fn tool_specs() -> Vec<ToolSpec> {
     fn schema<T: schemars::JsonSchema>() -> serde_json::Value {
         serde_json::to_value(schemars::schema_for!(T)).unwrap_or_default()
     }
-    let described = |text: &str| format!("{text}{LOOP}");
+    let described = |text: &str| format!("{text}{LOOP_POINTER}");
     vec![
         ToolSpec {
             name: ANALYZE,
-            description: described(ANALYZE_DESCRIPTION),
+            description: format!("{ANALYZE_DESCRIPTION}{LOOP}"),
             input_schema: schema::<AnalyzeRequest>(),
         },
         ToolSpec {
