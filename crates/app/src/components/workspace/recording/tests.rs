@@ -62,7 +62,7 @@ fn notes_record_with_or_without_quantization_and_undo(cx: &mut TestAppContext) {
                     cx,
                 )
                 .unwrap();
-            let note = store
+            let note = &store
                 .project()
                 .pattern(pattern)
                 .unwrap()

@@ -8,6 +8,10 @@ use std::time::Instant;
 use midir::{Ignore, MidiInput, MidiInputConnection, MidiOutput, MidiOutputConnection};
 use studio_plugin::pitch_bend_from_midi;
 
+/// Events waiting for the UI thread. Losing one releases every held note,
+/// and an MPE controller sends thousands a second.
+const QUEUE_CAPACITY: usize = 8192;
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Message {
     NoteOn {
@@ -24,6 +28,8 @@ pub(crate) enum Message {
         /// The 14-bit value, 0 to 16383; 8192 is centered.
         raw: u16,
     },
+    /// Channel pressure, 0.0 to 1.0.
+    Pressure(f32),
     /// Any control change except sustain and the all-notes-off messages.
     Controller {
         cc: u8,
@@ -32,8 +38,14 @@ pub(crate) enum Message {
 }
 
 pub(crate) fn parse(data: &[u8]) -> Option<(u8, Message)> {
-    let &[status, key, value] = data else {
-        return None;
+    let (status, key, value) = match *data {
+        // Channel pressure is the one message read here with one data byte.
+        [status @ 0xd0..=0xdf, pressure @ 0..=127] => {
+            let pressure = f32::from(pressure) / 127.0;
+            return Some((status & 0x0f, Message::Pressure(pressure)));
+        }
+        [status, key, value] => (status, key, value),
+        _ => return None,
     };
     if key > 127 || value > 127 {
         return None;
@@ -84,7 +96,7 @@ pub(crate) struct Inputs {
 
 impl Inputs {
     pub(crate) fn new(selected: Option<Vec<String>>) -> (Self, async_channel::Receiver<Event>) {
-        let (sender, receiver) = async_channel::bounded(1024);
+        let (sender, receiver) = async_channel::bounded(QUEUE_CAPACITY);
         (
             Self {
                 sender,
@@ -263,6 +275,8 @@ mod tests {
             Some((2, Message::Controller { cc: 7, value: 100 }))
         );
         assert_eq!(parse(&[0xb2, 123, 0]), Some((2, Message::AllNotesOff)));
+        assert_eq!(parse(&[0xd4, 127]), Some((4, Message::Pressure(1.0))));
+        assert_eq!(parse(&[0xd4, 200]), None);
         assert_eq!(parse(&[0x91, 60]), None);
         assert_eq!(parse(&[0x91, 60, 255]), None);
         assert_eq!(parse(&[0xf0, 0, 0]), None);
