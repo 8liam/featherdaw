@@ -9,6 +9,7 @@ mod convolver;
 mod crusher;
 mod deesser;
 mod delay;
+mod descant;
 mod display;
 mod distortion;
 mod doubler;
@@ -118,6 +119,7 @@ pub use convolver::{
 pub use crusher::CRUSHER_ID;
 pub use deesser::DEESSER_ID;
 pub use delay::DELAY_ID;
+pub use descant::DESCANT_ID;
 pub use distortion::DISTORTION_ID;
 pub use doubler::DOUBLER_ID;
 pub use drawbar::DRAWBAR_ID;
@@ -274,6 +276,7 @@ pub fn factories() -> Vec<Arc<dyn ProcessorFactory>> {
         Arc::new(filament::factory()),
         Arc::new(weave::effect_factory()),
         Arc::new(weave::synth_factory()),
+        Arc::new(descant::factory()),
     ]
 }
 
@@ -323,6 +326,7 @@ pub fn layout_spec(processor: &str) -> Option<LayoutSpec> {
         PITCH_CORRECTOR_ID => pitch_corrector::layout(),
         FORMANT_ID => formant::layout(),
         TUNER_ID => tuner::layout(),
+        DESCANT_ID => descant::layout(),
         CHORUS_ID => chorus::layout(),
         CONVOLVER_ID => convolver::layout(),
         CRUSHER_ID => crusher::layout(),

@@ -186,8 +186,20 @@ pub enum Readout {
     /// Gain meters of a dynamics or volume-shaping effect, and where its
     /// drawn cycle is playing.
     Gain(GainReadout),
+    /// The pitches a harmonizer hears and sings.
+    Harmony(HarmonyReading),
     /// Where each envelope of a slot-switching effect plays.
     Slots(SlotReadout),
+}
+
+/// What a harmonizer hears and sings. `None` is no clear pitch, or a silent
+/// voice.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct HarmonyReading {
+    /// The lead, as it comes in.
+    pub lead: Option<PitchReading>,
+    /// Each harmony voice.
+    pub voices: [Option<PitchReading>; crate::config::HARMONY_VOICES],
 }
 
 /// The playing slot of a time and a volume envelope.

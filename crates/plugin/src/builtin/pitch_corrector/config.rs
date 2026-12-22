@@ -41,13 +41,13 @@ pub(super) const NOTE_PARAM_NAMES: [&str; 12] = [
 ];
 
 /// One scale: its menu label and the semitones above the key it allows.
-pub(super) struct Scale {
-    pub(super) label: &'static str,
+pub(in crate::builtin) struct Scale {
+    pub(in crate::builtin) label: &'static str,
     pub(super) steps: &'static [u8],
 }
 
 /// Scale choices, in menu order. Saved by index: only append.
-pub(super) const SCALES: [Scale; 13] = [
+pub(in crate::builtin) const SCALES: [Scale; 13] = [
     Scale {
         label: "Chromatic",
         steps: &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11],
@@ -188,11 +188,6 @@ pub(super) const LOW_LATENCY_FORMANT_SECONDS: f64 = 0.005;
 pub(super) const HIGH_SHIFT: u32 = 32;
 /// A packed readout word that holds nothing.
 pub(super) const NO_READING: u64 = 0;
-/// Semitones the input must move past the midpoint before the target note
-/// changes, so a note held between two others does not flutter.
-pub(super) const NOTE_HYSTERESIS: f64 = 0.15;
 /// Time constant in ms of the slow pitch that humanize measures vibrato
 /// and drift against.
 pub(super) const HUMANIZE_SMOOTHING_MS: f64 = 150.0;
-/// Notes looked at on each side of the input when searching the scale.
-pub(super) const NOTE_SEARCH: i32 = 7;
