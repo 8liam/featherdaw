@@ -3509,6 +3509,132 @@ fn edit_audio_file_writes_a_new_wav_and_places_it() {
 }
 
 #[test]
+fn edit_audio_file_cleans_loops_and_repoints_clips_and_samplers() {
+    let sandbox = Sandbox::new();
+    let tone = sandbox.write_tone("Tone.wav", 220.0, 0.5, 4.0);
+    sandbox.write_library_config();
+    let mut client = Client::spawn(&sandbox);
+    let track = client.call("project_snapshot", json!({}))["tracks"][0]["id"].clone();
+    let place = |client: &mut Client, start: u64| {
+        client.call(
+            "place_audio_clip",
+            json!({"track": track, "sample": tone, "start": start}),
+        )["clip"]
+            .clone()
+    };
+    let (first, second) = (place(&mut client, 0), place(&mut client, 768));
+    let sampler = client.call("add_sampler_channel", json!({"sample": tone}))["channel"].clone();
+
+    // The default folder is beside the project, so it must be saved.
+    let trim = json!([{"op": "trim", "range": {"start": 0, "end": 6000}}]);
+    let unsaved = client.try_call(
+        "edit_audio_file",
+        json!({"ops": trim, "replace": {"clip": first}}),
+    );
+    assert!(unsaved.is_err(), "{unsaved:?}");
+    let project = sandbox.path("song.osp");
+    client.call("save_project", json!({"path": project}));
+
+    // No source: the clip's own file is read. Only that clip changes, and it
+    // is cut to the shorter audio.
+    let edited = client.call(
+        "edit_audio_file",
+        json!({"ops": trim, "replace": {"clip": first}}),
+    );
+    let samples = sandbox.path("Samples");
+    assert_eq!(
+        edited["path"],
+        json!(samples.join("Tone edit.wav")),
+        "{edited}"
+    );
+    assert_eq!(edited["frames"], 6000);
+    let snapshot = client.call("project_snapshot", json!({}));
+    let clip = |snapshot: &Value, id: &Value| {
+        snapshot["clips"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|clip| clip["id"] == *id)
+            .unwrap_or_else(|| panic!("{snapshot}"))
+            .clone()
+    };
+    let (changed, kept) = (clip(&snapshot, &first), clip(&snapshot, &second));
+    assert!(
+        changed["length"].as_u64() < kept["length"].as_u64(),
+        "{changed} {kept}"
+    );
+    assert_ne!(changed["source"]["channel"], kept["source"]["channel"]);
+    client.call("undo", json!({}));
+    let undone = clip(&client.call("project_snapshot", json!({})), &first);
+    assert_eq!(undone["source"]["channel"], kept["source"]["channel"]);
+
+    // Every new op, on the sampler, with a second numbered file.
+    let edited = client.call(
+        "edit_audio_file",
+        json!({
+            "snap": true,
+            "replace": {"channel": sampler},
+            "ops": [
+                {"op": "remove_dc"},
+                {"op": "learn_noise", "range": {"start": 0, "end": 4000}},
+                {"op": "reduce_noise", "amount": 0.0},
+                {"op": "crossfade_loop", "fade": 1000},
+                {"op": "fade_in", "range": {"start": 0, "end": 500}, "curve": "s_curve"},
+                {"op": "normalize", "lufs": -18.0}
+            ]
+        }),
+    );
+    assert_eq!(
+        edited["path"],
+        json!(samples.join("Tone edit 2.wav")),
+        "{edited}"
+    );
+    assert_eq!(edited["frames"], 23000);
+    let snapshot = client.call("project_snapshot", json!({}));
+    let channel = snapshot["channels"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|channel| channel["id"] == sampler)
+        .unwrap()
+        .to_string();
+    assert!(channel.contains("Tone edit 2.wav"), "{channel}");
+
+    for (arguments, message) in [
+        (json!({"ops": []}), "give source"),
+        (
+            json!({"ops": [{"op": "normalize", "lufs": -14.0, "peak_db": 0.0}],
+                   "replace": {"channel": sampler}}),
+            "not both",
+        ),
+        (
+            json!({"ops": [{"op": "reduce_noise"}], "replace": {"channel": sampler}}),
+            "learn the noise",
+        ),
+        (
+            json!({"ops": [], "replace": {"channel": sampler},
+                   "place": {"track": track, "start": 0}}),
+            "not both",
+        ),
+        (json!({"ops": [], "replace": {"clip": 999_999}}), "999999"),
+    ] {
+        let refused = client.try_call("edit_audio_file", arguments).unwrap_err();
+        assert!(refused.contains(message), "{refused}");
+    }
+    assert!(!samples.join("Tone edit 3.wav").exists());
+
+    // The same swap without an edit, as a batch command.
+    client.call(
+        "apply_batch",
+        json!({"commands": [
+            {"op": "replace_sample", "target": {"channel": sampler}, "sample": tone}
+        ]}),
+    );
+    let snapshot = client.call("project_snapshot", json!({})).to_string();
+    assert!(!snapshot.contains("Tone edit 2.wav"), "{snapshot}");
+}
+
+#[test]
 fn visualizer_effects_are_added_tuned_and_pass_audio_through() {
     let sandbox = Sandbox::new();
     let tone = sandbox.write_tone("Tone.wav", 330.0, 1.0, 1.0);

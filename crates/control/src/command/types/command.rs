@@ -14,7 +14,7 @@ use super::note_tools::{NoteFilterSpec, NoteTool};
 use crate::model::{
     AutomationTargetSpec, ChopGridSpec, ClipStretchSpec, EncoderModeSpec, FadeCurveSpec,
     LinkCurveSpec, LinkSourceSpec, LinkTargetSpec, MarkerActionSpec, MpeModeSpec, ProcessorOwner,
-    StretchModeSpec,
+    SampleTargetSpec, StretchModeSpec,
 };
 use crate::view::ClipSourceView;
 
@@ -875,6 +875,14 @@ pub enum Command {
         group: u32,
         /// Take index, from 0 (the first pass).
         take: u32,
+    },
+    /// Point an audio clip or a sampler at another audio file. Clips longer
+    /// than the new audio are cut to it.
+    ReplaceSample {
+        /// What plays the file.
+        target: SampleTargetSpec,
+        /// Absolute path to an audio file.
+        sample: PathBuf,
     },
     /// Create an internal controller: peak (mixer track level), envelope
     /// (drawn envelope restarted by a channel's notes), keyboard (a channel's

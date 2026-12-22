@@ -214,6 +214,7 @@ fn command_samples(command: &Command) -> Option<&Path> {
     match command {
         Command::AddSamplerChannel { sample, .. }
         | Command::PlaceAudioClip { sample, .. }
+        | Command::ReplaceSample { sample, .. }
         | Command::LoadSlicerLoop {
             sample: Some(sample),
             ..
@@ -308,8 +309,11 @@ pub fn check_request(
         }
         RequestPayload::Live(LiveCommand::OpenAudioEditor { path }) => vec![path.as_path()],
         RequestPayload::Session(SessionCommand::EditAudioFile(spec)) => {
-            check_output(&spec.output, RENDER_EXTENSION)?;
-            vec![spec.source.as_path()]
+            if let Some(output) = &spec.output {
+                check_output(output, RENDER_EXTENSION)?;
+            }
+            // Without a source the project's own file is read.
+            spec.source.iter().map(PathBuf::as_path).collect()
         }
         RequestPayload::Session(SessionCommand::SaveTemplate { name }) => {
             return Ok(studio_project::check_template_name(name)?);

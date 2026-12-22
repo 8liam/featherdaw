@@ -15,6 +15,7 @@ hound.workspace = true
 oxivorbis.workspace = true
 rusty_mp3.workspace = true
 postcard.workspace = true
+realfft.workspace = true
 rubato.workspace = true
 serde.workspace = true
 symphonia.workspace = true

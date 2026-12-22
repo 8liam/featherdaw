@@ -1,30 +1,38 @@
 //! The edit operations.
 
-use super::config::{DB_PER_DECADE, DEFAULT_NORMALIZE_DB};
-use super::error::AudioEditError;
-use super::types::{AudioDoc, EditOp, FrameRange};
+use studio_core::{FadeCurve, fade_gain};
 
-/// Applies `op` to `doc`. Cut and copy fill `clipboard`; paste reads it.
-/// On an error neither changes.
+use super::config::{DB_PER_DECADE, DEFAULT_NORMALIZE_DB, NOISE_WINDOW};
+use super::error::AudioEditError;
+use super::noise::NoiseProfile;
+use super::types::{AudioDoc, EditMemory, EditOp, FrameRange};
+use crate::integrated_loudness_channels;
+
+/// Applies `op` to `doc`. Cut and copy fill the clipboard in `memory` and
+/// paste reads it; learning and reducing noise share the profile there. On
+/// an error neither changes.
 pub fn apply_op(
     doc: &mut AudioDoc,
-    clipboard: &mut Option<AudioDoc>,
+    memory: &mut EditMemory,
     op: &EditOp,
 ) -> Result<(), AudioEditError> {
     match *op {
         EditOp::Cut { range } => {
             check_range(doc, range)?;
             check_leaves_audio(doc, range.len())?;
-            *clipboard = Some(slice(doc, range));
+            memory.clipboard = Some(slice(doc, range));
             remove(doc, range);
         }
         EditOp::Copy { range } => {
             check_range(doc, range)?;
-            *clipboard = Some(slice(doc, range));
+            memory.clipboard = Some(slice(doc, range));
         }
         EditOp::Paste { at } => {
             check_position(doc, at)?;
-            let clip = clipboard.as_ref().ok_or(AudioEditError::EmptyClipboard)?;
+            let clip = memory
+                .clipboard
+                .as_ref()
+                .ok_or(AudioEditError::EmptyClipboard)?;
             let planes = match_channels(clip, doc.planes.len());
             for (plane, insert) in doc.planes.iter_mut().zip(planes) {
                 plane.splice(at..at, insert);
@@ -55,6 +63,54 @@ pub fn apply_op(
                 each(doc, range, |_, _, sample| *sample *= gain);
             }
         }
+        EditOp::NormalizeLoudness { range, lufs } => {
+            check_range(doc, range)?;
+            let target = level(lufs)?;
+            let planes: Vec<&[f32]> = doc
+                .planes
+                .iter()
+                .map(|plane| plane.get(range.start..range.end).unwrap_or(&[]))
+                .collect();
+            let measured = integrated_loudness_channels(&planes, doc.sample_rate)
+                .ok_or(AudioEditError::NoLoudness)?;
+            let gain = target / level(measured)?;
+            each(doc, range, |_, _, sample| *sample *= gain);
+        }
+        EditOp::RemoveDc { range } => {
+            check_range(doc, range)?;
+            for plane in &mut doc.planes {
+                if let Some(part) = plane.get_mut(range.start..range.end) {
+                    let sum: f64 = part.iter().map(|sample| f64::from(*sample)).sum();
+                    let mean = (sum / part.len() as f64) as f32;
+                    part.iter_mut().for_each(|sample| *sample -= mean);
+                }
+            }
+        }
+        EditOp::CrossfadeLoop { range, fade } => {
+            check_range(doc, range)?;
+            crossfade_loop(doc, range, fade)?;
+        }
+        EditOp::LearnNoise { range } => {
+            check_range(doc, range)?;
+            if range.len() < NOISE_WINDOW {
+                return Err(AudioEditError::NoiseTooShort {
+                    frames: range.len(),
+                    needed: NOISE_WINDOW,
+                });
+            }
+            memory.noise = Some(NoiseProfile::learn(&doc.planes, range));
+        }
+        EditOp::ReduceNoise { range, amount } => {
+            check_range(doc, range)?;
+            if !(0.0..=1.0).contains(&amount) {
+                return Err(AudioEditError::NoiseAmount(amount));
+            }
+            let noise = memory
+                .noise
+                .as_ref()
+                .ok_or(AudioEditError::NoNoiseProfile)?;
+            noise.reduce(&mut doc.planes, range, amount);
+        }
         EditOp::Reverse { range } => {
             check_range(doc, range)?;
             for plane in &mut doc.planes {
@@ -63,14 +119,16 @@ pub fn apply_op(
                 }
             }
         }
-        EditOp::FadeIn { range } => {
-            check_range(doc, range)?;
-            each(doc, range, |index, len, sample| *sample *= ramp(index, len));
-        }
-        EditOp::FadeOut { range } => {
+        EditOp::FadeIn { range, curve } => {
             check_range(doc, range)?;
             each(doc, range, |index, len, sample| {
-                *sample *= 1.0 - ramp(index, len);
+                *sample *= fade_gain(curve, ramp(index, len));
+            });
+        }
+        EditOp::FadeOut { range, curve } => {
+            check_range(doc, range)?;
+            each(doc, range, |index, len, sample| {
+                *sample *= fade_gain(curve, 1.0 - ramp(index, len));
             });
         }
         EditOp::Gain { range, db } => {
@@ -136,6 +194,54 @@ fn ramp(index: usize, len: usize) -> f32 {
     }
 }
 
+/// Blends the last `fade` frames of `range` into what comes before its
+/// start, so the jump from the end back to the start continues the wave. At
+/// frame 0 the end is blended into the start instead and then removed.
+fn crossfade_loop(
+    doc: &mut AudioDoc,
+    range: FrameRange,
+    fade: usize,
+) -> Result<(), AudioEditError> {
+    let half = range.len() / 2;
+    let longest = if range.start == 0 {
+        half
+    } else {
+        half.min(range.start)
+    };
+    if fade == 0 || fade > longest {
+        return Err(AudioEditError::LoopFade { fade, longest });
+    }
+    let tail = range.end - fade;
+    // Both cases mix the tail, fading out, with what the loop continues
+    // into, fading in: the last mixed frame is the one before the start.
+    let (from, onto) = if range.start == 0 {
+        (0, 0)
+    } else {
+        (range.start - fade, tail)
+    };
+    for plane in &mut doc.planes {
+        let mixed: Vec<f32> = plane
+            .get(from..from + fade)
+            .unwrap_or(&[])
+            .iter()
+            .zip(plane.get(tail..range.end).unwrap_or(&[]))
+            .enumerate()
+            .map(|(index, (rising, falling))| {
+                let t = (index + 1) as f32 / fade as f32;
+                rising * fade_gain(FadeCurve::EqualPower, t)
+                    + falling * fade_gain(FadeCurve::EqualPower, 1.0 - t)
+            })
+            .collect();
+        if let Some(target) = plane.get_mut(onto..onto + fade) {
+            target.copy_from_slice(&mixed);
+        }
+        if range.start == 0 {
+            plane.drain(tail..range.end);
+        }
+    }
+    Ok(())
+}
+
 /// Calls `change(index in range, range length, sample)` on every sample in
 /// `range`.
 fn each(doc: &mut AudioDoc, range: FrameRange, mut change: impl FnMut(usize, usize, &mut f32)) {
@@ -149,7 +255,7 @@ fn each(doc: &mut AudioDoc, range: FrameRange, mut change: impl FnMut(usize, usi
     }
 }
 
-fn slice(doc: &AudioDoc, range: FrameRange) -> AudioDoc {
+pub(super) fn slice(doc: &AudioDoc, range: FrameRange) -> AudioDoc {
     AudioDoc {
         sample_rate: doc.sample_rate,
         planes: doc

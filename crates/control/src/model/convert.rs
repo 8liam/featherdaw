@@ -3,7 +3,7 @@
 use studio_core::{
     AutomationTarget, ChannelAutomation, ChannelIcon, ChopGrid, ClipStretch, CurveShape, FadeCurve,
     Glide, MixerAutomation, MpeMode, PanelKind, PlayMode, ProcessorKey, SOURCE_BPM_SCALE,
-    STRETCH_UNITY_PPM, SlotAutomation, StretchMode, ThemeChoice, TrackMode,
+    STRETCH_UNITY_PPM, SampleTarget, SlotAutomation, StretchMode, ThemeChoice, TrackMode,
 };
 use studio_engine::{BitDepth, LevelMode, TailMode};
 use studio_plugin::{ParamId, ProcessorKind};
@@ -381,6 +381,15 @@ impl From<BuiltinTemplate> for BuiltinTemplateSpec {
             BuiltinTemplate::Trap => Self::Trap,
             BuiltinTemplate::House => Self::House,
             BuiltinTemplate::HipHop => Self::HipHop,
+        }
+    }
+}
+
+impl From<SampleTargetSpec> for SampleTarget {
+    fn from(spec: SampleTargetSpec) -> Self {
+        match spec {
+            SampleTargetSpec::Clip(clip) => Self::Clip(clip),
+            SampleTargetSpec::Channel(channel) => Self::Channel(channel),
         }
     }
 }

@@ -2,7 +2,7 @@
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use studio_core::{ChannelId, EffectSlotId, MixerTrackIndex};
+use studio_core::{ChannelId, ClipId, EffectSlotId, MixerTrackIndex};
 
 /// The project item that owns a processor.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -20,6 +20,16 @@ pub enum ProcessorOwner {
         #[schemars(with = "u64")]
         slot: EffectSlotId,
     },
+}
+
+/// What plays an audio file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum SampleTargetSpec {
+    /// Audio clip id; only this clip changes.
+    Clip(#[schemars(with = "u64")] ClipId),
+    /// Id of a channel that plays an audio file.
+    Channel(#[schemars(with = "u32")] ChannelId),
 }
 
 /// What an envelope drives; values are knob positions 0 to 1.

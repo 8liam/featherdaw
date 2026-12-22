@@ -81,6 +81,7 @@ impl Workspace {
                 let polled = this.update_in(cx, |this, window, cx| {
                     this.poll_output(window, cx);
                     this.poll_monitor(cx);
+                    this.poll_editor_recording(cx);
                 });
                 if polled.is_err() {
                     break;

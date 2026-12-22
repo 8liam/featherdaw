@@ -2,17 +2,53 @@
 
 use std::path::{Path, PathBuf};
 
-use super::config::{SAVE_BITS, SAVE_EXTENSION, SAVE_TEMP_EXTENSION};
+use super::config::{
+    EDITED_SUFFIX, MAX_NAME_TRIES, SAVE_BITS, SAVE_EXTENSION, SAVE_TEMP_EXTENSION,
+};
 use super::error::AudioEditError;
 use super::ops::apply_op;
-use super::types::{AudioDoc, EditOp, EditReport};
+use super::types::{AudioDoc, EditMemory, EditOp, EditReport};
 use crate::{decode_file, probe_info};
 
 /// Decodes `path` at its own sample rate, so a save keeps the rate.
 pub fn load_audio(path: &Path) -> Result<AudioDoc, AudioEditError> {
     let info = probe_info(path)?;
-    let buffer = decode_file(path, info.sample_rate)?;
+    load_audio_at(path, info.sample_rate)
+}
+
+/// Decodes `path` resampled to `sample_rate`.
+pub fn load_audio_at(path: &Path, sample_rate: u32) -> Result<AudioDoc, AudioEditError> {
+    let buffer = decode_file(path, sample_rate)?;
     Ok(AudioDoc::from_buffer(&buffer))
+}
+
+/// `<source name> edit.wav` in `dir`, numbered when taken. Editing a copy
+/// again numbers it instead of adding another suffix.
+pub fn unused_output(dir: &Path, source: &Path) -> Result<PathBuf, AudioEditError> {
+    let stem = source
+        .file_stem()
+        .unwrap_or(source.as_os_str())
+        .to_string_lossy();
+    let base = match stem.rsplit_once(EDITED_SUFFIX) {
+        Some((base, number))
+            if !base.is_empty()
+                && (number.is_empty()
+                    || number
+                        .strip_prefix(' ')
+                        .is_some_and(|digits| digits.parse::<usize>().is_ok())) =>
+        {
+            base
+        }
+        _ => stem.as_ref(),
+    };
+    (1..=MAX_NAME_TRIES)
+        .map(|number| match number {
+            1 => format!("{base}{EDITED_SUFFIX}.{SAVE_EXTENSION}"),
+            _ => format!("{base}{EDITED_SUFFIX} {number}.{SAVE_EXTENSION}"),
+        })
+        .map(|name| dir.join(name))
+        .find(|path| !path.exists())
+        .ok_or_else(|| AudioEditError::NoFreeName(dir.to_path_buf()))
 }
 
 /// Checks that `output` is an absolute `.wav` path and, unless
@@ -96,9 +132,9 @@ pub fn edit_file(
 ) -> Result<EditReport, AudioEditError> {
     check_output(Some(source), output, overwrite)?;
     let mut doc = load_audio(source)?;
-    let mut clipboard = None;
+    let mut memory = EditMemory::default();
     for op in ops {
-        apply_op(&mut doc, &mut clipboard, op)?;
+        apply_op(&mut doc, &mut memory, op)?;
     }
     save_wav(&doc, output)?;
     Ok(doc.report())

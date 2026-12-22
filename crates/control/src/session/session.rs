@@ -209,7 +209,7 @@ impl Session {
             }
             SessionCommand::Consolidate(spec) => self.consolidate(&spec),
             SessionCommand::BouncePattern(spec) => self.bounce_pattern(&spec),
-            SessionCommand::EditAudioFile(spec) => self.edit_audio_file(&spec),
+            SessionCommand::EditAudioFile(spec) => self.edit_audio_file(spec),
             SessionCommand::Undo => self.step(History::undo),
             SessionCommand::Redo => self.step(History::redo),
         }
@@ -263,14 +263,18 @@ impl Session {
         }
     }
 
-    /// Writes the edited file, then places it as one undo step when asked.
-    /// A new file is removed again if the placement fails.
-    fn edit_audio_file(&mut self, spec: &AudioEditSpec) -> Result<Response, ControlError> {
-        let edit = edit_audio_file(spec)?;
-        let Some(place) = edit.place.clone() else {
+    /// Writes the edited file, then places it or points a clip or channel at
+    /// it as one undo step when asked. A new file is removed again if that
+    /// fails.
+    fn edit_audio_file(&mut self, spec: AudioEditSpec) -> Result<Response, ControlError> {
+        let edit = spec
+            .resolve(&self.project, self.path.as_deref())
+            .and_then(|job| edit_audio_file(&job))
+            .map_err(|error| explain(&self.project, error))?;
+        let Some(follow_up) = edit.follow_up.clone() else {
             return Ok(edit.response(None));
         };
-        match apply(&mut self.project, place) {
+        match apply(&mut self.project, follow_up) {
             Ok(applied) => {
                 let placed = self.record(applied);
                 Ok(edit.response(Some(&placed)))

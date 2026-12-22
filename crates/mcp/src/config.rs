@@ -30,10 +30,6 @@ pub const MIDI_EXTENSION: &str = "mid";
 /// Folder in the cache directory that edited audio goes to when the call
 /// names no output. Registered as a library folder on first use.
 pub const RENDERS_DIR: &str = "Renders";
-/// Added to the source's file stem to name an edited file.
-pub const EDIT_SUFFIX: &str = " edit";
-/// Most numbered names tried for an edited file before giving up.
-pub const EDIT_MAX_FILES: u32 = 10_000;
 /// Zipped project package extension.
 pub const PACKAGE_EXTENSION: &str = "zip";
 /// Result key that holds the state an edit left behind.
@@ -139,8 +135,9 @@ pub const SHARED_CONVENTION_PHRASES: [&str; 4] = [
 /// from 393_000 for the plugin sandbox tools (394_553 bytes measured).
 /// Lowered from 405_000 once schemas were compacted on registration and
 /// `mix_apply_suggestions` stopped repeating every command (320_660 bytes
-/// measured).
-pub const TOOL_LIST_BUDGET_BYTES: usize = 331_000;
+/// measured), then raised from 331_000 for `replace_sample` and the new
+/// `edit_audio_file` ops (323_411 bytes measured).
+pub const TOOL_LIST_BUDGET_BYTES: usize = 334_000;
 
 /// Appended to every mix assistant and set builder tool description; the
 /// full mode rules are in `INSTRUCTIONS`.

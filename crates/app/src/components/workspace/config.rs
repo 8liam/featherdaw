@@ -218,6 +218,8 @@ pub(super) const AUTOMATION_SONG_ONLY: &str =
 pub(super) const PUNCH_SONG_ONLY: &str =
     "Punch in and out works in song mode only. The whole pass records.";
 pub(super) const MONITOR_FAILED: &str = "Could not open the audio input for monitoring.";
+/// Shown when the audio editor asks to record during a song take.
+pub(super) const SONG_TAKE_RUNNING: &str = "Stop recording the song first.";
 pub(super) const NOTHING_CAPTURED: &str = "No notes, audio or automation captured";
 /// Shown when a track set to record wet is not monitoring its input.
 pub(super) const PRINT_NEEDS_MONITOR: &str =

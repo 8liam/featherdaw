@@ -13,7 +13,7 @@ use gpui::{
     PathPromptOptions, Role, SharedString, Stateful, StatefulInteractiveElement as _, Styled as _,
     Window, div, prelude::FluentBuilder as _, px,
 };
-use studio_core::ProcessorKey;
+use studio_core::{ProcessorKey, SampleTarget};
 use studio_library::presets as preset_paths;
 use studio_plugin::builtin::{
     ATLAS_BUILTIN_PATCHES, ATLAS_ID, ATLAS_PATCH_EXTENSIONS, AtlasPatch, AtlasState, GRAIN_ID,
@@ -248,7 +248,13 @@ impl ParamEditor {
                 .tip(EDIT_SAMPLE_TOOLTIP)
                 .on_click(move |_, window, cx| {
                     let workspace = AppState::global(cx).workspace.clone();
-                    workspace.update(cx, |state, cx| state.open_audio_editor(path.clone(), cx));
+                    let target = match key {
+                        ProcessorKey::Channel(channel) => Some(SampleTarget::Channel(channel)),
+                        ProcessorKey::Effect(_) => None,
+                    };
+                    workspace.update(cx, |state, cx| {
+                        state.open_audio_editor(path.clone(), target, cx);
+                    });
                     window.close_dialog(cx);
                 })
         });

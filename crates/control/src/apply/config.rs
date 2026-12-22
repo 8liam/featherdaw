@@ -77,6 +77,7 @@ pub(super) mod labels {
     pub const LOAD_DRUM_PAD: &str = "Load pad sample";
     pub const LOAD_GRAIN_SAMPLE: &str = "Load grain sample";
     pub const DUMP_SLICES: &str = "Dump slices to piano roll";
+    pub const REPLACE_SAMPLE: &str = "Replace sample";
     pub const SELECT_TAKE: &str = "Choose take";
     pub const CREATE_CONTROLLER: &str = "Add controller";
     pub const SET_CONTROLLER: &str = "Change controller";

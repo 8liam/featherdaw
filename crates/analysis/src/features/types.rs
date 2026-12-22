@@ -34,14 +34,5 @@ pub(crate) struct FrameLayout {
     pub hop: usize,
 }
 
-/// Biquad coefficients, normalized so a0 = 1.
-#[derive(Debug, Clone, Copy)]
-pub(crate) struct Biquad {
-    /// Feed-forward b0, b1, b2.
-    pub b: [f64; 3],
-    /// Feedback a1, a2.
-    pub a: [f64; 2],
-}
-
 /// Autocorrelation normalized by lag zero, for lags `0..=max_lag`.
 pub(crate) struct Autocorrelation(pub Vec<f32>);

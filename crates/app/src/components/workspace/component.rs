@@ -60,6 +60,7 @@ impl Workspace {
             browser_width: launch.settings.browser_width,
             live: Default::default(),
             take: None,
+            editor_input: None,
             monitor: None,
             devices: Default::default(),
             exporting: false,
@@ -92,6 +93,9 @@ impl Workspace {
         self._subscriptions.extend([
             cx.subscribe_in(&project, window, |this, _, event, window, cx| {
                 this.project_changed(*event, window, cx);
+            }),
+            cx.subscribe(&self.audio_editor, |this, _, event, cx| {
+                this.audio_editor_event(*event, cx);
             }),
             cx.observe_in(&workspace, window, |this, state, window, cx| {
                 crate::menus::refresh_toggles(cx);

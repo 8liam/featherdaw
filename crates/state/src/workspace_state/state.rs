@@ -75,6 +75,7 @@ impl WorkspaceState {
             global_links: Vec::new(),
             score_log: Default::default(),
             audio_editor_file: None,
+            audio_editor_target: None,
             audio_editor_request: 0,
         }
     }
@@ -201,8 +202,15 @@ impl WorkspaceState {
     }
 
     /// Opens `path` in the audio editor and shows the editor in front.
-    pub fn open_audio_editor(&mut self, path: std::path::PathBuf, cx: &mut Context<Self>) {
+    /// `target` is the clip or channel that plays the file, if any.
+    pub fn open_audio_editor(
+        &mut self,
+        path: std::path::PathBuf,
+        target: Option<studio_core::SampleTarget>,
+        cx: &mut Context<Self>,
+    ) {
         self.audio_editor_file = Some(path);
+        self.audio_editor_target = target;
         self.audio_editor_request += 1;
         self.show_panel(PanelKind::AudioEditor, cx);
     }
