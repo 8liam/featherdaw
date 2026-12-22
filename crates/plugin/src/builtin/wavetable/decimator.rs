@@ -1,4 +1,4 @@
-//! Brings the oversampled FM oscillators back to the working rate: a
+//! Brings the oversampled sync and FM oscillators back to the working rate: a
 //! Kaiser-windowed low pass, evaluated once per output frame.
 
 use std::f64::consts::{PI, TAU};
