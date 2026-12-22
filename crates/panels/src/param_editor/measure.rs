@@ -63,6 +63,14 @@ pub(super) fn choice_width(control: &Control) -> f32 {
     }
 }
 
+/// Widest a control's name is drawn before it wraps.
+pub(super) fn name_width(control: &Control) -> f32 {
+    match control.widget {
+        Widget::Choice => choice_width(control).max(CELL_WIDTH),
+        Widget::Knob | Widget::Slider | Widget::Lcd | Widget::Toggle => CELL_WIDTH,
+    }
+}
+
 /// How the controls of one row line up: their bodies centre in one band, so
 /// the names under a dropdown, a fader and a knob share a line, and so do
 /// the values under the names.
@@ -84,8 +92,8 @@ impl RowLines {
             })
         };
         let wraps = controls().any(|control| {
-            let width = grid_width(span(control), cell);
-            control.widget != Widget::Toggle && text_width(&control.label) > width
+            let width = grid_width(span(control), cell).min(name_width(control));
+            control.widget != Widget::Toggle && may_wrap(&control.label, width)
         });
         Self {
             band: controls()
@@ -96,9 +104,11 @@ impl RowLines {
     }
 }
 
-/// Rough width of `text` in a small label.
-fn text_width(text: &str) -> f32 {
-    text.chars().count() as f32 * CHAR_WIDTH
+/// Whether `name` may take two lines at `width`. It counts wide letters, so
+/// a row can keep an empty line but never runs past its height. A single
+/// word has nowhere to break.
+fn may_wrap(name: &str, width: f32) -> bool {
+    name.contains(char::is_whitespace) && name.chars().count() as f32 * WIDE_CHAR_WIDTH > width
 }
 
 /// Height of a control without its name and value.
@@ -184,8 +194,10 @@ pub(super) fn display_size(display: &Display) -> ItemSize {
         Display::GainMeters(count) => {
             ItemSize::fixed(meter_cells_width(*count), METER_STRIP_HEIGHT)
         }
-        // The editable curve draws at a fixed size.
-        Display::Editable(_) => ItemSize::fixed(DISPLAY_WIDTH, EDITABLE_HEIGHT),
+        // The editable curve draws at a fixed size, over a line of help.
+        Display::Editable(_) => {
+            ItemSize::fixed(DISPLAY_WIDTH, EDITABLE_HEIGHT + CONTROL_GAP + NAME_LINE)
+        }
     }
 }
 
@@ -273,6 +285,27 @@ fn header_width(section: &Section) -> f32 {
         0.0
     };
     led + section.title.chars().count() as f32 * CHAR_WIDTH
+}
+
+/// Width of one of `grid` columns in a section `width` pixels wide.
+pub(super) fn cell_width(grid: u16, width: f32) -> f32 {
+    let inside = width - 2.0 * (SECTION_PADDING + SECTION_BORDER);
+    ((inside + CONTROL_GAP) / f32::from(grid.max(1)) - CONTROL_GAP).min(CELL_MAX_WIDTH)
+}
+
+/// Height `section` takes when it is drawn `width` pixels wide, where a
+/// narrow column wraps names a natural one does not.
+pub(super) fn section_height(section: &Section, width: f32) -> f32 {
+    let cell = cell_width(columns(section), width);
+    let rows = section.rows.iter().map(|row| {
+        let height = if is_control_row(row) {
+            controls_height(row, cell)
+        } else {
+            free_row(row).height
+        };
+        CONTROL_GAP + height
+    });
+    NAME_LINE + rows.sum::<f32>() + 2.0 * (SECTION_PADDING + SECTION_BORDER)
 }
 
 /// How `section` sizes, frame included.

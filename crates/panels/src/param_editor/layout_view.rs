@@ -13,8 +13,8 @@ use gpui::{
 };
 use studio_core::{AutomationTarget, Edit, ProcessorKey};
 use studio_plugin::layout::{
-    Column, Control, Display, Item, LayoutWidth, PackRules, Section, Tab, Widget, envelope_curve,
-    pack,
+    Column, Control, Display, Item, LayoutWidth, PackRules, PackedRow, Section, Tab, Widget,
+    envelope_curve, pack,
 };
 use studio_plugin::visual::MeterReading;
 use studio_plugin::{GainReadout, ParamDescriptor, ParamId, ParamKind, ProcessorConfig, Readout};
@@ -31,8 +31,8 @@ use super::frames_view::frame_stack;
 use super::graph_view::{gain_strip, graph, meter_strip};
 use super::live::LiveParams;
 use super::measure::{
-    RowLines, choice_width, columns, display_size, fills_height, grid_width, is_control_row,
-    section_size, span,
+    RowLines, cell_width, choice_width, columns, display_size, fills_height, grid_width,
+    is_control_row, name_width, section_height, section_size, span,
 };
 use super::point_view::{PointParams, point_curve};
 use super::split_view::split_curve;
@@ -75,7 +75,8 @@ impl Values<'_> {
 
 impl ParamEditor {
     /// The tab strip, when there is more than one tab, and the open tab,
-    /// which scrolls past `max_height`.
+    /// `height` pixels tall, or less when the window has no room for it, and
+    /// then it scrolls.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn layout_body(
         &self,
@@ -85,7 +86,7 @@ impl ParamEditor {
         selected: usize,
         page: &Tab,
         width: LayoutWidth,
-        max_height: f32,
+        height: f32,
         colors: ThemeColors,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -162,22 +163,36 @@ impl ParamEditor {
             .flex()
             .flex_col()
             .gap(px(GAP))
-            .children(strip)
+            .min_h(px(height.min(BODY_MIN_HEIGHT)))
+            .children(strip.map(|strip| {
+                div()
+                    .debug_selector(|| TABS_ID.into())
+                    .flex_shrink_0()
+                    .child(strip)
+            }))
             .child(
                 div()
                     // One id per tab, so each tab keeps its own scroll.
                     .id((BODY_ID, selected))
-                    .max_h(px(max_height))
+                    .debug_selector(|| BODY_ID.into())
+                    .h(px(height))
+                    .min_h_0()
                     .overflow_y_scroll()
-                    .child(div().flex().flex_col().gap(px(GAP)).children(rows)),
+                    .child(
+                        div()
+                            .debug_selector(|| PAGE_ID.into())
+                            .flex()
+                            .flex_col()
+                            .gap(px(GAP))
+                            .children(rows),
+                    ),
             )
             .into_any_element()
     }
 }
 
-/// The page's sections packed into rows that fill its width. Sections of a
-/// row stretch to its height; small ones stack in a side column.
-fn page_rows(page: &Tab, width: LayoutWidth, values: &Values<'_>) -> Vec<AnyElement> {
+/// The rows `page` is packed into on a dialog of `width`.
+fn packed(page: &Tab, width: LayoutWidth) -> Vec<PackedRow> {
     let sizes: Vec<_> = page.sections.iter().map(section_size).collect();
     let rules = PackRules {
         width: dialog_width(width) - 2.0 * DIALOG_INSET,
@@ -187,6 +202,35 @@ fn page_rows(page: &Tab, width: LayoutWidth, values: &Values<'_>) -> Vec<AnyElem
         squeeze: SQUEEZE,
     };
     pack(&sizes, rules)
+}
+
+/// Height of boxes of `heights` under each other.
+fn stacked(heights: impl Iterator<Item = f32>) -> f32 {
+    heights
+        .reduce(|total, height| total + GAP + height)
+        .unwrap_or(0.0)
+}
+
+/// Height `page` needs to show every row.
+pub(super) fn page_height(page: &Tab, width: LayoutWidth) -> f32 {
+    let rows = packed(page, width);
+    let column = |column: &Column| {
+        let heights = column.sections.iter().filter_map(|place| {
+            let section = page.sections.get(place.section)?;
+            Some(section_height(section, place.width))
+        });
+        stacked(heights)
+    };
+    stacked(
+        rows.iter()
+            .map(|row| row.columns.iter().map(column).fold(0.0, f32::max)),
+    )
+}
+
+/// The page's sections packed into rows that fill its width. Sections of a
+/// row stretch to its height; small ones stack in a side column.
+fn page_rows(page: &Tab, width: LayoutWidth, values: &Values<'_>) -> Vec<AnyElement> {
+    packed(page, width)
         .into_iter()
         .map(|row| {
             div()
@@ -321,12 +365,12 @@ fn section_box(index: usize, section: &Section, width: f32, values: &Values<'_>)
         .child(
             div()
                 .text_xs()
+                .line_height(px(NAME_LINE))
                 .text_color(colors.text_muted)
                 .child(section.title.to_string()),
         );
     let grid = columns(section);
-    let inside = width - 2.0 * (SECTION_PADDING + SECTION_BORDER);
-    let cell = ((inside + CONTROL_GAP) / f32::from(grid.max(1)) - CONTROL_GAP).min(CELL_MAX_WIDTH);
+    let cell = cell_width(grid, width);
     let rows = section
         .rows
         .iter()
@@ -627,7 +671,7 @@ fn control_element(control: &Control, lines: RowLines, values: &Values<'_>) -> A
         ),
         Widget::Choice => {
             let width = choice_width(control);
-            let cell = width.max(CELL_WIDTH);
+            let cell = name_width(control);
             automatable(
                 key,
                 id,
@@ -727,6 +771,7 @@ fn labeled(
                     .w_full()
                     .text_center()
                     .text_xs()
+                    .line_height(px(NAME_LINE))
                     .truncate()
                     .text_color(colors.text_muted)
                     .child(text),

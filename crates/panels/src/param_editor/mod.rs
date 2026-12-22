@@ -5,6 +5,8 @@ mod compare;
 mod component;
 mod config;
 mod editable_view;
+#[cfg(test)]
+mod fit_tests;
 mod frames_view;
 mod graph_view;
 mod kits;

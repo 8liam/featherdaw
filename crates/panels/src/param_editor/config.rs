@@ -33,17 +33,22 @@ pub(super) const CELL_MIN_WIDTH: f32 = 60.0;
 pub(super) const CELL_MAX_WIDTH: f32 = 96.0;
 /// Rough width of one character of a name, to size headings and switches.
 pub(super) const CHAR_WIDTH: f32 = 6.0;
+/// The same for a name of wide letters, such as "Low damping".
+pub(super) const WIDE_CHAR_WIDTH: f32 = 7.0;
 /// Diameter of a large knob (the theme's `knob_large`).
 pub(super) const KNOB_DIAMETER: f32 = 36.0;
 /// Height of a compact LCD and of a small dropdown.
 pub(super) const LCD_HEIGHT: f32 = 16.0;
 pub(super) const CHOICE_HEIGHT: f32 = 20.0;
-/// Most height of the controls before they scroll: what the window leaves
-/// over the dialog's own margins and bars, between these two.
-pub(super) const BODY_MIN_HEIGHT: f32 = 600.0;
-pub(super) const BODY_MAX_HEIGHT: f32 = 760.0;
-pub(super) const BODY_MARGIN: f32 = 240.0;
+/// Least height of the tab strip and page, below which the dialog scrolls
+/// as a whole.
+pub(super) const BODY_MIN_HEIGHT: f32 = 320.0;
+/// Height of the window an editor cannot use: the dialog's margins, padding
+/// and border, above and below.
+pub(super) const DIALOG_CHROME: f32 = 2.0 * (16.0 + DIALOG_INSET + 1.0);
 pub(super) const BODY_ID: &str = "param-body";
+/// Everything on the open page, for tests to measure.
+pub(super) const PAGE_ID: &str = "param-page";
 pub(super) const TABS_ID: &str = "param-tabs";
 /// Fader height of a slider control.
 pub(super) const SLIDER_HEIGHT: f32 = 84.0;
