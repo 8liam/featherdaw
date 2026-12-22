@@ -324,6 +324,33 @@ fn builds_and_renders_a_drum_and_bass_song() {
         .unwrap()["notes"][0]["accent"]
         .clone();
     assert_eq!(accented, true, "{detail}");
+    for (setting, value, steps) in [("loop_bars", 1, 16), ("loop_beats", 3, 12)] {
+        let set = client.call(
+            "set_channel",
+            json!({"channel": kick_copy, "setting": {"setting": setting, "value": value}}),
+        );
+        assert_eq!(set["state"]["loop_steps"], steps, "{set}");
+    }
+    let shifted = client.call(
+        "set_channel",
+        json!({"channel": kick_copy, "setting": {"setting": "time_shift", "value": 0.5}}),
+    );
+    assert_eq!(shifted["state"]["voice"]["time_shift"], 0.5, "{shifted}");
+    let renamed = client.call(
+        "rename_channel_group",
+        json!({"group": "Drums", "name": "Beats"}),
+    );
+    assert_eq!(renamed["state"]["groups"]["Beats"], json!([kick_copy]));
+    let missing = client.try_call(
+        "rename_channel_group",
+        json!({"group": "Drums", "name": "Beats"}),
+    );
+    assert!(missing.unwrap_err().contains("Beats"));
+    let deleted = client.call(
+        "rename_channel_group",
+        json!({"group": "Beats", "name": null}),
+    );
+    assert_eq!(deleted["state"]["groups"], json!({}), "{deleted}");
     let routed = client.call("assign_free_mixer_track", json!({"channel": kick_copy}));
     assert!(routed["track"].as_u64().unwrap() >= 1);
     client.call("delete_channel", json!({"channel": kick_copy}));
@@ -2003,6 +2030,35 @@ fn midi_files_and_controller_links_work_headless() {
     assert_eq!(notes[1]["start"], 96);
     assert_eq!(notes[1]["length"], 48);
     assert_eq!(notes[1]["key"], 64);
+
+    // Export puts notes where playback starts them: half a step of swing on
+    // the off-beat step, then half a step of time shift.
+    client.call(
+        "write_notes",
+        json!({"pattern": new_pattern, "channel": result["channels"][0], "mode": "replace_lane",
+               "notes": [{"start": 0, "length": 24, "key": 60},
+                         {"start": 24, "length": 24, "key": 60}]}),
+    );
+    client.call("set_swing", json!({"amount": 1.0}));
+    client.call(
+        "set_channel",
+        json!({"channel": result["channels"][0],
+               "setting": {"setting": "time_shift", "value": 0.5}}),
+    );
+    let swung_file = sandbox.path("swung.mid");
+    client.call(
+        "export_midi",
+        json!({"path": swung_file, "pattern": new_pattern}),
+    );
+    let swung = client.call("import_midi", json!({"path": swung_file}));
+    let detail = client.call("get_pattern", json!({"pattern": swung["pattern"]}));
+    let starts: Vec<_> = detail["lanes"][0]["notes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|note| note["start"].as_u64().unwrap())
+        .collect();
+    assert_eq!(starts, vec![12, 48], "{detail}");
 
     // Import into one channel's piano roll.
     let into = client.call(

@@ -263,3 +263,55 @@ fn channel_steps_clamps_the_loop_to_the_pattern() {
     channel.loop_steps = Some(40);
     assert_eq!(channel_steps(&channel, 16), 16);
 }
+
+#[test]
+fn loops_repeat_early_notes_and_drop_late_ones() {
+    let starts = |start, every: Option<u64>| {
+        loop_starts(Tick(start), every.map(Tick), Tick(192))
+            .map(|tick| tick.0)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(starts(24, None), vec![24]);
+    assert_eq!(starts(24, Some(72)), vec![24, 96, 168]);
+    assert_eq!(starts(48, Some(72)), vec![48, 120]);
+    assert!(starts(72, Some(72)).is_empty());
+}
+
+#[test]
+fn loop_lengths_read_as_bars_beats_and_steps() {
+    use crate::time::TimeSignature;
+    let common = TimeSignature::default();
+    let compound = TimeSignature {
+        numerator: 6,
+        denominator: 8,
+    };
+    assert_eq!((steps_per_bar(common), steps_per_bar(compound)), (16, 12));
+    assert_eq!(steps_per_signature_beat(common), 4);
+    assert_eq!(steps_per_signature_beat(compound), 2);
+    assert_eq!(bar_beat_step(16, common), "1:0:0");
+    assert_eq!(bar_beat_step(23, common), "1:1:3");
+    assert_eq!(bar_beat_step(15, compound), "1:1:1");
+}
+
+#[test]
+fn a_time_shift_delays_inside_the_pattern() {
+    assert_eq!(shifted_start(Tick(24), 0.0, Tick(192)), Tick(24));
+    assert_eq!(shifted_start(Tick(24), 0.5, Tick(192)), Tick(36));
+    assert_eq!(shifted_start(Tick(180), 1.0, Tick(192)), Tick(191));
+}
+
+#[test]
+fn groups_rename_merge_and_delete_on_every_channel() {
+    let (mut project, _) = project();
+    project.channels[0].group = Some("Drums".into());
+    project.channels[1].group = Some("Perc".into());
+    assert_eq!(channel_groups(&project), vec!["Drums", "Perc"]);
+    assert!(rename_channel_group(&project, "Drums", Some("Drums")).is_empty());
+    let edits = rename_channel_group(&project, "Drums", Some("Perc"));
+    apply_all(&mut project, edits);
+    assert_eq!(channel_groups(&project), vec!["Perc"]);
+    let edits = rename_channel_group(&project, "Perc", None);
+    assert_eq!(edits.len(), 2);
+    apply_all(&mut project, edits);
+    assert!(channel_groups(&project).is_empty());
+}

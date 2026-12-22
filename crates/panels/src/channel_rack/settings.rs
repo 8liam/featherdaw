@@ -17,7 +17,9 @@ use studio_ui::{Lcd, LcdSize, theme};
 use super::channel_row::{change_route, knob};
 use super::config::*;
 use super::types::{apply, batch, pan, volume};
-use super::voice_settings::{arp_section, children_section, midi_out_section, misc_section};
+use super::voice_settings::{
+    arp_section, children_section, loop_section, midi_out_section, misc_section, time_section,
+};
 use crate::param_editor::ParamEditor;
 
 /// Opens the settings of `id`: the plugin editor of an instrument channel,
@@ -57,7 +59,7 @@ pub(super) struct ChannelSettings {
 }
 
 impl ChannelSettings {
-    fn new(channel: ChannelId, cx: &mut Context<Self>) -> Self {
+    pub(super) fn new(channel: ChannelId, cx: &mut Context<Self>) -> Self {
         let project = AppState::global(cx).project.clone();
         Self {
             channel,
@@ -156,9 +158,16 @@ impl Render for ChannelSettings {
             .text_color(colors.text)
             .child(source)
             .child(controls)
+            .child(loop_section(
+                id,
+                channel.loop_steps,
+                project.time_signature,
+                muted,
+            ))
             // A layer plays no notes itself; its children's rules apply.
             .when(!matches!(channel.kind, ChannelKind::Layer { .. }), |this| {
                 this.child(misc_section(id, channel.voice, muted))
+                    .child(time_section(id, channel.voice, muted))
                     .child(arp_section(id, channel.voice, muted))
             })
             .when(
@@ -170,7 +179,11 @@ impl Render for ChannelSettings {
 
 /// A control with its name under it, as FL captions the channel settings
 /// knobs.
-fn captioned(control: impl IntoElement, caption: &'static str, color: Hsla) -> impl IntoElement {
+pub(super) fn captioned(
+    control: impl IntoElement,
+    caption: &'static str,
+    color: Hsla,
+) -> impl IntoElement {
     div()
         .flex()
         .flex_col()

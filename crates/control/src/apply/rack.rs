@@ -1,7 +1,8 @@
 //! Channel rack commands: clone, move, fill steps and free mixer routing.
 
 use studio_core::rack::{
-    FillEvery, StepTransform, clone_channels, fill_steps_on, free_track_routes, transform_steps,
+    FillEvery, StepTransform, channel_groups, clone_channels, fill_steps_on, free_track_routes,
+    rename_channel_group, transform_steps,
 };
 use studio_core::{ChannelField, ChannelId, ChannelKind, Edit, EditError, PatternId, Project};
 
@@ -89,6 +90,31 @@ pub(super) fn transform(
     validate::pattern(project, pattern)?;
     let edits = transform_steps(project, pattern, channel, transform, key)?;
     Ok(steps_built(edits))
+}
+
+/// Renames a filter group on every channel in it; no name deletes it.
+pub(super) fn rename_group(
+    project: &Project,
+    group: &str,
+    name: Option<String>,
+) -> Result<Built, ControlError> {
+    let name = match name {
+        Some(name) => Some(validate::channel_group(Some(name))?.ok_or(Invalid::ChannelGroup)?),
+        None => None,
+    };
+    let groups = channel_groups(project);
+    if !groups.contains(&group) {
+        return Err(Invalid::NoChannelGroup {
+            group: group.to_owned(),
+            groups: groups.join(", "),
+        }
+        .into());
+    }
+    Ok(Built::done(rename_channel_group(
+        project,
+        group,
+        name.as_deref(),
+    )))
 }
 
 /// The edits with a response naming the steps they add and how many they
