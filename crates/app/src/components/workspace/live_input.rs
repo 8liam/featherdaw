@@ -5,9 +5,10 @@ use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
 use gpui::{Context, Task};
+use studio_core::audio::LaunchTarget;
 use studio_core::{ChannelId, ChannelKind, EngineCommand};
 use studio_project::midi::ScoreLog;
-use studio_state::AppState;
+use studio_state::{AppState, learn_launch_key, press_launch_key};
 
 use super::types::Workspace;
 use crate::audio::midi::{Event, Inputs, Message};
@@ -38,6 +39,9 @@ struct LiveChannel {
 #[derive(Default)]
 pub(super) struct LiveInput {
     held: HashMap<Source, LiveChannel>,
+    /// Launch slots held by MIDI keys. They play no notes, and the sustain
+    /// pedal does not hold them.
+    launched: HashMap<Source, LaunchTarget>,
     pedal: HashSet<Pedal>,
     deferred: HashSet<Source>,
     /// The channel the wheel last moved off center, to recenter it when
@@ -99,7 +103,7 @@ impl Workspace {
         }
     }
 
-    fn midi_event(&mut self, event: Event, cx: &mut Context<Self>) {
+    pub(super) fn midi_event(&mut self, event: Event, cx: &mut Context<Self>) {
         let pedal = Pedal(event.port, event.channel);
         let received_at = Some(event.received_at);
         match event.message {
@@ -109,11 +113,19 @@ impl Workspace {
                 if self.live.held.contains_key(&source) {
                     self.live_up_at(source, received_at, cx);
                 }
+                if learn_launch_key(key, cx) {
+                    return;
+                }
+                if let Some(target) = press_launch_key(key, cx) {
+                    self.live.launched.insert(source, target);
+                    return;
+                }
                 self.live_down_at(source, velocity, received_at, cx);
             }
             Message::NoteOff(key) => {
                 Self::log_score(|log| log.note_off(key, event.received_at), cx);
                 let source = Source::Midi(pedal, key);
+                self.release_launched(|held| held == source, cx);
                 if self.live.pedal.contains(&pedal) && self.live.held.contains_key(&source) {
                     self.live.deferred.insert(source);
                 } else {
@@ -292,12 +304,25 @@ impl Workspace {
         self.release_live_at(filter, None, cx);
     }
 
+    /// Lets go of launch slots, which ends gate slots.
+    fn release_launched(&mut self, filter: impl Fn(Source) -> bool, cx: &mut Context<Self>) {
+        let released = self.live.launched.extract_if(|source, _| filter(*source));
+        let targets: Vec<_> = released.map(|(_, target)| target).collect();
+        let engine = AppState::global(cx).engine.clone();
+        engine.update(cx, |bridge, _| {
+            for target in targets {
+                bridge.release_launch(target);
+            }
+        });
+    }
+
     fn release_live_at(
         &mut self,
         filter: impl Fn(Source) -> bool,
         received_at: Option<Instant>,
         cx: &mut Context<Self>,
     ) {
+        self.release_launched(&filter, cx);
         let keys: Vec<_> = self
             .live
             .held

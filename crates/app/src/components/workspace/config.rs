@@ -19,21 +19,24 @@ pub(super) const BROWSER_MIN_WIDTH: f32 = 180.0;
 pub(super) const BROWSER_MAX_WIDTH: f32 = 520.0;
 
 /// The floating panels, back to front in a new window.
-pub(super) const FLOATING: [PanelKind; 4] = [
+pub(super) const FLOATING: [PanelKind; 5] = [
     PanelKind::AudioEditor,
+    PanelKind::Performance,
     PanelKind::Mixer,
     PanelKind::PianoRoll,
     PanelKind::ChannelRack,
 ];
 /// Order Tab walks through.
-pub(super) const CYCLE: [PanelKind; 4] = [
+pub(super) const CYCLE: [PanelKind; 5] = [
     PanelKind::Playlist,
     PanelKind::ChannelRack,
     PanelKind::PianoRoll,
     PanelKind::Mixer,
+    PanelKind::Performance,
 ];
 
 pub(super) const CHANNEL_RACK_TITLE: &str = "Channel rack";
+pub(super) const PERFORMANCE_TITLE: &str = "Performance";
 
 /// Project file extension.
 pub(super) const PROJECT_EXTENSION: &str = "osp";

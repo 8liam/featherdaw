@@ -4,7 +4,7 @@ use gpui::{
     AnyView, AppContext as _, Context, Entity, FocusHandle, Focusable as _, SharedString, Window,
 };
 use studio_core::{DEFAULT_PANELS, Edit, PanelGeometry, PanelKind, PanelLayout, Project};
-use studio_panels::{ChannelRack, Mixer};
+use studio_panels::{ChannelRack, Mixer, Performance};
 use studio_state::AppState;
 use studio_ui::{FloatingPanel, FloatingPanelEvent};
 
@@ -31,7 +31,7 @@ impl Workspace {
             AnyView,
             Option<AnyView>,
             FocusHandle,
-        ); 4] = [
+        ); 5] = [
             (
                 PanelKind::AudioEditor,
                 self.audio_editor.read(cx).panel_title(),
@@ -59,6 +59,13 @@ impl Workspace {
                 self.mixer.clone().into(),
                 Some(Mixer::header_controls(&self.mixer, cx)),
                 self.mixer.focus_handle(cx),
+            ),
+            (
+                PanelKind::Performance,
+                PERFORMANCE_TITLE.into(),
+                self.performance.clone().into(),
+                Some(Performance::header_controls(cx)),
+                self.performance.focus_handle(cx),
             ),
         ];
         for (kind, title, content, header, focus) in parts {
@@ -271,6 +278,7 @@ impl Workspace {
                     mixer: false,
                     browser: false,
                     audio_editor: false,
+                    performance: false,
                 },
                 Some(current),
             ),

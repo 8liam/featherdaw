@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 
-use gpui::Context;
+use gpui::{App, Context};
 use studio_core::audio::{LaunchPlaying, LaunchSpan, LaunchState, LaunchTarget};
 use studio_core::time::frames_per_tick;
 use studio_core::{
@@ -11,7 +11,9 @@ use studio_core::{
     LaunchSlot, PlaylistTrackId, Project, Tick, labels, stretched_frames,
 };
 
+use super::config::{KEY_LEARNED_HINT, LAUNCH_LEARN_HINT};
 use super::types::EngineBridge;
+use crate::app_state::AppState;
 
 /// Launches being recorded.
 #[derive(Debug, Clone, Default)]
@@ -254,4 +256,68 @@ impl EngineBridge {
             ids
         })
     }
+}
+
+/// Arms "Learn MIDI key": the next MIDI key presses this slot from then on.
+pub fn start_launch_learn(track: PlaylistTrackId, scene: u8, cx: &mut App) {
+    let workspace = AppState::global(cx).workspace.clone();
+    workspace.update(cx, |state, cx| {
+        state.launch_learn = Some((track, scene));
+        state.set_hint(LAUNCH_LEARN_HINT, cx);
+    });
+}
+
+/// Gives `key` to the slot that waits for one, taking it from any other slot.
+/// Returns whether a slot was waiting.
+pub fn learn_launch_key(key: u8, cx: &mut App) -> bool {
+    let app = AppState::global(cx);
+    let (project, workspace) = (app.project.clone(), app.workspace.clone());
+    let Some((track, scene)) = workspace.update(cx, |state, _| state.launch_learn.take()) else {
+        return false;
+    };
+    let performance = &project.read(cx).project().performance;
+    let Some(slot) = performance.slot(track, scene).copied() else {
+        // The slot was cleared while it waited.
+        return true;
+    };
+    let others = performance.slots.iter().copied();
+    let changed = others
+        .filter(|other| other.key == Some(key) && other.cell() != slot.cell())
+        .map(|other| LaunchSlot { key: None, ..other })
+        .chain([LaunchSlot {
+            key: Some(key),
+            ..slot
+        }]);
+    let edit = Edit::Batch {
+        label: EditLabel(labels::SET_LAUNCH_SLOT.into()),
+        edits: changed
+            .map(|slot| Edit::SetLaunchSlot {
+                track: slot.track,
+                scene: slot.scene,
+                slot: Some(slot),
+            })
+            .collect(),
+    };
+    match project.update(cx, |store, cx| store.apply(edit, cx)) {
+        Ok(()) => workspace.update(cx, |state, cx| state.set_hint(KEY_LEARNED_HINT, cx)),
+        Err(error) => tracing::warn!(%error, "could not set the launch key"),
+    }
+    true
+}
+
+/// Presses the slot a MIDI key is assigned to while performance mode is on.
+/// Returns the slot, to release when the key goes up.
+pub fn press_launch_key(key: u8, cx: &mut App) -> Option<LaunchTarget> {
+    let app = AppState::global(cx);
+    let engine = app.engine.clone();
+    let performance = &app.project.read(cx).project().performance;
+    let slot = performance
+        .slot_of_key(key)
+        .filter(|_| performance.enabled)?;
+    let target = LaunchTarget::Slot {
+        track: slot.track,
+        scene: slot.scene,
+    };
+    engine.update(cx, |bridge, cx| bridge.launch(target, None, cx));
+    Some(target)
 }

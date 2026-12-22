@@ -13,6 +13,7 @@ use studio_core::{
 use super::EngineBridge;
 use crate::app_state::AppState;
 use crate::engine_bridge::config::IDLE_POLL_INTERVAL;
+use crate::engine_bridge::{learn_launch_key, press_launch_key, start_launch_learn};
 use crate::types::EngineEvent;
 
 /// What the fake engine saw and what it will report.
@@ -508,4 +509,35 @@ fn stopping_ends_the_take_and_odd_loops_become_one_clip_per_pass(cx: &mut TestAp
     wait(cx);
     assert!(!bridge.read_with(cx, |bridge, _| bridge.recording_launches()));
     assert_eq!(recorded(cx), [(0, 192, 0), (192, 192, 0), (384, 96, 0)]);
+}
+
+#[gpui::test]
+fn a_learned_midi_key_presses_its_slot_only_in_performance_mode(cx: &mut TestAppContext) {
+    let log = setup(cx);
+    let track = launch_grid(cx, None);
+    let target = LaunchTarget::Slot { track, scene: 0 };
+    cx.update(|cx| {
+        assert!(!learn_launch_key(36, cx), "no slot waits for a key");
+        start_launch_learn(track, 0, cx);
+        assert!(learn_launch_key(36, cx));
+        assert!(!learn_launch_key(37, cx), "one key ends the learning");
+        assert_eq!(press_launch_key(37, cx), None);
+        assert_eq!(press_launch_key(36, cx), Some(target));
+    });
+    let launches = |log: &Rc<RefCell<Log>>| {
+        let commands = &log.borrow().commands;
+        let sent = commands.iter();
+        sent.filter(|command| matches!(command, EngineCommand::Launch { .. }))
+            .count()
+    };
+    assert_eq!(launches(&log), 1);
+    apply(
+        cx,
+        Edit::SetPerformance {
+            enabled: false,
+            quantize: LaunchQuantize::Bar,
+        },
+    );
+    cx.update(|cx| assert_eq!(press_launch_key(36, cx), None));
+    assert_eq!(launches(&log), 1);
 }

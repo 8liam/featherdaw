@@ -95,3 +95,10 @@ pub(super) const PLUGIN_PICKER: &[Shape] = &[
     ),
     Shape::Line(&[[8.0, 12.0], [8.0, 15.0]]),
 ];
+
+pub(super) const PERFORMANCE: &[Shape] = &[
+    Shape::Rect([2.0, 2.0], [7.0, 7.0], Ink::Fill),
+    Shape::Rect([9.0, 2.0], [14.0, 7.0], Ink::Stroke),
+    Shape::Rect([2.0, 9.0], [7.0, 14.0], Ink::Stroke),
+    Shape::Rect([9.0, 9.0], [14.0, 14.0], Ink::Stroke),
+];

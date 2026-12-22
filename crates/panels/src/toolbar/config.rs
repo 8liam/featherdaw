@@ -148,5 +148,7 @@ pub(crate) const CHANNEL_RACK: WindowSpec =
 pub(crate) const PIANO_ROLL: WindowSpec = (PanelKind::PianoRoll, FlIcon::PianoRoll, "Piano roll");
 pub(crate) const BROWSER: WindowSpec = (PanelKind::Browser, FlIcon::Browser, "Browser");
 pub(crate) const MIXER: WindowSpec = (PanelKind::Mixer, FlIcon::Mixer, "Mixer");
+pub(crate) const PERFORMANCE: WindowSpec =
+    (PanelKind::Performance, FlIcon::Performance, "Performance");
 pub(crate) const PLUGIN_PICKER: ButtonSpec =
     ("plugin-picker", FlIcon::PluginPicker, "Plugin picker");

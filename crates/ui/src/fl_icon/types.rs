@@ -168,11 +168,13 @@ pub enum FlIcon {
     PatternClip,
     /// Clone, two stacked squares.
     Clone,
+    /// Performance window, a grid of pads with one filled.
+    Performance,
 }
 
 impl FlIcon {
     /// Every glyph: the W1-A list, then the W2 additions.
-    pub const ALL: [FlIcon; 80] = [
+    pub const ALL: [FlIcon; 81] = [
         FlIcon::MenuTriangle,
         FlIcon::Metronome,
         FlIcon::WaitForInput,
@@ -253,6 +255,7 @@ impl FlIcon {
         FlIcon::GhostNotes,
         FlIcon::PatternClip,
         FlIcon::Clone,
+        FlIcon::Performance,
     ];
 }
 

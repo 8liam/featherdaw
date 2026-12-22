@@ -17,3 +17,8 @@ pub(crate) const DEVICE_ERROR_MESSAGE: &str = "The audio device stopped working.
 /// Monitor routes a new engine starts with.
 pub(crate) const NO_MONITOR_ROUTES: studio_core::MonitorRoutes =
     [None; studio_core::MAX_MONITOR_ROUTES];
+
+/// Shown while a launch slot waits for a MIDI key.
+pub(crate) const LAUNCH_LEARN_HINT: &str = "Press a MIDI key to launch this slot with it.";
+/// Shown once the key is set.
+pub(crate) const KEY_LEARNED_HINT: &str = "MIDI key set.";

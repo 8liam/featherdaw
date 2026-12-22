@@ -9,7 +9,7 @@ use gpui::{Entity, FocusHandle, Subscription};
 use studio_core::PanelKind;
 use studio_editors::{AudioEditor, PianoRoll, Playlist};
 use studio_engine::EngineError;
-use studio_panels::{Browser, ChannelRack, Mixer, Toolbar};
+use studio_panels::{Browser, ChannelRack, Mixer, Performance, Toolbar};
 use studio_project::{AppSettings, BuiltinTemplate};
 use studio_state::PanelVisibility;
 use studio_ui::FloatingPanel;
@@ -73,6 +73,7 @@ pub(crate) struct Workspace {
     pub(super) piano_roll: Entity<PianoRoll>,
     pub(super) mixer: Entity<Mixer>,
     pub(super) audio_editor: Entity<AudioEditor>,
+    pub(super) performance: Entity<Performance>,
     pub(super) floating: Vec<Floating>,
     /// Floating panels, back to front.
     pub(super) stack: Vec<PanelKind>,

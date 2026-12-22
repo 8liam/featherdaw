@@ -67,6 +67,7 @@ impl WorkspaceState {
             hint: SharedString::default(),
             panels: panel_visibility(model),
             controller_learn: None,
+            launch_learn: None,
             score_log: Default::default(),
             audio_editor_file: None,
             audio_editor_request: 0,

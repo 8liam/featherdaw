@@ -10,7 +10,7 @@ use gpui::{
 };
 use studio_core::{PanelKind, PlayMode};
 use studio_editors::{AudioEditor, PianoRoll, Playlist};
-use studio_panels::{Browser, ChannelRack, Mixer, Toolbar};
+use studio_panels::{Browser, ChannelRack, Mixer, Performance, Toolbar};
 use studio_state::{AppState, EngineEvent, ProjectEvent, WorkspaceEvent};
 use studio_ui::theme;
 
@@ -35,6 +35,7 @@ impl Workspace {
                 PanelKind::Mixer,
                 PanelKind::Browser,
                 PanelKind::AudioEditor,
+                PanelKind::Performance,
             ] {
                 state.set_panel_visible(kind, visible.contains(&kind), cx);
             }
@@ -49,6 +50,7 @@ impl Workspace {
             piano_roll: cx.new(|cx| PianoRoll::new(window, cx)),
             mixer: cx.new(|cx| Mixer::new(window, cx)),
             audio_editor: cx.new(|cx| AudioEditor::new(window, cx)),
+            performance: cx.new(|cx| Performance::new(window, cx)),
             floating: Vec::new(),
             stack: FLOATING.to_vec(),
             restore: None,

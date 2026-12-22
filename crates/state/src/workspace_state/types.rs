@@ -42,6 +42,9 @@ pub struct WorkspaceState {
     /// The value the next moved MIDI controller links to, after "Link to
     /// controller".
     pub controller_learn: Option<studio_core::AutomationTarget>,
+    /// The launch slot (track and scene) the next MIDI key presses from then
+    /// on, after "Learn MIDI key".
+    pub launch_learn: Option<(studio_core::PlaylistTrackId, u8)>,
     /// Notes played on MIDI inputs, for "Dump score log to selected pattern".
     pub score_log: studio_project::midi::ScoreLog,
     /// The file the audio editor was last asked to open.

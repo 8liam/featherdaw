@@ -61,7 +61,7 @@ v1 is a usable app: you can import sample folders, build drum patterns and melod
 - Recording audio or MIDI. MIDI input devices.
 - Automation clips, time markers, tempo changes during a song.
 - Time stretching and audio clip pitch shifting.
-- Performance mode, Gopher, plugin picker, Edison, touch controller.
+- Gopher, plugin picker, Edison, touch controller.
 - Channel groups (filter groups), zip and unzip.
 - Floating detached windows across monitors. All panels live inside the main window in v1.
 - Windows and Linux builds. Code stays portable, but only macOS is tested.
@@ -199,6 +199,7 @@ FL Studio's own Mac build sets the precedent: the manual remaps quick quantize f
 | Toggle piano roll | F7 | F7 | `f7` |
 | Toggle mixer | F9 | F9 | `f9` |
 | Toggle browser | Alt+F8 | Opt+F8 | `alt-f8` |
+| Toggle performance mode panel | | Shift+F5 | `shift-f5` |
 | Maximize/restore playlist | Enter | return | `enter` |
 | Close focused window | Esc | Esc | `escape` |
 | Close all windows | F12 | F12 | `f12` |

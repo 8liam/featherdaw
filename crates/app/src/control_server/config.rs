@@ -18,13 +18,14 @@ pub(crate) const JOB_QUEUE: usize = 64;
 /// before it is linked into place.
 pub(crate) const TEMP_SUFFIX: &str = "tmp";
 /// Panels in the order `describe_ui` lists the open ones.
-pub(crate) const PANEL_ORDER: [PanelKind; 6] = [
+pub(crate) const PANEL_ORDER: [PanelKind; 7] = [
     PanelKind::Playlist,
     PanelKind::ChannelRack,
     PanelKind::PianoRoll,
     PanelKind::Mixer,
     PanelKind::Browser,
     PanelKind::AudioEditor,
+    PanelKind::Performance,
 ];
 /// The engine counts as running when the device asked for audio within
 /// this long. Device callbacks come every few milliseconds and the bridge
@@ -81,6 +82,16 @@ pub(crate) const UNSAVED: Refusal = Refusal {
 pub(crate) const NO_EDITOR: Refusal = Refusal {
     code: ErrorCode::NotFound,
     message: "no channel can show this pattern in the piano roll",
+};
+/// A launch while performance mode is off.
+pub(crate) const PERFORMANCE_OFF: Refusal = Refusal {
+    code: ErrorCode::InvalidArgument,
+    message: "performance mode is off; turn it on with set_performance_mode",
+};
+/// A launch the engine did not take.
+pub(crate) const NOT_LAUNCHED: Refusal = Refusal {
+    code: ErrorCode::Unavailable,
+    message: "the audio engine is not running or busy; nothing was launched",
 };
 /// A record filter with nothing to record.
 pub(crate) const NOTHING_RECORDED: Refusal = Refusal {
