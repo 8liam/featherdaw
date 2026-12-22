@@ -163,6 +163,8 @@ pub fn object_schema(value: Value) -> JsonObject {
     };
     object.remove("$schema");
     object.remove("title");
+    // The struct doc, such as "Arguments of `x`": the tool describes itself.
+    object.remove(DESCRIPTION_KEY);
     object
         .entry("type")
         .or_insert_with(|| Value::String("object".into()));
