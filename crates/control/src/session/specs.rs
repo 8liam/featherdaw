@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
-use super::types::{BouncePatternSpec, ConsolidateSpec, RenderSpec, StemSpec};
+use super::types::{BouncePatternSpec, ConsolidateSpec, RenderSpec, ResampleSpec, StemSpec};
 use crate::config::CONSOLIDATE_DIR;
 use crate::error::{ControlError, Invalid};
 use studio_core::PatternId;
@@ -109,12 +109,28 @@ impl BouncePatternSpec {
     }
 }
 
-fn render_dir(dir: Option<&PathBuf>, project_path: Option<&Path>) -> Result<PathBuf, ControlError> {
+impl ResampleSpec {
+    /// Folder for the audio: the request's, or `Rendered` next to the
+    /// project file.
+    pub fn dir(&self, project_path: Option<&Path>) -> Result<PathBuf, ControlError> {
+        render_dir(self.dir.as_ref(), project_path)
+    }
+
+    /// The tail asked for, or none, so the audio fills the range exactly.
+    pub fn tail(&self) -> TailSpec {
+        self.tail.unwrap_or(TailSpec::Cut)
+    }
+}
+
+pub(super) fn render_dir(
+    dir: Option<&PathBuf>,
+    project_path: Option<&Path>,
+) -> Result<PathBuf, ControlError> {
     if let Some(dir) = dir {
         return Ok(dir.clone());
     }
     project_path
         .and_then(Path::parent)
         .map(|parent| parent.join(CONSOLIDATE_DIR))
-        .ok_or(ControlError::NoPath)
+        .ok_or(ControlError::NoRenderDir)
 }

@@ -91,11 +91,10 @@ fn ticks(name: &'static str, value: Tick, min: u64) -> Result<Tick, Invalid> {
     if value.0 >= min {
         Ok(value)
     } else {
-        Err(Invalid::NoteTool {
+        Err(Invalid::NoteToolTicks {
             name,
-            value: value.0 as f64,
-            min: min as f64,
-            max: u64::MAX as f64,
+            value: value.0,
+            min,
         })
     }
 }
@@ -131,7 +130,8 @@ fn direction(spec: NoteDirectionSpec) -> NoteDirection {
     }
 }
 
-fn scale_kind(spec: ScaleSpec) -> ScaleKind {
+/// The core scale for `spec`.
+pub(crate) fn scale_kind(spec: ScaleSpec) -> ScaleKind {
     match spec {
         ScaleSpec::Chromatic => ScaleKind::Chromatic,
         ScaleSpec::Major => ScaleKind::Major,

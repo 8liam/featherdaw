@@ -103,6 +103,13 @@ impl ProjectStore {
         &self.project
     }
 
+    /// Folder for audio rendered from the project, next to its file. `None`
+    /// until the project is saved.
+    pub fn rendered_dir(&self) -> Option<std::path::PathBuf> {
+        let folder = self.path()?.parent()?;
+        Some(folder.join(studio_core::RENDERED_DIR))
+    }
+
     /// Applies an edit, records its inverse and announces the change.
     pub fn apply(&mut self, edit: Edit, cx: &mut Context<Self>) -> Result<(), StateError> {
         let label = edit.label();
@@ -342,8 +349,8 @@ pub(crate) fn change_scope(edit: &Edit) -> ChangeScope {
         Edit::SetProcessorParam { target, .. }
         | Edit::SetProcessor { target, .. }
         | Edit::SetProcessorSandbox { target, .. } => match target {
-            ProcessorKey::Channel(_) => ChangeScope::Channels,
-            ProcessorKey::Effect(_) => ChangeScope::Mixer,
+            ProcessorKey::Channel(_) | ProcessorKey::ChannelNode { .. } => ChangeScope::Channels,
+            ProcessorKey::Effect(_) | ProcessorKey::EffectNode { .. } => ChangeScope::Mixer,
         },
         Edit::SetTempo { .. } | Edit::SetTimeSignature { .. } => ChangeScope::Tempo,
         Edit::SetSwing { .. } => ChangeScope::Patterns,
@@ -351,6 +358,7 @@ pub(crate) fn change_scope(edit: &Edit) -> ChangeScope {
         Edit::SetProjectInfo { .. }
         | Edit::SetControllerLinks { .. }
         | Edit::SetMpe { .. }
+        | Edit::SetPitchEdit { .. }
         | Edit::AddTakeGroup { .. }
         | Edit::RemoveTakeGroup { .. } => ChangeScope::Info,
         // Removals cascade into notes and clips.

@@ -28,9 +28,9 @@ use super::config::{
 
 /// A detected pitch.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(in crate::builtin) struct Pitch {
+pub struct Pitch {
     /// Frequency in Hz.
-    pub(in crate::builtin) frequency: f64,
+    pub frequency: f64,
 }
 
 /// The transforms and spectra of one window size.
@@ -61,7 +61,7 @@ impl Plan {
 
 /// A sliding YIN detector for one mono signal.
 #[derive(Default)]
-pub(in crate::builtin) struct PitchDetector {
+pub struct PitchDetector {
     rate: f64,
     /// Integration window and longest lag, in frames.
     window: usize,
@@ -102,7 +102,7 @@ fn window_for(sample_rate: f64, low: f64) -> usize {
 impl PitchDetector {
     /// Sizes the detector for `sample_rate`, analysing every `hop` frames,
     /// over the full pitch range. Allocates.
-    pub(in crate::builtin) fn allocate(&mut self, sample_rate: f64, hop: usize) {
+    pub fn allocate(&mut self, sample_rate: f64, hop: usize) {
         self.rate = sample_rate;
         self.hop = hop.max(1);
         let widest = window_for(sample_rate, PITCH_MIN_FREQ);
@@ -127,7 +127,7 @@ impl PitchDetector {
     /// Looks only for pitches from `low` to `high` Hz, inside the full
     /// range, with the shortest window that holds the period of `low`.
     /// Never allocates.
-    pub(in crate::builtin) fn set_range(&mut self, low: f64, high: f64) {
+    pub fn set_range(&mut self, low: f64, high: f64) {
         if self.plans.is_empty() {
             return;
         }
@@ -147,18 +147,18 @@ impl PitchDetector {
     }
 
     /// Sets the frames between analyses. Never allocates.
-    pub(in crate::builtin) fn set_hop(&mut self, hop: usize) {
+    pub fn set_hop(&mut self, hop: usize) {
         self.hop = hop.max(1);
         self.since = self.since.min(self.hop - 1);
     }
 
     /// Frames of input one analysis reads, newest last.
-    pub(in crate::builtin) fn span(&self) -> usize {
+    pub fn span(&self) -> usize {
         2 * self.window
     }
 
     /// Forgets the input and the last pitch.
-    pub(in crate::builtin) fn clear(&mut self) {
+    pub fn clear(&mut self) {
         self.history.fill(0.0);
         self.write = 0;
         self.since = 0;
@@ -167,13 +167,13 @@ impl PitchDetector {
     }
 
     /// The pitch found by the last analysis, if the input had one.
-    pub(in crate::builtin) fn latest(&self) -> Option<Pitch> {
+    pub fn latest(&self) -> Option<Pitch> {
         self.latest
     }
 
     /// Adds a frame. Returns true when it completed a hop and `latest` was
     /// updated.
-    pub(in crate::builtin) fn push(&mut self, sample: f32) -> bool {
+    pub fn push(&mut self, sample: f32) -> bool {
         let length = self.history.len();
         if length == 0 {
             return false;

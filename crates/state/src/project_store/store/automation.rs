@@ -64,7 +64,7 @@ pub fn automation_source(
             let config = project.processor(owner)?;
             let owner_name = match owner {
                 ProcessorKey::Channel(id) => project.channel(id)?.name.clone(),
-                ProcessorKey::Effect(_) => config.processor.0.rsplit('.').next()?.to_owned(),
+                _ => config.processor.0.rsplit('.').next()?.to_owned(),
             };
             let name = format!("{owner_name} {}", found.name.to_lowercase());
             descriptor = Some(found);

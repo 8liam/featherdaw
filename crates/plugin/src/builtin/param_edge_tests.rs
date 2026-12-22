@@ -239,7 +239,7 @@ fn every_builtin_survives_empty_blocks_and_extreme_sample_rates() {
 }
 
 /// A 16-bit mono WAV file of `samples` at 48 kHz.
-fn write_wav(path: &std::path::Path, samples: &[i16]) {
+pub(super) fn write_wav(path: &std::path::Path, samples: &[i16]) {
     let data: Vec<u8> = samples.iter().flat_map(|s| s.to_le_bytes()).collect();
     let mut file = Vec::new();
     file.extend_from_slice(b"RIFF");
@@ -266,6 +266,7 @@ fn file_states(path: &std::path::Path) -> Vec<(&'static str, StateBlob)> {
     }
     vec![
         (super::SAMPLER_ID, super::sample_blob(path)),
+        (super::FILAMENT_ID, super::sample_blob(path)),
         (super::PADS_ID, kit.blob()),
         (
             super::SLICER_ID,

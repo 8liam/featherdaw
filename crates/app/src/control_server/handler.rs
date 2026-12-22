@@ -6,25 +6,28 @@ use std::time::Instant;
 
 use gpui::App;
 use studio_control::{
-    Applied, AudioEditSpec, AudioProbes, BouncePatternSpec, ConsolidateSpec, ControlError,
-    CrashedPluginView, EngineHealth, GhostNotesView, Library, LiveCommand, PanelSpec,
-    PatternEditorSpec, PlayModeSpec, PluginsView, ProcessorOwner, PunchModeSpec, PunchSpec,
-    RecordFilterView, RenderSettings, RequestPayload, Response, SessionCommand, SessionStatus,
-    StemSettings, ThemeSpec, ThemeView, UiView, WireError, amplitude_db, apply_batch_probed,
-    apply_probed, check_processors, check_sample_path, edit_audio_file, edit_preset,
-    effect_meters_readout, explain, export_midi, export_package, fill_current_points,
-    hosted_plugin, import_flp, list_templates, new_project, query, query_catalog, query_library,
-    render_wav, save_template, save_user_preset, template_project, unpack_package,
-    visualizer_readout,
+    Applied, AudioEditSpec, AudioProbes, BouncePatternSpec, ChopAudioSpec, ConsolidateSpec,
+    ControlError, CrashedPluginView, EngineHealth, GhostNotesView, Library, LiveCommand, PanelSpec,
+    PatternEditorSpec, PitchJob, PitchSpec, PlayModeSpec, PluginsView, ProcessorOwner,
+    PunchModeSpec, PunchSpec, RecordFilterView, RenderSettings, RequestPayload, ResampleSpec,
+    Response, SessionCommand, SessionStatus, StemSettings, ThemeSpec, ThemeView, UiView, WireError,
+    amplitude_db, analyze_audio, apply_batch_probed, apply_probed, check_processors,
+    check_sample_path, edit_audio_file, edit_preset, effect_meters_readout, explain, export_midi,
+    export_package, fill_current_points, hosted_plugin, import_flp, list_templates, new_project,
+    pending_resynthesis, plan_chop, query, query_catalog, query_library, render_wav, save_template,
+    save_user_preset, template_project, unpack_package, visualizer_readout,
 };
 use studio_core::{
     EditError, EngineCommand, PanelKind, PlayMode, ProcessorKey, Project, ThemeChoice, Tick,
 };
 use studio_library::LibraryConfig;
+use studio_media::pitch::clip_voice;
 use studio_plugin::Registry;
 use studio_project::{ProcessorHost, user_templates_dir};
 use studio_state::steps::PatternEditTarget;
-use studio_state::{AppState, COUNT_IN_BARS_RANGE, Punch, RecordFilter, ScoreDumpError};
+use studio_state::{
+    AppState, COUNT_IN_BARS_RANGE, PitchSource, Punch, RecordFilter, ScoreDumpError,
+};
 
 use super::config::{
     COUNT_IN_OUT_OF_RANGE, EMPTY_PUNCH, ENGINE_RUNNING_WITHIN, HINT_PREFIX, KEY_OUT_OF_RANGE,
@@ -42,9 +45,9 @@ pub(crate) fn handle(payload: RequestPayload, probes: &AudioProbes, cx: &mut App
     match payload {
         // The connection thread answers hello itself; status is the closest reply.
         RequestPayload::Hello { .. } | RequestPayload::Status => Handled::Ready(Ok(status(cx))),
-        RequestPayload::Command(command) => Handled::Ready(edit(Change::One(command), probes, cx)),
+        RequestPayload::Command(command) => change(Change::One(command), probes, cx),
         RequestPayload::Batch { label, commands } => {
-            Handled::Ready(edit(Change::Batch { label, commands }, probes, cx))
+            change(Change::Batch { label, commands }, probes, cx)
         }
         RequestPayload::Query(read) => {
             let project = AppState::global(cx).project.read(cx).project();
@@ -116,6 +119,39 @@ fn show_hint(text: String, cx: &mut App) {
         .update(cx, |workspace, cx| workspace.set_hint(text, cx));
 }
 
+/// Applies a command or batch, once the files it gives to a Filament have
+/// been analyzed on a background thread. A file that fails is left for
+/// `edit` to report.
+fn change(change: Change, probes: &AudioProbes, cx: &mut App) -> Handled {
+    let app = AppState::global(cx);
+    let files = pending_resynthesis(app.project.read(cx).project(), change.commands());
+    if files.is_empty() {
+        return Handled::Ready(edit(change, probes, cx));
+    }
+    let engine = app.engine.clone();
+    let probes = probes.clone();
+    let (done, analyzed) = async_channel::bounded(files.len());
+    let count = files.len();
+    engine.update(cx, |bridge, cx| {
+        for file in files {
+            let done = done.clone();
+            bridge.analyze(
+                file,
+                move |_, _| {
+                    let _ = done.try_send(());
+                },
+                cx,
+            );
+        }
+    });
+    Handled::Later(cx.spawn(async move |cx| {
+        for _ in 0..count {
+            analyzed.recv().await.map_err(|_| TASK_DROPPED)?;
+        }
+        cx.update(|cx| edit(change, &probes, cx))
+    }))
+}
+
 /// Applies a command or batch as one undo step through the project store,
 /// so history, the dirty flag, the engine and the UI all follow.
 fn edit(mut change: Change, probes: &AudioProbes, cx: &mut App) -> Reply {
@@ -129,17 +165,29 @@ fn edit(mut change: Change, probes: &AudioProbes, cx: &mut App) -> Reply {
     for command in change.commands() {
         check_processors(&registry, store.read(cx).project(), command).map_err(wire)?;
     }
+    commit(
+        |project| match change {
+            Change::One(command) => apply_probed(project, command, probes),
+            Change::Batch { label, commands } => {
+                apply_batch_probed(project, label, commands, probes)
+            }
+        },
+        cx,
+    )
+}
+
+/// Runs `change` through the project store as one undo step and names it in
+/// the hint bar.
+fn commit(
+    change: impl FnOnce(&mut Project) -> Result<Applied, ControlError>,
+    cx: &mut App,
+) -> Reply {
+    let store = AppState::global(cx).project.clone();
     let (response, label) = store
         .update(cx, |store, cx| {
             store.apply_with(
                 |project| {
-                    let applied = match change {
-                        Change::One(command) => apply_probed(project, command, probes)?,
-                        Change::Batch { label, commands } => {
-                            apply_batch_probed(project, label, commands, probes)?
-                        }
-                    };
-                    let Applied { response, undo } = applied;
+                    let Applied { response, undo } = change(project)?;
                     let label = undo.as_ref().map(|undo| undo.label.0.to_string());
                     let undo = undo.map(|undo| (undo.label, undo.inverse));
                     Ok::<_, ControlError>(((response, label), undo))
@@ -189,7 +237,19 @@ fn session(command: SessionCommand, cx: &mut App) -> Handled {
         }
         SessionCommand::Consolidate(spec) => consolidate(spec, cx),
         SessionCommand::BouncePattern(spec) => bounce_pattern(spec, cx),
+        SessionCommand::Resample(spec) => resample(spec, cx),
+        SessionCommand::AnalyzeAudio(spec) => {
+            let project = AppState::global(cx).project.read(cx).project().clone();
+            let task = cx.background_executor().spawn(async move {
+                analyze_audio(&project, &spec).map_err(|error| explain(&project, error))
+            });
+            Handled::Later(
+                cx.spawn(async move |_| task.await.map(Response::AudioAnalyzed).map_err(wire)),
+            )
+        }
+        SessionCommand::ChopAudio(spec) => chop_audio(spec, cx),
         SessionCommand::EditAudioFile(spec) => edit_audio(spec, cx),
+        SessionCommand::EditPitch { spec } => edit_pitch(spec, cx),
         SessionCommand::ExportPackage { path } => {
             let project = synced_project(cx);
             let task = cx
@@ -239,22 +299,15 @@ fn session(command: SessionCommand, cx: &mut App) -> Handled {
 /// save does, since the project's copy can lag behind.
 fn save_preset(key: ProcessorKey, name: &str, tags: &[String], cx: &mut App) -> Reply {
     let app = AppState::global(cx);
-    let mut config = app
-        .project
-        .read(cx)
-        .project()
-        .processor(key)
-        .cloned()
-        .ok_or_else(|| wire(EditError::NoProcessor(key).into()))?;
-    let engine = app.engine.clone();
-    if let Some(blob) = engine.update(cx, |engine, _| {
-        engine
-            .processors_mut()
-            .controller_mut(key)
-            .and_then(|controller| controller.save_blob())
-    }) {
-        config.state.blob = blob;
-    }
+    let (project, engine) = (app.project.clone(), app.engine.clone());
+    let config = engine.update(cx, |engine, cx| {
+        let project = project.read(cx).project();
+        engine.processors_mut().live_config(project, key)
+    });
+    let config = config.ok_or_else(|| {
+        let project = project.read(cx).project();
+        wire(explain(project, EditError::NoProcessor(key).into()))
+    })?;
     save_user_preset(config, name, tags).map_err(wire)
 }
 
@@ -436,6 +489,35 @@ fn bounce_pattern(spec: BouncePatternSpec, cx: &mut App) -> Handled {
     Handled::Later(cx.spawn(async move |_| task.await.map_err(wire)))
 }
 
+/// Resamples through the app's own processors and samples, as the channel
+/// and mixer menus do.
+fn resample(spec: ResampleSpec, cx: &mut App) -> Handled {
+    let store = AppState::global(cx).project.clone();
+    let path = store.read(cx).path().map(PathBuf::from);
+    let dir = match spec.dir(path.as_deref()) {
+        Ok(dir) => dir,
+        Err(error) => return Handled::Ready(Err(wire(error))),
+    };
+    let task = crate::bounce::resample(spec, dir, cx);
+    Handled::Later(cx.spawn(async move |cx| {
+        let result = task.await;
+        cx.update(|cx| result.map_err(|error| wire(explain(store.read(cx).project(), error))))
+    }))
+}
+
+/// Decodes and cuts the audio on a background thread, then loads the slices
+/// through the project store as one undo step.
+fn chop_audio(spec: ChopAudioSpec, cx: &mut App) -> Handled {
+    let project = AppState::global(cx).project.read(cx).project().clone();
+    let task = cx
+        .background_executor()
+        .spawn(async move { plan_chop(&project, &spec).map_err(|error| explain(&project, error)) });
+    Handled::Later(cx.spawn(async move |cx| {
+        let plan = task.await.map_err(wire)?;
+        cx.update(|cx| commit(|project| plan.apply(project), cx))
+    }))
+}
+
 /// Writes the edited file on a background thread, then places it or points a
 /// clip or channel at it through the project store as one undo step when
 /// asked. A new file is removed again if that fails.
@@ -461,6 +543,41 @@ fn edit_audio(spec: AudioEditSpec, cx: &mut App) -> Handled {
                 Err(error)
             }
         }
+    }))
+}
+
+/// Detects, edits and renders on a background thread, then swaps the clip
+/// or adds the pattern through the project store as one undo step. The
+/// render is removed again if that fails.
+fn edit_pitch(spec: PitchSpec, cx: &mut App) -> Handled {
+    let store = AppState::global(cx).project.clone();
+    let planned = {
+        let store = store.read(cx);
+        PitchJob::plan(store.project(), store.path(), spec)
+    };
+    let job = match planned {
+        Ok(job) => job,
+        Err(error) => return Handled::Ready(Err(wire(error))),
+    };
+    let task = cx.background_executor().spawn(async move { job.run() });
+    Handled::Later(cx.spawn(async move |cx| {
+        let result = task.await.map_err(wire)?;
+        let finished = cx.update(|cx| {
+            store.update(cx, |store, cx| {
+                store.apply_with(
+                    |project| {
+                        let Applied { response, undo } = result.finish(project)?;
+                        let undo = undo.map(|undo| (undo.label, undo.inverse));
+                        Ok::<_, ControlError>((response, undo))
+                    },
+                    cx,
+                )
+            })
+        });
+        finished.map_err(|error| {
+            result.discard();
+            wire(error)
+        })
     }))
 }
 
@@ -513,6 +630,10 @@ fn describe_ui(cx: &mut App) -> Response {
             crate::audio::settings(cx).record_offset_us,
         ),
         audio_editor_file: workspace.audio_editor_file.clone(),
+        pitch_editor_file: workspace
+            .pitch_editor_source
+            .as_ref()
+            .map(|source| source.path.clone()),
         engine: Some(health),
         theme: ThemeView {
             choice: ThemeSpec::from(theme.choice),
@@ -651,6 +772,18 @@ fn live(command: LiveCommand, cx: &mut App) -> Reply {
         LiveCommand::OpenAudioEditor { path } => {
             check_sample_path(&path).map_err(|error| wire(error.into()))?;
             workspace.update(cx, |state, cx| state.open_audio_editor(path, None, cx));
+        }
+        LiveCommand::OpenPitchEditor { clip, path } => {
+            let path = match (clip, path) {
+                (Some(clip), None) => clip_voice(project, clip)
+                    .map(|(file, _)| file)
+                    .map_err(|error| wire(explain(project, error.into())))?,
+                (None, Some(path)) => path,
+                _ => return Err(wire(studio_control::Invalid::PitchSource.into())),
+            };
+            check_sample_path(&path).map_err(|error| wire(error.into()))?;
+            let source = PitchSource { path, clip };
+            workspace.update(cx, |state, cx| state.open_pitch_editor(source, cx));
         }
         LiveCommand::DumpScoreLog { minutes } => {
             return match studio_state::dump_score_log(minutes, Instant::now(), cx) {

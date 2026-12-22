@@ -23,10 +23,11 @@ use studio_project::{ProcessorHost, compile_offline_hosted};
 use super::types::{Consolidation, RenderOptions, RenderSettings, StemJob, StemSettings};
 use crate::command::{Command, PatternClipSpec};
 use crate::config::{
-    CONSOLIDATE_FILE_STEM, CONSOLIDATE_MASTER_GAIN, CONSOLIDATE_MAX_FILES, FLAC_EXTENSION,
-    LEVEL_GAIN_RANGE, LOUDNESS_TARGET_RANGE, MASTER_STEM_NAME, MAX_SONG_TICKS, MP3_EXTENSION,
-    NORMALIZE_CEILING_RANGE, OGG_EXTENSION, OGG_QUALITY_MAX, OGG_QUALITY_MIN,
-    RENDER_SAMPLE_RATE_MAX, STEM_SEPARATOR, TRUE_PEAK_CEILING_RANGE, WAV_EXTENSION,
+    BOUNCE_PATTERN_LABEL, CONSOLIDATE_FILE_STEM, CONSOLIDATE_LABEL, CONSOLIDATE_MASTER_GAIN,
+    CONSOLIDATE_MAX_FILES, FLAC_EXTENSION, LEVEL_GAIN_RANGE, LOUDNESS_TARGET_RANGE,
+    MASTER_STEM_NAME, MAX_SONG_TICKS, MP3_EXTENSION, NORMALIZE_CEILING_RANGE, OGG_EXTENSION,
+    OGG_QUALITY_MAX, OGG_QUALITY_MIN, RENDER_SAMPLE_RATE_MAX, STEM_SEPARATOR,
+    TRUE_PEAK_CEILING_RANGE, WAV_EXTENSION,
 };
 use crate::error::{ControlError, Invalid};
 use crate::model::{AudioFormatSpec, BitDepthSpec, RangeSpec};
@@ -315,6 +316,12 @@ pub fn check_plugins(host: &ProcessorHost) -> Result<(), ControlError> {
     let owner = match key {
         ProcessorKey::Channel(id) => format!("channel {}", id.0),
         ProcessorKey::Effect(id) => format!("effect slot {}", id.0),
+        ProcessorKey::ChannelNode { channel, node } => {
+            format!("node {} of channel {}", node.0, channel.0)
+        }
+        ProcessorKey::EffectNode { slot, node } => {
+            format!("node {} of effect slot {}", node.0, slot.0)
+        }
     };
     Err(ControlError::PluginCrashed { owner, reason })
 }
@@ -397,7 +404,7 @@ fn file_safe(name: &str) -> String {
 }
 
 /// A copy of `project` where only `track` is soloed.
-fn solo_copy(project: &Project, track: MixerTrackIndex) -> Project {
+pub(super) fn solo_copy(project: &Project, track: MixerTrackIndex) -> Project {
     let mut copy = project.clone();
     for (index, strip) in copy.mixer.tracks.iter_mut().enumerate() {
         strip.solo = index == usize::from(track.0);
@@ -494,13 +501,28 @@ pub fn render_stems(
     })
 }
 
-/// A file in `dir` named after `CONSOLIDATE_FILE_STEM` that neither exists
-/// nor is in the project's sample pool.
-fn free_consolidate_path(project: &Project, dir: &Path) -> Result<PathBuf, Invalid> {
+/// A file in `dir` named `stem` and a number that neither exists nor is in
+/// the project's sample pool.
+pub(super) fn free_render_path(
+    project: &Project,
+    dir: &Path,
+    stem: &str,
+) -> Result<PathBuf, Invalid> {
+    let stem = file_safe(stem);
     (1..=CONSOLIDATE_MAX_FILES)
-        .map(|n| dir.join(format!("{CONSOLIDATE_FILE_STEM} {n}.{WAV_EXTENSION}")))
+        .map(|n| dir.join(format!("{stem} {n}.{WAV_EXTENSION}")))
         .find(|path| !path.exists() && project.samples.iter().all(|s| &s.path != path))
         .ok_or_else(|| Invalid::Folder(dir.to_path_buf()))
+}
+
+/// Takes the master's effects and settings off `project`, with a fader at
+/// `gain`.
+pub(super) fn neutral_master(project: &mut Project, gain: f32) {
+    let index = usize::from(MixerTrackIndex::MASTER.0);
+    if let Some(master) = project.mixer.tracks.get_mut(index) {
+        *master = MixerTrack::new(master.name.clone(), master.color);
+        master.volume = gain;
+    }
 }
 
 /// Works out a consolidate of `clips` into a new file in `dir`: the stretch
@@ -560,20 +582,14 @@ pub fn plan_consolidation(
     copy.playlist.clips.retain(|clip| {
         ids.contains(&clip.id) || matches!(clip.source, ClipSource::Automation { .. })
     });
-    if let Some(master) = copy
-        .mixer
-        .tracks
-        .get_mut(usize::from(MixerTrackIndex::MASTER.0))
-    {
-        *master = MixerTrack::new(master.name.clone(), master.color);
-        master.volume = CONSOLIDATE_MASTER_GAIN;
-    }
+    neutral_master(&mut copy, CONSOLIDATE_MASTER_GAIN);
     Ok(Consolidation {
         project: copy,
         range: RenderRange { start, end },
-        path: free_consolidate_path(project, dir)?,
+        path: free_render_path(project, dir, CONSOLIDATE_FILE_STEM)?,
         track: first.track,
         clips: ids,
+        label: CONSOLIDATE_LABEL,
     })
 }
 
@@ -608,8 +624,9 @@ pub fn plan_pattern_bounce(
         row.muted = false;
     }
     let mut plan = plan_consolidation(&copy, &clips, dir)?;
-    plan.path = free_consolidate_path(project, dir)?;
+    plan.path = free_render_path(project, dir, CONSOLIDATE_FILE_STEM)?;
     plan.clips.clear();
+    plan.label = BOUNCE_PATTERN_LABEL;
     Ok(plan)
 }
 
@@ -631,24 +648,23 @@ pub fn consolidate_options(
     }
 }
 
-/// Renders a consolidate or pattern bounce `plan` into its folder, which is
-/// created if needed. The caller applies `plan.commands()` as one undo step.
+/// Renders a consolidate, pattern bounce or resample `plan` into its folder,
+/// which is created if needed. The caller then calls `Bounce::apply`.
 /// Blocking.
 pub fn render_consolidation(
-    plan: Consolidation,
+    plan: &Consolidation,
     registry: Arc<Registry>,
     dir: &Path,
     sample_rate: u32,
     tail: crate::model::TailSpec,
-) -> Result<(Consolidation, RenderReport), ControlError> {
+) -> Result<RenderReport, ControlError> {
     std::fs::create_dir_all(dir).map_err(|source| ControlError::Io {
         path: dir.to_path_buf(),
         source,
     })?;
     let settings = RenderSettings {
         path: plan.path.clone(),
-        options: consolidate_options(&plan, sample_rate, tail),
+        options: consolidate_options(plan, sample_rate, tail),
     };
-    let report = render_wav(&plan.project, registry, &settings)?;
-    Ok((plan, report))
+    render_wav(&plan.project, registry, &settings)
 }

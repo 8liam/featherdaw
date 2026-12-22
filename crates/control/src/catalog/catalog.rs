@@ -1,11 +1,13 @@
 //! Processor catalog reads and command checks against the registry.
 
 use studio_core::{AutomationTarget, EditError, ProcessorKey, Project};
+use studio_plugin::builtin::resynthesis_file;
 use studio_plugin::{
     ParamId, ParamKind, ParamUnit, ProcessSetup, ProcessorConfig, ProcessorId, ProcessorInstance,
-    Registry,
+    Registry, StateBlob,
 };
 
+use super::chain;
 use super::types::CatalogQuery;
 use crate::apply::{current_points, impulse_config, owner_config};
 use crate::command::Command;
@@ -50,12 +52,11 @@ fn read(
                 .collect(),
         }),
         CatalogQuery::ProcessorParams { processor } => {
-            let config = ProcessorConfig {
-                processor: ProcessorId::new(processor),
-                state: Default::default(),
-                sandbox: None,
-            };
+            let config = ProcessorConfig::new(ProcessorId::new(processor));
             params(registry, &config)
+        }
+        CatalogQuery::Chain { owner } => {
+            Ok(Response::Chain(chain::view(registry, project, owner)?))
         }
         CatalogQuery::OwnerParams { owner } => {
             let key = ProcessorKey::from(owner);
@@ -65,12 +66,18 @@ fn read(
     }
 }
 
-fn instantiate(
+pub(super) fn instantiate(
     registry: &Registry,
     config: &ProcessorConfig,
 ) -> Result<ProcessorInstance, ControlError> {
+    // The parameters do not depend on the file, which takes long to analyze.
+    let bare = resynthesis_file(config).map(|_| {
+        let mut bare = config.clone();
+        bare.state.blob = StateBlob::default();
+        bare
+    });
     registry
-        .instantiate(config, &SETUP)
+        .instantiate(bare.as_ref().unwrap_or(config), &SETUP)
         .map_err(|_| ControlError::UnknownProcessor(config.processor.0.clone()))
 }
 
@@ -189,6 +196,7 @@ fn check(registry: &Registry, project: &Project, command: &Command) -> Result<()
             let config = owner_config(project, key).ok_or(EditError::NoProcessor(key))?;
             check_param(registry, &config, *param, *value)
         }
+        Command::EditChain { owner, ops } => chain::check(registry, project, *owner, ops),
         // The impulse file decodes here, so a bad file fails before the edit.
         Command::SetEffectImpulse {
             slot,
@@ -225,7 +233,7 @@ fn check_kind(
     })
 }
 
-fn check_param(
+pub(super) fn check_param(
     registry: &Registry,
     config: &ProcessorConfig,
     param: u32,

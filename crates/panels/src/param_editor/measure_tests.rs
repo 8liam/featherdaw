@@ -10,6 +10,8 @@ fn control(widget: Widget, label: &'static str) -> Item {
         param: ParamId(0),
         label: Cow::Borrowed(label),
         widget,
+        unit: "",
+        choice_chars: 12,
     })
 }
 
@@ -71,6 +73,23 @@ fn a_lone_fader_is_small_enough_to_stack() {
     let size = section_size(&section(vec![vec![control(Widget::Slider, "Level")]]));
     assert!(size.natural <= SIDE_MAX);
     assert!(size.height > SLIDER_HEIGHT);
+}
+
+#[test]
+fn a_row_shares_its_band_and_name_lines() {
+    let short = [
+        control(Widget::Choice, "Type"),
+        control(Widget::Slider, "Level"),
+        control(Widget::Knob, "Drive"),
+    ];
+    let lines = RowLines::of(&short, CELL_WIDTH);
+    assert_eq!(lines.band, SLIDER_HEIGHT);
+    assert_eq!(lines.names, 1);
+    let long = [
+        control(Widget::Knob, "Drive"),
+        control(Widget::Knob, "Velocity brightness"),
+    ];
+    assert_eq!(RowLines::of(&long, CELL_WIDTH).names, NAME_LINES);
 }
 
 mod builtins {

@@ -32,6 +32,9 @@ pub enum ControlError {
     /// An audio file edit failed.
     #[error(transparent)]
     AudioEdit(#[from] studio_media::edit::AudioEditError),
+    /// A pitch edit failed.
+    #[error(transparent)]
+    Pitch(#[from] studio_media::pitch::PitchError),
     /// A loop could not be decoded or sliced.
     #[error(transparent)]
     Analysis(#[from] AnalysisError),
@@ -108,6 +111,9 @@ pub enum ControlError {
     /// Save was asked for a project that has no file yet.
     #[error("the project has no file; pass a path")]
     NoPath,
+    /// Audio was to go next to the project file, and there is none yet.
+    #[error("the project has no file to put the audio next to; pass dir, or save_project first")]
+    NoRenderDir,
     /// The path is not inside a library folder.
     #[error("{0} is not inside a library folder")]
     OutsideLibrary(PathBuf),
@@ -298,16 +304,25 @@ pub enum Invalid {
     /// Impulse stretch outside its range or not finite.
     #[error("stretch {0} is outside {min}..={max}", min = studio_plugin::builtin::STRETCH_RANGE.0, max = studio_plugin::builtin::STRETCH_RANGE.1)]
     Stretch(f64),
-    /// The effect slot does not hold Reelcut.
-    #[error("effect slot holds {0}, not {STUTTER_ID}", STUTTER_ID = studio_plugin::builtin::STUTTER_ID)]
+    /// The effect slot holds neither Reelcut nor Slackline.
+    #[error(
+        "effect slot holds {0}, not {STUTTER_ID} or {SLACKLINE_ID}",
+        STUTTER_ID = studio_plugin::builtin::STUTTER_ID,
+        SLACKLINE_ID = studio_plugin::builtin::SLACKLINE_ID
+    )]
     NotAStutter(String),
-    /// A Reelcut pattern number outside 1 to 16.
-    #[error("pattern {0} is outside 1..={max}", max = studio_plugin::builtin::STUTTER_PATTERNS)]
-    StutterPattern(u8),
+    /// A pattern number outside the effect's patterns.
+    #[error("pattern {pattern} is outside 1..={max}")]
+    StutterPattern {
+        /// The number given.
+        pattern: u8,
+        /// Patterns the effect has.
+        max: usize,
+    },
     /// A pattern change with no curve.
     #[error("give volume, time or both")]
     NoStutterChange,
-    /// A Reelcut curve that cannot be drawn.
+    /// A curve that cannot be drawn.
     #[error("{lane} curve: {problem}")]
     StutterCurve {
         /// Which curve.
@@ -315,9 +330,39 @@ pub enum Invalid {
         /// What is wrong with it.
         problem: String,
     },
+    /// The owner does not hold a chain.
+    #[error("the owner holds {0}, not a Weave ({WEAVE_ID} or {WEAVE_SYNTH_ID})", WEAVE_ID = studio_plugin::builtin::WEAVE_ID, WEAVE_SYNTH_ID = studio_plugin::builtin::WEAVE_SYNTH_ID)]
+    NotAChain(String),
+    /// A chain edit without changes.
+    #[error("give at least one op")]
+    NoChainOps,
+    /// A chain edit the chain refuses.
+    #[error("ops[{op}]: {error}")]
+    Chain {
+        /// Place in the list, from 0.
+        op: usize,
+        /// Why.
+        error: studio_plugin::chain::ChainError,
+    },
+    /// A new chain node without a plugin.
+    #[error("add needs processor, preset or both")]
+    NoNodeProcessor,
+    /// An audio cable into an instrument.
+    #[error(
+        "node {node} ({processor}) is an instrument and takes no audio; use to_port notes or sidechain"
+    )]
+    AudioIntoInstrument {
+        /// The node.
+        node: u32,
+        /// Its processor.
+        processor: String,
+    },
     /// Sample path that is not an absolute path to an audio file.
     #[error("{0} is not an absolute path to an existing audio file")]
     SamplePath(std::path::PathBuf),
+    /// A file Filament cannot resynthesize, with the reason.
+    #[error("the file could not be analyzed: {0}")]
+    Resynthesis(String),
     /// The channel is not an Atlas instrument.
     #[error("channel is not an Atlas instrument (openstudio.atlas)")]
     NotAtlas,
@@ -474,6 +519,44 @@ pub enum Invalid {
     /// A slice marker outside the loop.
     #[error("slice start {0} s is outside the loop, which is {1:.3} s long")]
     SliceMarker(f64, f64),
+    /// A slice range that is empty, reversed or outside the file.
+    #[error("slice {0}..{1} s is not a range inside the file")]
+    SliceRange(f64, f64),
+    /// Two slice ranges with one start.
+    #[error("two slices start at {0:.4} s; give each its own start")]
+    SliceStartTwice(f64),
+    /// A channel without an audio file to read.
+    #[error("channel {0} plays no audio file; use a sampler, audio clip or slicer channel")]
+    NoAudio(u32),
+    /// The part of a file a clip plays holds no audio.
+    #[error("{0} has no audio in that part")]
+    EmptyAudio(PathBuf),
+    /// A chop order with no slices in it.
+    #[error("the order needs at least one slice")]
+    EmptyOrder,
+    /// Chop hits that do not ascend, or start past the end.
+    #[error("rhythm tick {0} is out of order or past the length; hits must ascend")]
+    RhythmOrder(u64),
+    /// Both a rhythm and a grid.
+    #[error("pass either grid or rhythm, not both")]
+    GridAndRhythm,
+    /// A roll on a hit that does not exist.
+    #[error("hit {0} does not exist; the pattern has {1} hits, counted from 0")]
+    NoSuchHit(usize, usize),
+    /// Resampling the master track.
+    #[error("mixer track 0 is the master; resample the song instead")]
+    ResampleMaster,
+    /// Nothing audible to replace in the range.
+    #[error("the source plays nothing in that range, so there is nothing to replace")]
+    NothingToReplace,
+    /// No playlist track without clips in the range.
+    #[error("every playlist track has clips in that range; pass track")]
+    NoFreeTrack,
+    /// A layer that plays both into and past a mixer track.
+    #[error(
+        "layer channel {0} only partly plays through mixer track {1}; resample that layer or use mode place"
+    )]
+    PartialLayer(u32, u16),
     /// Rack position past the last channel.
     #[error("rack position {0} is past the last channel")]
     RackPosition(usize),
@@ -630,6 +713,49 @@ pub enum Invalid {
         min: f64,
         /// Highest allowed.
         max: f64,
+    },
+    /// A piano roll tool length in ticks below the smallest that works.
+    #[error("{name} {value} is below the smallest, {min} ticks")]
+    NoteToolTicks {
+        /// Setting name.
+        name: &'static str,
+        /// Value sent.
+        value: u64,
+        /// Lowest allowed.
+        min: u64,
+    },
+    /// A sampler channel where an instrument with a processor is needed.
+    #[error(
+        "channel {0} plays its sample without a processor; change a parameter with set_processor_param first, which turns it into an openstudio.sampler instrument channel"
+    )]
+    PlainSampler(u32),
+    /// Automation of a send that does not exist.
+    #[error("mixer track {track} has no send to track {to}; add it with set_mixer_send first")]
+    NoSend {
+        /// Source mixer track.
+        track: u16,
+        /// Destination mixer track.
+        to: u16,
+    },
+    /// A pitch edit needs exactly one source.
+    #[error("give either clip or source")]
+    PitchSource,
+    /// A render of an unchanged file.
+    #[error("nothing is changed, so there is nothing to render; add edits or correction")]
+    NoPitchEdits,
+    /// Splits, joins and edge moves work on one note.
+    #[error("split_at, join, start and end need a note index")]
+    PitchNoteNeeded,
+    /// A note moved two ways at once.
+    #[error("give either key or semitones")]
+    PitchTarget,
+    /// One entry of a pitch edit list failed.
+    #[error("edits[{index}]: {message}")]
+    PitchEdit {
+        /// Index in the list.
+        index: usize,
+        /// What was wrong.
+        message: String,
     },
     /// An envelope controller point later than the longest envelope.
     #[error("envelope point at tick {0} is past the {max}-tick limit", max = studio_core::MAX_ENVELOPE_CONTROLLER_TICKS)]

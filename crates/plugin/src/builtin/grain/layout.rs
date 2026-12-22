@@ -7,7 +7,7 @@ use super::window;
 use crate::ParamId;
 use crate::layout::{
     CurvePoints, KeyMap, LayoutSpec, LayoutWidth, SampleMarks, SectionSpec, ValueOf, adsr, curve,
-    envelope, keys, sample, slider,
+    envelope, keys, param, sample, slider,
 };
 
 const ROOT: ParamId = param_id(&SPECS, "Root Key (MIDI)");
@@ -53,9 +53,12 @@ pub(in crate::builtin) fn layout() -> LayoutSpec {
             SectionSpec::new("Keys")
                 .row([keys(root)])
                 .params(["Root Key (MIDI)"]),
-            SectionSpec::new("Grains")
-                .row([curve(grain_window)])
-                .params(["Grain Size", "Density", "Spray", "Window"]),
+            SectionSpec::new("Grains").row([curve(grain_window)]).row([
+                param("Grain Size").label("Size"),
+                param("Density").unit(" /s"),
+                param("Spray"),
+                param("Window"),
+            ]),
             SectionSpec::new("Pitch").params(["Pitch", "Pitch Spread", "Reverse", "Stereo Spread"]),
             SectionSpec::new("Envelope")
                 .row([envelope("")])

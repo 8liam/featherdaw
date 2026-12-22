@@ -58,7 +58,7 @@ pub trait ProcessorFactory: Send + Sync {
 
 An effect whose `sidechain_input()` returns true gets `block.sidechain`: planar stereo key audio, `Some` while it sits on a mixer track. Every sidechain send into that track sums into one key, silent when none play. Other processors always see `None`. The compressor and gate use it through their `Sidechain` choice parameter (id 7): Internal detects on their own input, External on the key. External with no key detects silence, so the gain stays at rest (open on the compressor, closed on the gate). The ducker reads it when its `Trigger` choice (id 0) is Sidechain: each hit on the key starts one duck cycle. The vocoder plays the key as its carrier when `Carrier source` (id 12) is Sidechain.
 
-Events are `NoteOn` and `NoteOff` (key, velocity, MIDI channel, optional note id), `AllNotesOff`, `PitchBend { channel, value }` (value from -1 to 1, centre 0), `NoteExpression` and `Param { id, value }`, each at a frame offset inside the block. `NoteExpression` changes one sounding note, found by key, channel and note id: `Bend` in semitones, `Pressure` 0 to 1 or `Timbre` 0 to 1 with 0.5 neutral. A note starts neutral. Wavetable, Synth and FM follow it per voice: bend moves the pitch, pressure adds up to 60% gain and timbre moves the filter up to two octaves either way. The other built-in instruments ignore it. Inside the crate, `builtin/segments.rs` splits a block at event offsets so the built-ins get sample-accurate changes without writing that loop each time.
+Events are `NoteOn` and `NoteOff` (key, velocity, MIDI channel, optional note id), `AllNotesOff`, `PitchBend { channel, value }` (value from -1 to 1, centre 0), `NoteExpression` and `Param { id, value }`, each at a frame offset inside the block. `NoteExpression` changes one sounding note, found by key, channel and note id: `Bend` in semitones, `Pressure` 0 to 1 or `Timbre` 0 to 1 with 0.5 neutral. A note starts neutral. Wavetable, Synth, FM and Filament follow it per voice: bend moves the pitch, pressure adds up to 60% gain and timbre moves the filter up to two octaves either way. The other built-in instruments ignore it. Inside the crate, `builtin/segments.rs` splits a block at event offsets so the built-ins get sample-accurate changes without writing that loop each time.
 
 ## Parameters and state
 
@@ -78,7 +78,7 @@ Effect layouts draw pictures with `graph(curve, style)` or its shorthands, and t
 | `taps` | `GraphStyle::Taps` | Separate stems, one per pair of points |
 | `shape` | `GraphStyle::Shape` | Sample in against sample out, -1 to 1, with centre lines |
 
-`MeterSet::LEVELS` shows input and output, `DYNAMICS` adds gain reduction and `STEREO` adds correlation and width. `layout::curve` has `transfer_curve`, `response_curve`, `shape_curve` and `tap_points` to sample a picture into the unit square, and `builtin::display` holds the shared picture maths (soft knee, filter responses, band splits, decays). Curves are plain `fn` pointers of the parameter values, so they stay cheap to redraw on every change.
+`MeterSet::LEVELS` shows input and output, `DYNAMICS` adds gain reduction and `STEREO` adds correlation and width. `gain_meters(count)` puts the bars of a `Readout::Gain` beside a picture, as Ducker and Grit do; a layout without it gets them in a strip above the page. `layout::curve` has `transfer_curve`, `response_curve`, `shape_curve` and `tap_points` to sample a picture into the unit square, and `builtin::display` holds the shared picture maths (soft knee, filter responses, band splits, decays, delay echoes and reverb tails). Curves are plain `fn` pointers of the parameter values, so they stay cheap to redraw on every change.
 
 A project stores each processor as a `ProcessorConfig`: the processor id plus `ProcessorState`, which holds the parameter values that were set (sorted by id; unset ones use the default) and an opaque `StateBlob` (base64 in JSON). On load the factory restores the blob first, then applies the saved values with `set_param`. Before a save, `ProcessorHost::capture_blobs` asks each controller for `save_blob`.
 
@@ -118,7 +118,7 @@ Offline export builds fresh instances with `studio_project::compile_offline_host
 
 ## Built-ins
 
-`builtin::factories()` registers 64 processors: 21 instruments and 43 effects. The id is what a project saves and what `add_instrument_channel` and `add_effect` take. `get_processor_params` lists every parameter with its id, range, unit and choices; parameters are set by name or id with `set_processor_param`. Parameter counts grow as processors gain features, so treat `get_processor_params` as the source of truth.
+`builtin::factories()` registers 69 processors: 23 instruments and 46 effects. The id is what a project saves and what `add_instrument_channel` and `add_effect` take. `get_processor_params` lists every parameter with its id, range, unit and choices; parameters are set by name or id with `set_processor_param`. Parameter counts grow as processors gain features, so treat `get_processor_params` as the source of truth.
 
 | Id | Name | Kind | Parameters |
 | --- | --- | --- | --- |
@@ -128,7 +128,7 @@ Offline export builds fresh instances with `studio_project::compile_offline_host
 | `openstudio.kick` | Bass Drum | instrument | 6 |
 | `openstudio.drums` | Drum Synth | instrument | 4 |
 | `openstudio.sampler` | Sampler | instrument | 15 |
-| `openstudio.slicer` | Loop Slicer | instrument | 646 |
+| `openstudio.slicer` | Loop Slicer | instrument | 710 |
 | `openstudio.pads` | Drum Pads | instrument | 146 |
 | `openstudio.fm` | FM Synth | instrument | 13 |
 | `openstudio.atlas` | Atlas | instrument | 70 |
@@ -143,6 +143,7 @@ Offline export builds fresh instances with `studio_project::compile_offline_host
 | `openstudio.wavetable` | Wavetable | instrument | 102 |
 | `openstudio.drawbar` | Drawbar | instrument | 31 |
 | `openstudio.bellwood` | Bellwood | instrument | 19 |
+| `openstudio.filament` | Filament | instrument | 82 |
 | `openstudio.delay` | Delay | effect | 15 |
 | `openstudio.eq` | Equalizer | effect | 43 |
 | `openstudio.compressor` | Compressor | effect | 8 |
@@ -179,6 +180,7 @@ Offline export builds fresh instances with `studio_project::compile_offline_host
 | `openstudio.stereo` | Stereo | effect | 15 |
 | `openstudio.shift` | Shift | effect | 129 |
 | `openstudio.stutter` | Reelcut | effect | 9 |
+| `openstudio.slackline` | Slackline | effect | 14 |
 | `openstudio.multiband` | Multiband Dynamics | effect | 68 |
 | `openstudio.trisquash` | Tri-Squash | effect | 22 |
 | `openstudio.maximizer` | Loudness Maximizer | effect | 3 |
@@ -187,6 +189,8 @@ Offline export builds fresh instances with `studio_project::compile_offline_host
 | `openstudio.transient` | Transient Shaper | effect | 7 |
 | `openstudio.visualizer` | Visualizer | effect | 3 |
 | `openstudio.spectrum` | Spectrum Analyzer | effect | 4 |
+| `openstudio.weave` | Weave | effect | 10 |
+| `openstudio.weave_synth` | Weave Synth | instrument | 9 |
 
 ## Bellwood
 
@@ -195,6 +199,22 @@ Offline export builds fresh instances with `studio_project::compile_offline_host
 The mallet is a half-sine contact pulse with an area of 1. Hardness sets the contact time from 6 ms (yarn) to 0.25 ms (plastic), and a shorter pulse reaches higher modes, so the brightness comes from the strike itself rather than a filter. Velocity Hardness lets a harder strike harden the mallet; Velocity sets how much velocity changes the level. Position moves the strike from the centre, which leaves out modes with a node there, towards the end. Mallet Noise adds a contact burst. Decay is the fundamental's ring time at middle C, halving every 24 keys up; Damping shortens the upper modes in proportion to their ratio, and Stretch spreads them out or squeezes them in.
 
 Resonator adds a tube under the bar: a second phasor 1.5 cents sharp of the fundamental that fills over 25 ms and rings 1.5 times as long, so it swells and beats slowly against the bar. Striking a key that still rings adds to the ring instead of restarting it, as a real bar does. Release damps a body after its note off. Sustain is a toggle that holds every body past its note off until it is turned off, at which point those whose keys are up are damped; link it to CC 64 with `link_controller` for a sustain pedal, since the engine sends no pedal events. Motor is a vibraphone-style amplitude wobble at Motor Rate, and Spread pans keys across the field (and offsets the motor between the sides). Tone is a low-pass after the voice sum, then Tune, Fine and Level. Fine pitch on notes is not played: `NoteEvent` does not carry it. The editor shows the struck modes as stems on an octave axis and the summed ring over 8 seconds, both from the functions the voice uses. A 24-voice chord at full Resonator renders 10 s in about 0.1 s in a release build. Its factory presets are under `Instruments/Bellwood/`.
+
+## Filament
+
+`openstudio.filament` is an additive synth and resynthesizer: 82 parameters, 16 voices, up to 512 partials each and 8 unison copies. A voice plays a partial map, a list of moments that hold the pitch, level and noise of a sound. Nine maps are generated (Saw, Square, Reed, Choir, Voice, Bell, Glass, Growl, Wind) and the tenth Source, File, is made from an audio file or a picture.
+
+The voice sums its partials with an inverse FFT (`spectrum.rs`). Each partial is deposited as the eight bins of a Blackman-Harris lobe, the frame is transformed back, reshaped to a triangle and overlapped four times. Frames are 20 ms, rounded up to a power of two, and start on the note, so a note begins on its exact sample and there is no latency. Pitch, level and modulation change once per hop, about 5 ms, so attacks are softer than an oscillator's. `bank.rs` holds a plain sine bank for the tests: the two agree to -80 dB. `engine_speed` in `filament/tests.rs` times both; the inverse FFT was 3.4 times faster at 512 partials and about even at 64.
+
+`analysis.rs` turns up to 30 seconds of a file into a map. It finds spectral peaks in 60 ms windows, corrects their frequencies by reassignment and joins them into tracks. Short or shaky tracks go to the noise layer with whatever the partials leave behind. A pitch detector checked against the harmonics gives the melody and the root. A steady tone comes back within 0.01 cents in the tests, whatever the file's sample rate. Consonants, drums and dense mixes come back softened, since everything that is not a steady partial is played as shaped noise. A PNG up to 4096 pixels a side is read left to right over four seconds, with its rows as harmonics (the bottom row is the first) and brightness as level.
+
+The blob is the file's path, as the Sampler's is. The app decodes and analyzes the file on a background thread (`EngineBridge::analyze`) and shows the progress in the editor. The processor host leaves the old instance playing until then (`ProcessorHost::defer_analysis`), also after an undo, a preset or opening a project. Offline renders analyze when the processor is created. A map is kept while anything plays it, and so are the last eight. A file that cannot be read plays the Saw map and keeps its path. A debug build takes about 2 seconds for a 10 second file and 7 for a 60 second one, of which it reads the first 30.
+
+Scan Position, Scan Speed (negative plays backwards), Freeze and Scan Mode move through the map without changing pitch. With Auto Root a file plays at the pitch of its key; Pitch Follow sets how much of its melody remains. Formant Keep holds the spectral envelope still while the pitch moves, and Formant Shift moves it. Noise Balance fades from partials only to noise only.
+
+Shape draws a gain curve over the harmonics with six points. Ripple is a phaser or comb over the partials, Blur smears levels over time, and Harmonic Stretch widens or narrows the octaves between harmonics. A low-pass follows with a slope of up to 96 dB per octave. The amp envelope, Env 2, two LFOs, velocity, key and a random value per note feed a six-row matrix. Pitch bend is kept per channel with channel 0 as the master, and note bend, pressure and timbre move each voice's pitch, gain and cutoff. Past -3 dB the output bends towards full scale.
+
+The editor has Source, Spectrum and Motion tabs. The map is drawn as a ridge with the scan position lit. Load a file with the button above the tabs, or drop one from the browser on that row or on the channel. The ten presets are under `Instruments/Filament/`.
 
 ## Multiband Dynamics
 
@@ -263,6 +283,73 @@ The controller reports each modulator band's level through `Controller::spectrum
 Length sets the cycle (1/2, 1, 2 or 4 bars). The read delay is `(x - y)` times the cycle, capped at one bar, and the history buffer holds 8 seconds (one 4/4 bar at 30 BPM). It is allocated in `prepare` at the session rate, so tempo changes never allocate; slower bars read at most 8 seconds back. Trigger on Bar follows `position_beats` at each block where the song moved, so cycles start on bars; Free restarts the cycle when playback starts and then runs on its own. Pattern is a choice parameter, so automation switches patterns. MIDI notes switch them too, like FL's Gross Beat: Reelcut reads notes, so a channel's `note_target` on its track sends them in on their own frames. Base note (MIDI key 0 to 112, default 60) plays pattern 1 and each key above it the next one; keys outside those sixteen are ignored. The newest held key plays, a release falls back to the next newest, and with none held the Pattern parameter's slot plays, so a slot with no notes routed behaves as before. Hold set to Restart starts the cycle on the note's frame, where Follow keeps it on the song or free clock. Latch keeps the last pattern after its release until all notes off (stop or panic). Velocity mix scales Mix by the note's velocity. Every change of the playing pattern, by note or parameter, crossfades from the note's frame over Smooth or at least 2 ms, with the old head keeping its gain and mix, so a switch never clicks even with Smooth at 0. Smooth (0 to 20 ms) sets both the crossfade when the read position jumps more than 8 frames and a linear volume slew, so a full-range gate step takes that long. Non-finite input samples are written as zero, and bad tempo, meter and position values fall back to 120 BPM in 4/4.
 
 An empty blob loads the factory bank, so a project saved before an edit, or a new instance, sounds the same. The bank saves as JSON with a version field. Missing patterns come from the factory bank, and points are clamped, sorted and capped on load. Slots 1 to 8 are Half-time, Triplet stutter, Tape stop, Reverse tail, Gate 1-16, Quarter repeat, Build roll and Beat pump; slots 9 to 16 play straight, and new instances start on slot 9. Eight presets under `Effects/Reelcut/` pick those slots. The editor shows the selected pattern's two curves with a playhead from the controller's `Readout::Gain`. A click adds or moves a point and an Alt-click removes one; each click is one undoable `Edit::SetProcessor`. `set_stutter_pattern` draws a pattern over MCP. In a release build on an Apple Silicon Mac, Reelcut renders a minute of stereo audio in 0.054 s, about 1,100 times real time or 19 ns a frame (`stutter_cpu_benchmark`, ignored by default).
+
+## Slackline
+
+`openstudio.slackline` (Slackline) runs a time and a volume envelope over one tempo-synced cycle: half-time, tape stops, stutters, scratches, gates and pumps. Each envelope has its own bank of 36 slots, picked by the Time slot and Volume slot parameters, by automation or by MIDI notes.
+
+Reelcut is not extended to do this because its saved shape does not fit. Automation stores its Pattern choice as a share of the range, so 36 patterns instead of 16 would move every switch in a saved envelope. Its volume and time curves also share one pattern number, keys past its sixteenth are ignored today, and its time curve is capped at one bar.
+
+A curve is 2 to 64 `[x, y, tension]` points, with `x` never falling (equal `x` makes a step). The tension, -1 to 1, bends the segment that ends at its point into `t^(2^(3 * tension))`: positive starts slow, negative starts fast. The volume curve is the gain. The time curve is how live playback is: 1 is live and 0 is one cycle ago. A flat line plays at normal speed, a line falling by half over a cycle plays at half speed, one falling by a whole cycle stands still, a steeper one reverses, a rising one speeds up, and a step down repeats. On the grid, a staircase is a stutter.
+
+Length sets the cycle (1/2, 1, 2 or 4 bars). The record buffer holds 24 seconds, which is four 4/4 bars at 40 BPM; slower songs read at most 24 seconds back. It is allocated in `prepare`, and a reset only forgets how much was recorded, so clearing it costs nothing on the audio thread. Read positions are `f64` and fractional reads use a cubic through four frames, so a 1 kHz tone at half speed over four bars keeps every other sound below -60 dB. With the time curve at 1 and the volume at 1 the output is bit-identical to the input, and latency is always 0.
+
+A jump of the read position leaves the old read head fading out under the new one over Crossfade (0 to 50 ms). Up to eight heads fade at once and their shares always add up to one, so a switch in the middle of a fade does not click either. Attack and Release set how long the volume takes to rise and fall over its full range. A change of slot, curve, Length or Volume mix takes at least 3 ms even with all three at 0. Time mix blends the shifted signal with the live one, and Volume mix sets how deep the volume envelope cuts.
+
+Slackline reads notes, so a channel's `note_target` on its track switches slots on the notes' own frames. Time key (default 48) plays time slot 1 and each key above it the next slot; Volume key (default 12) does the same for the volume slots, so the two default ranges sit side by side. Each envelope follows its own newest held key, and with none held its slot parameter. Hold set to Restart starts that envelope's cycle on the note. Latch keeps the last key after its release until all notes off. Velocity mix scales Time mix or Volume mix by the key's velocity. Trigger works as in Reelcut.
+
+The blob is JSON and holds only the slots that differ from the factory bank, so an empty blob is the factory bank and its curves can never change. `Controller::load_blob` hands an edited curve to the running processor through a sequence lock per slot, so drawing during playback keeps the record buffer; `ProcessorHost` creates the processor again when a controller returns false. The editor shows the picked slot with a playhead from `Readout::Slots` and all 36 slots as thumbnails, with a ring on the one playing. A click adds a point, a drag moves it on the grid, dragging the square in the middle of a segment bends it, and an Alt-click removes a point or a bend. Each drag is one undo step. `set_stutter_pattern` draws a slot over MCP. A frame costs 37 to 52 ns in a release build on Apple silicon (`slackline_cpu_benchmark`, ignored by default). Eight presets live under `Effects/Slackline/`.
+
+The factory slots. Slots 31 to 36 are straight and full, to draw on:
+
+| Slot | Time | Volume |
+| --- | --- | --- |
+| 1 | Straight | Full |
+| 2 | Half-time | Pump |
+| 3 | Half-time, twice | 808 pump |
+| 4 | Two-thirds speed | Pump on 1 and 3 |
+| 5 | Quarter speed | Pump 3-3-2 |
+| 6 | Tape stop | Gate sixteenths |
+| 7 | Tape stop, second half | Trance gate |
+| 8 | Tape stop, last beat | Trance gate, syncopated |
+| 9 | Vinyl brake | Gate eighths |
+| 10 | Vinyl brake, last beat | Gate off-beats |
+| 11 | Spin up | Gate triplets |
+| 12 | Reverse halves | Gate quarters |
+| 13 | Reverse tail | Fade in |
+| 14 | Reverse last beat | Fade out |
+| 15 | Reverse beats | Swell |
+| 16 | Repeat halves | Swell tail |
+| 17 | Repeat quarters | Swell halves |
+| 18 | Repeat eighths | Swell beats |
+| 19 | Triplet stutter | Stop tail |
+| 20 | Triplet stutter, half bar | Cut last eighth |
+| 21 | Sixteenth stutter | Cut last beat |
+| 22 | Thirty-second roll, last beat | Cut second half |
+| 23 | Build roll | Tremolo quarters |
+| 24 | 3-3-2 chop | Tremolo eighths |
+| 25 | Scratch | Tremolo triplets |
+| 26 | Scratch, long and short | Plucks eighths |
+| 27 | Scratch, second half | Plucks sixteenths |
+| 28 | Double time | Scratch cuts |
+| 29 | An eighth late | Transformer |
+| 30 | Warble | Build |
+
+## Weave
+
+`openstudio.weave` (an effect) and `openstudio.weave_synth` (an instrument) hold a graph of other processors. The graph is a `studio_plugin::chain::Chain` in `ProcessorState::chain`, which is left out of the file for every other processor, so older projects read and write as before. Presets save it with the rest of the state, so a chain is shared as one `.ospreset` file.
+
+Node 0 is the input (audio, the track's sidechain, notes), node 1 the output, and nodes from 2 are built-in or hosted plugins or key filters, which pass a key range transposed by up to 48 semitones. Cables into the same input add up, and each audio cable has its own gain from -60 dB (silent) to +12 dB. Every plugin has a bypass and a wet share. `Chain::connect` refuses a cable that would close a loop. A chain holds at most 32 nodes, 96 cables and 64 macro links, and no other chain.
+
+Parameters 0 to 7 are the macros and carry the names the user gives them ("M1 Squash"). 8 is Output, and the effect adds 9, Mix. A macro moves any number of node parameters, each over its own range of knob positions and along a linear, slow start, fast start or smooth curve. A parameter belongs to one macro at most. Macros are automated and linked to controllers like any parameter; the parameters of a node are not automated on their own.
+
+The UI thread compiles a chain to a list of steps in dependency order with every buffer and delay line it needs, then hands it to the audio thread over a ring, so nothing is allocated there. Plugins that stay in the chain keep running across an edit, with their tails. Where paths of different latency meet, the shorter ones are delayed to match (up to 16,384 frames), as are the notes and the dry half of each mix, and the processor reports the longest path to the host.
+
+In the project, a plugin in a chain has its own `ProcessorKey` (`ChannelNode` or `EffectNode`), so its editor, presets and window work as they do outside. It follows the app's sandbox default; there is no choice per node.
+
+The editor shows the graph over the macro knobs. Drag from one port to another to run a cable, drop it on a node to use the first port that fits, drag a node to move it, double-click a plugin to open it, and Alt-click a node or cable to remove it. The row under the graph sets the selected cable's gain, or the selected plugin's mix and bypass. A macro button names the macro and lists what it moves with the ranges and curves. Inside a plugin's editor the right-click menu of a control maps it to a macro.
+
+The factory chains are Vocal Chop Shop, Parallel Drum Crush and Attic Tape under `Effects/Weave/`, and Shimmer Pad under `Instruments/Weave Synth/`.
 
 ## Grit
 
@@ -363,9 +450,14 @@ The editor packs a page's sections into rows (`layout::pack`, measured by `param
 - Every row fills the page width. The spare width goes to sections with pictures, or to all of them when none has one.
 - Sections in a row share its height. Pictures span their section's width and grow up to twice their height to fill it.
 - A small section without a picture, such as an output fader, stacks into a side column of the row above instead of starting a row of its own.
-- Controls in a section sit on one grid, so knobs line up from row to row. A dropdown or a long switch takes two columns.
+- Controls in a section sit on one grid, so knobs line up from row to row. A dropdown or a long switch takes two columns; a dropdown whose choices have at most 5 characters takes one.
+- The controls of a row are centred in one band, so the names under a dropdown, a fader and a knob share a line and so do the values.
 
-`cargo test -p studio-panels measure` checks that every built-in page fills its rows and leaves no small section on its own. `FEATHERDAW_PRINT_PLANS=1` with `-- --nocapture` prints each packed page.
+Labels lose their section's prefix and are shown in sentence case, with acronyms and proper names kept (`layout/config.rs`). A hosted plugin's names keep their own case. `param("Carrier source").label("Source")` sets a label by hand, and `.unit(":1")` adds a unit to the value of a parameter that has none. Neither changes the parameter's name, which presets, automation and the MCP tools use. In a built-in, an instrument's output level is a fader and an effect's output is a knob, with Mix last.
+
+An editor whose colours are part of its identity declares an accent: `LayoutSpec::accent(EditorAccent::Aqua)`, as Prism does. Every theme has its own version of that accent (`ThemeColors::aqua`), and `ThemeColors::with_accent` puts it in place of the theme's accent and gives the surfaces its hue at the theme's lightness. Text, meters and warnings stay the theme's. To add another accent, add a variant, an `AccentColors` token and its values for each theme; a test checks the contrast in all of them.
+
+`cargo test -p studio-panels measure` checks that every built-in page fills its rows and leaves no small section on its own. `FEATHERDAW_PRINT_PLANS=1` with `-- --nocapture` prints each packed page. `cargo run -p studio-panels --example plugin_gallery -- <folder> [--theme=light] [id words]` renders every tab of every built-in to a PNG without opening a window.
 
 ## Wavetable
 
@@ -373,7 +465,7 @@ The editor packs a page's sections into rows (`layout::pack`, measured by `param
 
 An oscillator can also play the user's own file: `Imported` swaps its table for a WAV cut into 2048-sample frames (Serum's layout, up to 256 frames), and a file shorter than one frame is a single cycle. `builtin/wavetable_file.rs` loads and stores the files for both this synth and Prism. `Imported` is a switch of its own and not an eleventh table, because a longer table list would move every saved Table envelope.
 
-Each oscillator has one warp (`warp.rs`): Bend + reads the ends of the cycle faster and its middle slower, Bend - does the reverse, Sync runs the cycle faster than the note and restarts it with every period, Mirror plays it forwards then backwards, and FM bends its phase with the other oscillator, which has to be on but can sit at level 0. Sync rounds its restart with polyBLEP and polyBLAMP. Mirror reads a folded, band-limited copy of each frame made with the table. FM runs both oscillators at twice the rate and brings them down through a 64-tap low pass (`decimator.rs`), which delays them by a third of a millisecond; its depth and the modulator's harmonics are held back by the modulator's steepest slope. Warps also read denser versions of the high copies. The tests hold off-harmonic energy from C3 to C8 below -50 dB for Mirror and FM, -44 dB for the bends and -33 dB for Sync. An oscillator without a warp takes none of these paths: `voice.rs` compiles a separate loop for patches with no warp and no second filter.
+Each oscillator has one warp (`warp.rs`): Bend + reads the ends of the cycle faster and its middle slower, Bend - does the reverse, Sync runs the cycle faster than the note and restarts it with every period, Mirror plays it forwards then backwards, and FM bends its phase with the other oscillator, which has to be on but can sit at level 0. When both FM warp, each hears the other before its own FM, since a loop of the two turns to noise at higher amounts. Mirror reads a folded, band-limited copy of each frame made with the table. Sync and FM run both oscillators at twice the rate and bring them down through a 64-tap low pass (`decimator.rs`), which delays them by a third of a millisecond. Around a restart Sync fades from the run it cuts off to the one it starts, over 2.5 of those samples each side. FM's depth and the modulator's harmonics are held back by the modulator's steepest slope. Warps also read denser versions of the high copies. The tests hold off-harmonic energy from C3 to C8 below -50 dB for Sync, Mirror and FM, and -44 dB for the bends. An oscillator without a warp takes none of these paths: `voice.rs` compiles a separate loop for patches with no warp and no second filter.
 
 Each oscillator has up to eight unison copies spread across Detune (cents) and the stereo field; Blend sets how loud the outer copies are against the middle. A sub (sine, triangle or square, one or two octaves down) and one-pole coloured noise join them. The mix runs through Drive (a tanh blend) into the shared state-variable filter as low, high or band pass; the 24 dB slope adds a second, unpeaked stage. A second filter with the same controls runs after the first or beside it (Filter Routing). Env 1 is the amplitude, Env 2 is free and drives both filters' Env Amount, and Env 3 is free. Two LFOs, tempo-synced through the shared note lengths, velocity, key and a per-note random value feed an eight-slot matrix, evaluated every 16 frames. Poly, Mono and Legato modes glide over Glide milliseconds; the mono modes keep the last held key, as Xenology does. Notes carry their fine pitch, and pitch bend is kept per channel with channel 0 as the master, as MPE does; the engine itself only sends bend on channel 0 today.
 

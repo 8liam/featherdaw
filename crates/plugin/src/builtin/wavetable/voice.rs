@@ -56,8 +56,9 @@ struct OscControl<'a> {
     folded: Cycle<'a>,
     /// What the other oscillator's FM reads: `cycle`, or a narrower copy.
     modulation: Cycle<'a>,
-    /// `modulation` is not `cycle`, so it needs reading too.
-    narrowed: bool,
+    /// The other's FM hears something else than this one plays, so it needs
+    /// reading too.
+    separate: bool,
     warp: Warp,
     steps: [f64; MAX_UNISON],
     left: [f64; MAX_UNISON],
@@ -209,9 +210,9 @@ pub(super) fn render(
         slot.data.env2.release();
         slot.data.env3.release();
     }
-    // FM runs both oscillators faster, so their steps are shorter.
-    let osc_rate = if patch.fm {
-        patch.rate * FM_OVERSAMPLE as f64
+    // Sync and FM run both oscillators faster, so their steps are shorter.
+    let osc_rate = if patch.oversampled {
+        patch.rate * OVERSAMPLE as f64
     } else {
         patch.rate
     };
@@ -288,7 +289,7 @@ pub(super) fn render(
             let table = tables.get(index, settings.table, settings.imported);
             let (first, mix) = frame_position(index, table);
             let limit = steepest_modulator(warp_amount(OSCILLATORS - 1 - index), step);
-            let mut level = mip_level(step * FM_OVERSAMPLE as f64);
+            let mut level = mip_level(step * OVERSAMPLE as f64);
             while level < MIP_LEVELS - 1 && table.slope(first, mix, level) > limit {
                 level += 1;
             }
@@ -342,14 +343,14 @@ pub(super) fn render(
             let (first, mix) = frame_position(index, table);
             control.on = true;
             control.warp = Warp::Off;
-            control.narrowed = false;
+            control.separate = false;
             if settings.warp_mode == WARP_OFF && !settings.modulates {
                 control.cycle = table.cycle(first, mix, mip_level(fastest));
                 continue;
             }
             let copy = if settings.warp_mode == WARP_OFF {
                 // The decimator takes out what only the fast rate has room for.
-                mip_level(fastest * FM_OVERSAMPLE as f64)
+                mip_level(fastest * OVERSAMPLE as f64)
             } else {
                 let mode = settings.warp_mode;
                 let amount = warp_amount(index);
@@ -361,8 +362,7 @@ pub(super) fn render(
                     step
                 };
                 let copy = mip_level(fastest_step(mode, amount, fastest, other_step));
-                let cycle = table.warp_cycle(first, mix, copy);
-                control.warp = Warp::new(mode, amount, fastest, other_step, |at| cycle.read(at));
+                control.warp = Warp::new(mode, amount, fastest, other_step);
                 control.folded = table.folded_cycle(first, mix, copy);
                 copy
             };
@@ -373,8 +373,11 @@ pub(super) fn render(
                 if level <= 0.0 {
                     // Only the other's FM hears it.
                     control.cycle = control.modulation;
+                    if settings.warp_mode == WARP_FM {
+                        control.warp = Warp::Off;
+                    }
                 } else {
-                    control.narrowed = narrow > copy;
+                    control.separate = narrow > copy || settings.warp_mode == WARP_FM;
                 }
             }
         }
@@ -509,6 +512,12 @@ impl Warped<'_> {
     #[inline(always)]
     fn add(&self, warp: Warp, phases: &mut [f64; MAX_UNISON], out: [&mut f64; CHANNELS]) -> f64 {
         let (cycle, folded) = (self.control.cycle, self.control.folded);
+        // Two oscillators bending each other would be a feedback loop, which
+        // turns to noise. Each hears the other before its FM instead.
+        let lent = match warp {
+            Warp::Fm(_) => Warp::Off,
+            warp => warp,
+        };
         let mut sum = 0.0;
         add_copies(self.control, phases, self.unison, out, |phase, step| {
             let value = warp.sample(
@@ -518,9 +527,9 @@ impl Warped<'_> {
                 |at| cycle.read(at),
                 |at| folded.read(at),
             );
-            sum += if self.control.narrowed {
+            sum += if self.control.separate {
                 let narrow = self.control.modulation;
-                warp.sample(
+                lent.sample(
                     phase,
                     step,
                     self.other,
@@ -556,7 +565,7 @@ fn warped(voice: &mut Voice, patch: &Patch, period: &Period<'_>) -> [f64; CHANNE
             Warp::Bend(depth) => source.add(Warp::Bend(depth), phases, out),
             Warp::Mirror(amount) => source.add(Warp::Mirror(amount), phases, out),
             Warp::Fm(depth) => source.add(Warp::Fm(depth), phases, out),
-            sync @ Warp::Sync { .. } => source.add(sync, phases, out),
+            Warp::Sync(ratio) => source.add(Warp::Sync(ratio), phases, out),
         };
     }
     [l, r]
@@ -576,8 +585,8 @@ fn run<const WARPS: bool, const SECOND: bool>(
     for (left, right) in left.iter_mut().zip(right) {
         let [mut l, mut r] = if !WARPS {
             plain(voice, patch, period)
-        } else if patch.fm {
-            for _ in 0..FM_OVERSAMPLE {
+        } else if patch.oversampled {
+            for _ in 0..OVERSAMPLE {
                 let frame = warped(voice, patch, period);
                 voice.decimator.push(frame);
             }

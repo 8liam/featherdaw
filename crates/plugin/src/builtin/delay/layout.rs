@@ -8,7 +8,8 @@ use super::config::{
 };
 use crate::builtin::display::{SvfKind, read, response, svf_db};
 use crate::layout::{
-    CurvePoints, LayoutSpec, LayoutWidth, SectionSpec, ValueOf, response as response_graph, taps,
+    CurvePoints, LayoutSpec, LayoutWidth, MeterSet, SectionSpec, ValueOf, meters,
+    response as response_graph, taps,
 };
 
 /// Delay time in milliseconds; synced times assume 120 BPM.
@@ -72,7 +73,7 @@ pub(in crate::builtin) fn layout() -> LayoutSpec {
         "Main",
         vec![
             SectionSpec::new("Echoes")
-                .row([taps(taps_picture)])
+                .row([taps(taps_picture), meters(MeterSet::LEVELS)])
                 .params(["Time", "Sync", "Ping-pong", "Stereo offset"]),
             SectionSpec::new("Feedback")
                 .prefix("Feedback ")

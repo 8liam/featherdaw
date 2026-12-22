@@ -11,18 +11,18 @@ use crate::builtin::dsp::{
     db_to_lin, ms_to_frames,
 };
 use crate::builtin::effect::{
-    DEFAULT_SAMPLE_RATE, Effect, EffectProcessor, db_param, effect_factory, hz_param, number_param,
-    percent_param,
+    DEFAULT_SAMPLE_RATE, Effect, EffectProcessor, db_param, hz_param, metered_effect_factory,
+    number_param, percent_param,
 };
-use crate::builtin::factory::BuiltinFactory;
+use crate::builtin::factory::MeteredFactory;
 use crate::config::CHANNELS;
 use crate::param::ParamDescriptor;
 use crate::processor::TransportInfo;
 
 /// Registry entry of the tape.
-pub(in crate::builtin) fn factory() -> BuiltinFactory {
-    effect_factory(TAPE_ID, NAME, params, || {
-        Box::new(EffectProcessor::new(Tape::new()))
+pub(in crate::builtin) fn factory() -> MeteredFactory {
+    metered_effect_factory(TAPE_ID, NAME, params, |meter| {
+        Box::new(EffectProcessor::metered(Tape::new(), meter))
     })
 }
 

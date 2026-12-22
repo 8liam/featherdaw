@@ -20,14 +20,16 @@ pub(super) const BROWSER_MIN_WIDTH: f32 = 180.0;
 pub(super) const BROWSER_MAX_WIDTH: f32 = 520.0;
 
 /// The floating panels, back to front in a new window.
-pub(super) const FLOATING: [PanelKind; 4] = [
+pub(super) const FLOATING: [PanelKind; 5] = [
+    PanelKind::PitchEditor,
     PanelKind::AudioEditor,
     PanelKind::Mixer,
     PanelKind::PianoRoll,
     PanelKind::ChannelRack,
 ];
 /// Every panel, those a floating panel can cover last.
-pub(super) const PANELS: [PanelKind; 6] = [
+pub(super) const PANELS: [PanelKind; 7] = [
+    PanelKind::PitchEditor,
     PanelKind::AudioEditor,
     PanelKind::Mixer,
     PanelKind::PianoRoll,
@@ -115,6 +117,8 @@ pub(super) const EXPORTING: &str = "Exporting...";
 pub(super) const EXPORT_TITLE: &str = "Export";
 pub(super) const CONSOLIDATE_UNSAVED: &str =
     "Save the project first: consolidated audio goes next to it.";
+pub(super) const RESAMPLE_UNSAVED: &str = "Save the project first: the audio goes next to it.";
+pub(super) const RESAMPLE_FAILED: &str = "Resample failed";
 pub(super) const CONSOLIDATE_FAILED: &str = "Consolidate failed";
 pub(super) const EXPORT_FORMAT: &str = "Format";
 pub(super) const EXPORT_TAIL: &str = "Tail";
@@ -196,6 +200,8 @@ pub(super) const EXPORT_FAILED: &str = "Export failed";
 pub(super) const EXPORT_BUSY: &str = "An export is already running.";
 pub(super) const EXPORT_EMPTY: &str =
     "The project has no clips or patterns, so there is nothing to export.";
+pub(super) const EXPORT_ANALYZING: &str =
+    "A file is still being analyzed. Export again once it is done";
 pub(super) const EXPORT_MISSING: &str = "Some samples are not loaded and will be silent";
 
 pub(super) const RENAME_PATTERN_TITLE: &str = "Rename pattern";

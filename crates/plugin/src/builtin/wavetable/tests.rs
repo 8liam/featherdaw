@@ -193,14 +193,13 @@ fn alias_db(key: u8, settings: &[(&str, f64)]) -> f64 {
 
 #[test]
 fn warps_keep_aliases_down() {
-    for key in [48, 72, 96, 108] {
+    for key in [48, 72, 84, 96, 108] {
         for (mode, label) in WARP_MODES.iter().enumerate().skip(1) {
-            // Most off-harmonic energy, in dB. Only bend and sync still cut
+            // Most off-harmonic energy, in dB. Only the bends still cut
             // corners at the working rate.
             let limit = match mode {
-                WARP_MIRROR | WARP_FM => -50.0,
-                WARP_SYNC => -33.0,
-                _ => -44.0,
+                WARP_BEND_UP | WARP_BEND_DOWN => -44.0,
+                _ => -50.0,
             };
             for (table, position) in [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (7.0, 0.5)] {
                 for warp in [0.3, 1.0] {
@@ -253,6 +252,75 @@ fn fm_from_a_bright_oscillator_keeps_aliases_down() {
     }
 }
 
+#[test]
+fn oscillators_that_fm_each_other_stay_on_pitch() {
+    for key in [48, 72, 84, 96, 108] {
+        for (table, position) in [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (2.0, 1.0), (7.0, 0.5)] {
+            for (warp, back) in [(0.3, 0.3), (0.3, 1.0), (1.0, 1.0)] {
+                let db = alias_db(key, &cross_fm(table, position, warp, back));
+                assert!(
+                    db < -50.0,
+                    "FM {warp} and {back} of table {table} at {position}, key {key}: {db:.1} dB"
+                );
+            }
+        }
+    }
+}
+
+/// Prints the most off-harmonic energy of Sync, and of both oscillators FM
+/// warping each other, over tables and amounts.
+///
+/// `cargo test -p studio-plugin --release wavetable_alias_report -- --ignored --nocapture`
+#[test]
+#[ignore = "report, run in release"]
+fn wavetable_alias_report() {
+    const TABLES: [(f64, f64); 7] = [
+        (0.0, 0.0),
+        (1.0, 0.0),
+        (1.0, 1.0),
+        (2.0, 1.0),
+        (5.0, 1.0),
+        (6.0, 1.0),
+        (7.0, 0.5),
+    ];
+    const AMOUNTS: [f64; 7] = [0.1, 0.2, 0.3, 0.45, 0.6, 0.8, 1.0];
+    for key in [48, 72, 84, 96, 108] {
+        for (table, position) in TABLES {
+            let dbs = AMOUNTS.map(|warp| alias_db(key, &sync(table, position, warp)));
+            println!("sync key {key} table {table} at {position}: {dbs:6.1?}");
+        }
+        for (table, position) in TABLES {
+            let dbs = AMOUNTS.map(|warp| alias_db(key, &cross_fm(table, position, warp, warp)));
+            println!("cross key {key} table {table} at {position}: {dbs:6.1?}");
+        }
+    }
+}
+
+fn sync(table: f64, position: f64, warp: f64) -> [(&'static str, f64); 4] {
+    [
+        ("Osc 1 Table", table),
+        ("Osc 1 Position", position),
+        ("Osc 1 Warp Mode", WARP_SYNC as f64),
+        ("Osc 1 Warp", warp),
+    ]
+}
+
+/// Both oscillators FM warping each other.
+fn cross_fm(table: f64, position: f64, warp: f64, back: f64) -> [(&'static str, f64); 10] {
+    [
+        ("Osc 1 Table", table),
+        ("Osc 1 Position", position),
+        ("Osc 1 Warp Mode", WARP_FM as f64),
+        ("Osc 1 Warp", warp),
+        ("Osc 2 On", 1.0),
+        ("Osc 2 Level", 0.5),
+        ("Osc 2 Table", table),
+        ("Osc 2 Position", position),
+        ("Osc 2 Warp Mode", WARP_FM as f64),
+        ("Osc 2 Warp", back),
+    ]
+}
+
 /// Renders the default patch with `settings` on one A3.
 fn a3(settings: &[(&str, f64)]) -> [Vec<f32>; 2] {
     let mut synth = instance(WAVETABLE_ID);
@@ -294,8 +362,8 @@ fn every_warp_changes_the_cycle_and_keeps_its_pitch_without_dc() {
         assert!(dc.abs() < 0.01, "{label} leaves {dc:.4} DC");
         // At 0 only the DC filter is left, which turns A3 by a degree.
         let off = a3(&[silent_osc_2[0], silent_osc_2[1], settings[2]]);
-        if mode == WARP_FM {
-            // Its oversampling delays the oscillators by a third of a millisecond.
+        if matches!(mode, WARP_SYNC | WARP_FM) {
+            // The oversampling delays the oscillators by a third of a millisecond.
             let level = 20.0 * (rms(&off[0]) / rms(&plain[0])).log10();
             assert!(level.abs() < 0.1, "{label} at 0 moves the level {level} dB");
         } else {

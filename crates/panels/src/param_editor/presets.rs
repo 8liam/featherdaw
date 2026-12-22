@@ -7,6 +7,7 @@ use studio_ui::TooltipExt as _;
 use gpui::component::Sizable as _;
 use gpui::component::WindowExt as _;
 use gpui::component::menu::{DropdownMenu as _, PopupMenuItem};
+use gpui::component::progress::Progress;
 
 use gpui::{
     AnyElement, App, Context, Div, InteractiveElement as _, IntoElement, ParentElement as _,
@@ -16,12 +17,13 @@ use gpui::{
 use studio_core::{ProcessorKey, SampleTarget};
 use studio_library::presets as preset_paths;
 use studio_plugin::builtin::{
-    ATLAS_BUILTIN_PATCHES, ATLAS_ID, ATLAS_PATCH_EXTENSIONS, AtlasPatch, AtlasState, GRAIN_ID,
-    PRISM_ID, SAMPLER_ID, WAVETABLE_ID, sample_file, sample_name, wavetable_name,
+    ATLAS_BUILTIN_PATCHES, ATLAS_ID, ATLAS_PATCH_EXTENSIONS, AtlasPatch, AtlasState, FILAMENT_ID,
+    GRAIN_ID, PRISM_ID, SAMPLER_ID, WAVETABLE_ID, resynthesis_file, sample_file, sample_name,
+    wavetable_name,
 };
 use studio_plugin::{ProcessorConfig, RandomAmount};
 use studio_project::{list_presets, load_preset};
-use studio_state::{AppState, DraggedSample};
+use studio_state::{AppState, DraggedSample, PitchSource};
 use studio_ui::ControlExt as _;
 use studio_ui::{FlGlyph, FlIcon, ThemeColors};
 
@@ -221,7 +223,7 @@ impl ParamEditor {
         }
     }
 
-    /// The Sampler's sample, with a load button, or nothing for other
+    /// The file the Sampler, Grain Cloud or Filament plays, with a load button, or nothing for other
     /// processors. A sample dragged from the browser onto the row loads too.
     pub(super) fn sampler_row(
         &self,
@@ -235,12 +237,40 @@ impl ParamEditor {
                 LOAD_SAMPLE_TOOLTIP,
                 sample_name(&config.state.blob),
             ),
+            FILAMENT_ID => (
+                LOAD_RESYNTHESIS,
+                LOAD_RESYNTHESIS_TOOLTIP,
+                sample_file(&config.state.blob).map_or_else(
+                    || NO_RESYNTHESIS.to_owned(),
+                    |_| sample_name(&config.state.blob),
+                ),
+            ),
             _ => return None,
         };
         let key = self.key;
+        let analysis = analysis(key, config, cx);
+        let name = match &analysis {
+            Some((file, _)) => format!("{ANALYZING} {file}"),
+            None => name,
+        };
         let editable = (config.processor.as_str() == SAMPLER_ID)
             .then(|| sample_file(&config.state.blob))
             .flatten();
+        let pitch = editable.clone().map(|path| {
+            studio_ui::button(EDIT_PITCH_ID)
+                .small()
+                .label(EDIT_PITCH)
+                .tip(EDIT_PITCH_TOOLTIP)
+                .on_click(move |_, window, cx| {
+                    let source = PitchSource {
+                        path: path.clone(),
+                        clip: None,
+                    };
+                    let workspace = AppState::global(cx).workspace.clone();
+                    workspace.update(cx, |state, cx| state.open_pitch_editor(source, cx));
+                    window.close_dialog(cx);
+                })
+        });
         let edit = editable.map(|path| {
             studio_ui::button(EDIT_SAMPLE_ID)
                 .small()
@@ -250,7 +280,11 @@ impl ParamEditor {
                     let workspace = AppState::global(cx).workspace.clone();
                     let target = match key {
                         ProcessorKey::Channel(channel) => Some(SampleTarget::Channel(channel)),
-                        ProcessorKey::Effect(_) => None,
+                        // A slot or a plugin inside a chain has no
+                        // sample of its own to point at the result.
+                        ProcessorKey::Effect(_)
+                        | ProcessorKey::ChannelNode { .. }
+                        | ProcessorKey::EffectNode { .. } => None,
                     };
                     workspace.update(cx, |state, cx| {
                         state.open_audio_editor(path.clone(), target, cx);
@@ -276,6 +310,7 @@ impl ParamEditor {
                         .on_click(cx.listener(|this, _, window, cx| this.pick_sample(window, cx))),
                 )
                 .children(edit)
+                .children(pitch)
                 .child(
                     div()
                         .min_w_0()
@@ -284,6 +319,11 @@ impl ParamEditor {
                         .text_color(colors.text_muted)
                         .child(SharedString::from(name)),
                 )
+                .children(analysis.map(|(_, share)| {
+                    div()
+                        .w(px(ANALYSIS_WIDTH))
+                        .child(Progress::new(ANALYSIS_ID).value(share * 100.0))
+                }))
                 .into_any_element(),
         )
     }
@@ -633,6 +673,19 @@ impl ParamEditor {
         })
         .detach();
     }
+}
+
+/// The name and progress of the file being analyzed for the Filament at
+/// `key`: one on its way there, or the one it already names.
+fn analysis(key: ProcessorKey, config: &ProcessorConfig, cx: &App) -> Option<(String, f32)> {
+    let engine = AppState::global(cx).engine.read(cx);
+    let path = match engine.loading(key) {
+        Some(path) => path.to_path_buf(),
+        None => resynthesis_file(config)?,
+    };
+    let share = engine.analysis_progress(&path)?;
+    let name = path.file_name()?.to_string_lossy().into_owned();
+    Some((name, share))
 }
 
 fn load_atlas(key: ProcessorKey, layer: usize, patch: Option<AtlasPatch>, cx: &mut App) {

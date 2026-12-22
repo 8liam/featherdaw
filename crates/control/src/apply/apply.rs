@@ -9,8 +9,8 @@ use studio_project::History;
 use super::config::labels;
 use super::types::{Applied, AudioProbes, Built, Planned, UndoStep};
 use super::{
-    automation, channels, controllers, kits, midi, mixer, note_tools, notes, patterns, playlist,
-    presets, rack, samples, song,
+    automation, chain, channels, controllers, kits, midi, mixer, note_tools, notes, patterns,
+    playlist, presets, rack, samples, song,
 };
 use crate::command::{Command, ControllerLinkSpec};
 use crate::config::{BATCH_LABEL, MAX_BATCH_COMMANDS};
@@ -134,13 +134,46 @@ pub fn apply_recorded(
     Ok(applied.response)
 }
 
-fn apply_edit(project: &mut Project, edit: Edit) -> Result<Option<UndoStep>, ControlError> {
+/// Applies one edit, unless it is an empty batch.
+pub(crate) fn apply_edit(
+    project: &mut Project,
+    edit: Edit,
+) -> Result<Option<UndoStep>, ControlError> {
     if matches!(&edit, Edit::Batch { edits, .. } if edits.is_empty()) {
         return Ok(None);
     }
     let label = edit.label();
     let inverse = studio_core::apply(project, edit)?;
     Ok(Some(UndoStep { label, inverse }))
+}
+
+/// Applies ready edits as one step labelled `label` and answers with
+/// `response`. On error the project is unchanged apart from its id counter.
+pub(crate) fn apply_edits(
+    project: &mut Project,
+    label: &'static str,
+    edits: Vec<Edit>,
+    response: Response,
+) -> Result<Applied, ControlError> {
+    let label = EditLabel(Cow::Borrowed(label));
+    let undo = apply_edit(project, Edit::Batch { label, edits })?;
+    Ok(Applied { response, undo })
+}
+
+/// One undo step for two applied one after the other, named after the later.
+pub(crate) fn merge_undo(earlier: Option<UndoStep>, later: Option<UndoStep>) -> Option<UndoStep> {
+    let (earlier, later) = match (earlier, later) {
+        (Some(earlier), Some(later)) => (earlier, later),
+        (earlier, later) => return earlier.or(later),
+    };
+    let label = later.label;
+    Some(UndoStep {
+        label: label.clone(),
+        inverse: Edit::Batch {
+            label,
+            edits: vec![later.inverse, earlier.inverse],
+        },
+    })
 }
 
 fn roll_back(project: &mut Project, inverses: Vec<Edit>) {
@@ -323,6 +356,7 @@ fn build(
             file,
             stretch,
         } => mixer::set_impulse(project, slot, file.as_deref(), stretch),
+        Command::EditChain { owner, ops } => chain::edit(project, owner, &ops),
         Command::SetStutterPattern {
             slot,
             pattern,
@@ -497,6 +531,7 @@ fn build(
         Command::ReplaceSample { target, sample } => {
             samples::replace(project, target, &sample, probes)
         }
+        Command::ChopPattern(spec) => kits::chop_pattern(project, &spec),
         Command::SelectTake { group, take } => Ok(Built::done(vec![Edit::SelectTake {
             group: studio_core::TakeGroupId(group),
             take,
@@ -576,6 +611,7 @@ fn label_of(command: &Command) -> &'static str {
         Command::RandomizeProcessor { .. } => labels::RANDOMIZE,
         Command::SetPluginSandbox { .. } => labels::SET_SANDBOX,
         Command::SetEffectImpulse { .. } => labels::SET_IMPULSE,
+        Command::EditChain { .. } => labels::EDIT_CHAIN,
         Command::SetStutterPattern { .. } => labels::SET_STUTTER,
         Command::CreateAutomation { .. } => labels::CREATE_AUTOMATION,
         Command::SetAutomationPoints { .. } => labels::SET_AUTOMATION,
@@ -606,6 +642,7 @@ fn label_of(command: &Command) -> &'static str {
         Command::LoadGrainSample { .. } => labels::LOAD_GRAIN_SAMPLE,
         Command::DumpSlices { .. } => labels::DUMP_SLICES,
         Command::ReplaceSample { .. } => labels::REPLACE_SAMPLE,
+        Command::ChopPattern(_) => labels::CHOP_PATTERN,
         Command::SelectTake { .. } => labels::SELECT_TAKE,
     }
 }

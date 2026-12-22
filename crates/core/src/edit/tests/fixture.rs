@@ -277,6 +277,19 @@ pub(super) fn every_edit(f: &Fixture) -> Vec<Edit> {
         Edit::SetPanelLayout {
             layout: PanelLayout::default(),
         },
+        Edit::SetPitchEdit {
+            clip: f.clips[0].id,
+            edit: Some(PitchEdit {
+                clip: f.clips[0].id,
+                source: f.sample.id,
+                played: f.sample.id,
+                sheet: PitchSheet {
+                    frames: 48_000,
+                    settings: PitchSettings::default(),
+                    notes: vec![PitchNote::unedited(0, 24_000, 60.0)],
+                },
+            }),
+        },
         Edit::AddEffect {
             track: MixerTrackIndex(1),
             slot: EffectSlot::new(EffectSlotId(903), processor("test.delay")),

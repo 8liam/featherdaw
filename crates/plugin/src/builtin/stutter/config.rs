@@ -73,8 +73,6 @@ pub(super) const MIDI_KEYS: usize = 128;
 pub(super) const HOLDS: [&str; 2] = ["Follow", "Restart"];
 pub(super) const HOLD_FOLLOW: usize = 0;
 pub(super) const HOLD_RESTART: usize = 1;
-/// Notes held at once; a full list drops its oldest.
-pub(super) const MAX_HELD: usize = 16;
 /// Shortest crossfade when the playing pattern changes, so a switch never
 /// clicks even with Smooth at 0.
 pub(super) const SWITCH_FADE_MS: f64 = 2.0;

@@ -9,6 +9,7 @@ use studio_core::{
     PatternId, PlaylistTrackId, Rgb, Tick,
 };
 
+use super::chain::ChainOp;
 use super::fields::*;
 use super::note_tools::{NoteFilterSpec, NoteTool};
 use crate::model::{
@@ -563,19 +564,28 @@ pub enum Command {
         #[serde(default)]
         stretch: Option<f64>,
     },
-    /// Replace one pattern's curves in an `openstudio.stutter` (Reelcut) slot.
+    /// Replace one pattern's curves in an `openstudio.stutter` (Reelcut) or
+    /// `openstudio.slackline` slot.
     SetStutterPattern {
-        /// Effect slot id of an `openstudio.stutter`.
+        /// Effect slot id.
         #[schemars(with = "u64")]
         slot: EffectSlotId,
-        /// Pattern 1 to 16.
+        /// 1 to 16, or 1 to 36 on Slackline.
         pattern: u8,
         /// Omitted keeps it.
         #[serde(default)]
-        volume: Option<Vec<[f32; 2]>>,
+        volume: Option<Vec<Vec<f32>>>,
         /// Omitted keeps it.
         #[serde(default)]
-        time: Option<Vec<[f32; 2]>>,
+        time: Option<Vec<Vec<f32>>>,
+    },
+    /// Edit the plugin chain of a Weave (`openstudio.weave`) effect or Weave
+    /// Synth (`openstudio.weave_synth`) channel, in order, all or nothing.
+    EditChain {
+        /// Channel or slot that holds the Weave.
+        owner: ProcessorOwner,
+        /// Changes.
+        ops: Vec<ChainOp>,
     },
     /// Create an automation envelope, optionally placed as a playlist clip.
     CreateAutomation {
@@ -845,12 +855,14 @@ pub enum Command {
         layer: Option<u8>,
     },
     /// Set the sample a Grain Cloud channel (processor openstudio.grain)
-    /// sprays grains from, keeping its parameters.
+    /// sprays grains from or a Filament channel (openstudio.filament)
+    /// resynthesizes, keeping its parameters.
     LoadGrainSample {
-        /// Channel id of a Grain Cloud instrument channel.
+        /// Channel id of a Grain Cloud or Filament instrument channel.
         #[schemars(with = "u32")]
         channel: ChannelId,
         /// Absolute path to an audio file, from search_samples or browse_library.
+        /// Filament also takes a .png, read as a spectrum.
         sample: PathBuf,
     },
     /// Replace a Loop Slicer channel's notes in a pattern with one note per
@@ -866,6 +878,9 @@ pub enum Command {
         #[serde(default)]
         shuffle: Option<u64>,
     },
+    /// Write a rhythm that plays the slices of a Loop Slicer in any order,
+    /// with stutters and pitch ramps, replacing the channel's notes.
+    ChopPattern(ChopPatternSpec),
     /// Make another take of a loop recording the active one, as choosing a
     /// take after FL loop recording. Note takes swap the recorded channels'
     /// notes in the pattern (edits to the active take are kept with it);

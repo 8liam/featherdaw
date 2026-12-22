@@ -8,7 +8,7 @@ use super::config::{
 };
 use crate::builtin::display::read;
 use crate::layout::{
-    CurvePoints, LayoutSpec, LayoutWidth, MeterSet, SectionSpec, ValueOf, meters, response,
+    CurvePoints, LayoutSpec, LayoutWidth, MeterSet, SectionSpec, ValueOf, meters, param, response,
     response_x,
 };
 
@@ -62,7 +62,11 @@ pub(in crate::builtin) fn layout() -> LayoutSpec {
         "Main",
         vec![
             SectionSpec::new("Harmonics").row([response(shift_picture), meters(MeterSet::LEVELS)]),
-            SectionSpec::new("Pitch").params(["Pitch", "Fine", "Window"]),
+            SectionSpec::new("Pitch").row([
+                param("Pitch"),
+                param("Fine").unit(" ct"),
+                param("Window"),
+            ]),
             SectionSpec::new("Formant")
                 .enable("Keep formants")
                 .params(["Formant"]),

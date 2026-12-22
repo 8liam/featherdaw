@@ -5,6 +5,7 @@ use std::rc::Rc;
 use gpui::{App, ElementId, IntoElement, Pixels, SharedString, Window};
 
 use crate::knob::{ContextAction, ValueHandler, ValueText};
+use crate::theme::ThemeColors;
 
 /// A vertical control with a value in 0.0 to 1.0.
 #[derive(IntoElement)]
@@ -21,6 +22,7 @@ pub struct Fader {
     pub(crate) on_change: Option<ValueHandler>,
     pub(crate) on_commit: Option<ValueHandler>,
     pub(crate) context: Vec<ContextAction>,
+    pub(crate) colors: Option<ThemeColors>,
 }
 
 impl Fader {
@@ -39,7 +41,15 @@ impl Fader {
             on_change: None,
             on_commit: None,
             context: Vec::new(),
+            colors: None,
         }
+    }
+
+    /// Colors to draw in; the default is the theme's. An editor with an
+    /// accent of its own passes [`ThemeColors::with_accent`].
+    pub fn colors(mut self, colors: ThemeColors) -> Self {
+        self.colors = Some(colors);
+        self
     }
 
     /// Adds an entry to the right-click menu.

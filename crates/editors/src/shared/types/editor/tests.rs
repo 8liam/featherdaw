@@ -6,7 +6,7 @@ use gpui::{
     AppContext as _, Entity, Modifiers, MouseButton, MouseDownEvent, Pixels, Point, TestAppContext,
     VisualTestContext, point, px,
 };
-use studio_core::{Edit, PanelKind, PatternField, PatternLength, Tick};
+use studio_core::{Edit, PanelKind, PatternField, PatternLength, PlayMode, Tick};
 use studio_state::{AppState, EditTool, ProjectEvent, ProjectStore};
 
 use super::{Editor, Kind};
@@ -1097,4 +1097,34 @@ fn a_looped_channel_shows_its_repeats(cx: &mut TestAppContext) {
     // The muted note and the one past the loop do not repeat.
     assert_eq!(set_loop(Some(3), cx), (3, vec![72, 144]));
     assert_eq!(set_loop(None, cx), (3, vec![]));
+}
+
+#[gpui::test]
+fn only_the_editor_the_playhead_runs_in_draws_it(cx: &mut TestAppContext) {
+    init(cx);
+    let (playlist, cx) = cx.add_window_view(|window, cx| Editor::new(Kind::Playlist, window, cx));
+    let mode = cx.update(|_, cx| AppState::global(cx).engine.read(cx).state().mode);
+    cx.run_until_parked();
+    cx.update(|_, cx| {
+        let editor = playlist.read(cx);
+        let drawn = editor.playhead.read(cx).drawn.get();
+        assert_eq!(drawn, editor.playhead_column(cx));
+        assert_eq!(drawn.is_some(), mode == PlayMode::Song);
+    });
+}
+
+#[gpui::test]
+fn any_editor_change_repaints_the_cached_surface(cx: &mut TestAppContext) {
+    init(cx);
+    let (editor, cx) = cx.add_window_view(|window, cx| Editor::new(Kind::PianoRoll, window, cx));
+    cx.run_until_parked();
+    let repaints = Rc::new(Cell::new(0));
+    let count = repaints.clone();
+    let _watch = cx.update(|_, cx| {
+        let surface = editor.read(cx).surface.clone();
+        cx.observe(&surface, move |_, _| count.set(count.get() + 1))
+    });
+    cx.update(|_, cx| editor.update(cx, |_, cx| cx.notify()));
+    cx.run_until_parked();
+    assert_eq!(repaints.get(), 1);
 }

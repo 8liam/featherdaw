@@ -29,7 +29,7 @@ fn hand_written_layouts_resolve_without_issues() {
         let again: Vec<ParamId> = resolve(&spec, params).0.params().collect();
         assert_eq!(placed, again, "{id}");
     }
-    assert_eq!(written, 65);
+    assert_eq!(written, 67);
 }
 
 #[test]
@@ -91,7 +91,8 @@ fn shift_curves_follow_the_default_shapes() {
 fn every_instrument_has_a_hand_written_layout_with_a_picture() {
     for factory in super::factories() {
         let info = factory.info();
-        if info.kind != ProcessorKind::Instrument {
+        // A chain draws its graph, and its macros are named by the user.
+        if info.kind != ProcessorKind::Instrument || super::is_chain_host(&info.id) {
             continue;
         }
         let id = info.id.as_str();
@@ -195,7 +196,7 @@ fn instrument_pictures_stay_in_range_at_defaults_and_extremes() {
                             "{id} frames"
                         );
                     }
-                    Display::Meters(_) => {}
+                    Display::Meters(_) | Display::GainMeters(_) => {}
                     Display::Steps(draw) => {
                         let steps = draw(&value);
                         assert!(!steps.is_empty(), "{id} steps");
@@ -308,7 +309,10 @@ fn every_effect_has_a_picture_or_live_display() {
     for factory in super::factories() {
         let info = factory.info();
         let id = info.id.as_str();
-        if info.kind != ProcessorKind::Effect || OTHER_EDITORS.contains(&id) {
+        if info.kind != ProcessorKind::Effect
+            || OTHER_EDITORS.contains(&id)
+            || super::is_chain_host(&info.id)
+        {
             continue;
         }
         let spec = super::layout_spec(id);
@@ -321,7 +325,15 @@ fn every_effect_has_a_picture_or_live_display() {
         let shown = displays(&layout);
         // The visualizers draw their own live display above the layout.
         let visual = instance.controller.visual_tap().is_some();
-        assert!(visual || !shown.is_empty(), "{id} shows no picture");
+        // Slackline's editor draws the playing curves from this readout.
+        let curves = matches!(
+            instance.controller.readout(),
+            Some(crate::registry::Readout::Slots(_))
+        );
+        assert!(
+            visual || curves || !shown.is_empty(),
+            "{id} shows no picture"
+        );
         let wants_meters = shown.iter().any(|d| matches!(d, Display::Meters(_)));
         assert_eq!(
             wants_meters,
@@ -360,6 +372,7 @@ fn effect_pictures_stay_in_the_unit_square_at_the_extremes() {
                     }
                     Display::Envelope { .. }
                     | Display::Meters(_)
+                    | Display::GainMeters(_)
                     | Display::Steps(_)
                     | Display::Keys(_)
                     | Display::Frames { .. }
@@ -414,4 +427,41 @@ fn the_compressor_meters_report_gain_reduction() {
     assert!(reading.input[0] > 0.89, "{reading:?}");
     assert!(reading.output[0] < reading.input[0], "{reading:?}");
     assert!((reading.correlation - 1.0).abs() < 1e-3, "{reading:?}");
+}
+
+/// Effects whose in and out meters came after their sound was settled.
+const LEVEL_METERED: [&str; 6] = [
+    super::DELAY_ID,
+    super::ROTARY_ID,
+    super::TREMOLO_ID,
+    super::STUTTER_ID,
+    super::SHIFT_ID,
+    super::TAPE_ID,
+];
+
+#[test]
+fn level_meters_follow_the_signal_without_allocating() {
+    use super::test_support::{Rig, SAMPLE_RATE, peak, sine};
+    let factories = super::factories();
+    for id in LEVEL_METERED {
+        let factory = factories
+            .iter()
+            .find(|factory| factory.info().id.as_str() == id)
+            .expect("the effect is registered");
+        let instance = factory
+            .create(&ProcessorState::default())
+            .expect("built-ins build");
+        // The rig fails on any allocation while it renders.
+        let mut rig = Rig::from_processor(instance.processor, SAMPLE_RATE);
+        let input = sine(440.0, 0.5, SAMPLE_RATE as usize / 10);
+        let output = rig.run(&input, &input);
+        let reading = instance.controller.meters().expect("it has meters");
+        for channel in 0..2 {
+            let heard = reading.input[channel];
+            assert!((0.4..=0.51).contains(&heard), "{id} in: {heard}");
+            let loudest = peak(&output[channel]);
+            let shown = reading.output[channel];
+            assert!(shown > 0.0 && shown <= loudest, "{id} out: {shown}");
+        }
+    }
 }

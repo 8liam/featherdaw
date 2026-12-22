@@ -188,3 +188,105 @@ fn moved_markers_keep_the_loop_and_the_slice_settings() {
     assert_eq!(state.param(pitch(3)), None);
     assert_eq!(state.param(pitch(4)), Some(5.0));
 }
+
+fn lane(project: &Project, channel: ChannelId) -> Vec<(u64, u64, u8)> {
+    let lane = project.patterns[0].lane(channel).unwrap();
+    lane.notes
+        .iter()
+        .map(|note| (note.start.0, note.length.0, note.key))
+        .collect()
+}
+
+fn chop(project: &mut Project, channel: ChannelId, chops: &ChopPattern) -> WrittenChops {
+    let pattern = project.patterns[0].id;
+    let written = write_chops(project, pattern, channel, chops).unwrap();
+    for edit in written.edits.clone() {
+        apply(project, edit).unwrap();
+    }
+    written
+}
+
+#[test]
+fn a_chop_pattern_plays_a_sequence_with_rolls_and_pitches() {
+    let (mut project, channel) = with_instrument(SLICER_ID);
+    let edit = load_slicer_loop(&project, channel, &sliced()).unwrap();
+    apply(&mut project, edit).unwrap();
+    let mut chops = ChopPattern {
+        order: ChopOrder::Sequence(vec![2, 0]),
+        hits: [0, 48, 96].map(Tick).to_vec(),
+        end: Tick(192),
+        pitches: Vec::new(),
+        rolls: vec![ChopRoll {
+            hit: 1,
+            repeats: 8,
+            step: Tick(12),
+            semitones: 1.0,
+        }],
+    };
+    let written = chop(&mut project, channel, &chops);
+    assert_eq!(written.slices, [2, 0, 2]);
+    // The roll stops at the next hit after 4 of 8 repeats. Its first repeat
+    // is the slice's own key and the others get new ones above the slices.
+    assert_eq!(
+        lane(&project, channel),
+        [
+            (0, 48, 62),
+            (48, 12, 60),
+            (60, 12, 63),
+            (72, 12, 64),
+            (84, 12, 65),
+            (96, 96, 62)
+        ]
+    );
+    // The same pitch again uses the same key, and other notes are replaced.
+    chops.rolls.clear();
+    chops.order = ChopOrder::Original;
+    chops.pitches = vec![2.0, 0.0];
+    chop(&mut project, channel, &chops);
+    assert_eq!(
+        lane(&project, channel),
+        [(0, 48, 64), (48, 48, 61), (96, 96, 66)]
+    );
+    chops.order = ChopOrder::Sequence(vec![3]);
+    let pattern = project.patterns[0].id;
+    assert_eq!(
+        write_chops(&mut project, pattern, channel, &chops),
+        Err(EditError::NoSuchSlice(3, 3))
+    );
+}
+
+#[test]
+fn random_chops_repeat_for_a_seed_and_never_repeat_a_slice() {
+    let (mut project, channel) = with_instrument(SLICER_ID);
+    let edit = load_slicer_loop(&project, channel, &sliced()).unwrap();
+    apply(&mut project, edit).unwrap();
+    let chops = |seed, roll_chance| ChopPattern {
+        order: ChopOrder::Random { seed, roll_chance },
+        hits: (0..32).map(|hit| Tick(hit * 48)).collect(),
+        end: Tick(32 * 48),
+        pitches: Vec::new(),
+        rolls: Vec::new(),
+    };
+    let first = chop(&mut project, channel, &chops(3, 0.0));
+    assert!(first.slices.windows(2).all(|pair| pair[0] != pair[1]));
+    assert_eq!(first.notes, 32);
+    let again = chop(&mut project, channel, &chops(3, 0.0));
+    assert_eq!(again.slices, first.slices);
+    let other = chop(&mut project, channel, &chops(4, 0.0));
+    assert_ne!(other.slices, first.slices);
+    let rolled = chop(&mut project, channel, &chops(3, 1.0));
+    assert_eq!(rolled.notes, 32 * 4);
+}
+
+#[test]
+fn dumping_leaves_the_pauses_between_slices() {
+    let (mut project, channel) = with_instrument(SLICER_ID);
+    let voice = sliced().with_spans(&[(0, 6_000), (12_000, 24_000)]);
+    let edit = load_slicer_loop(&project, channel, &voice).unwrap();
+    apply(&mut project, edit).unwrap();
+    let pattern = project.patterns[0].id;
+    for edit in dump_slices(&mut project, pattern, channel, None).unwrap() {
+        apply(&mut project, edit).unwrap();
+    }
+    assert_eq!(lane(&project, channel), [(0, 24, 60), (48, 48, 61)]);
+}

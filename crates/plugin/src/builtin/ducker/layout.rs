@@ -6,7 +6,8 @@ use super::config::*;
 use super::curve::DuckCurve;
 use super::ducker::point_id;
 use crate::layout::{
-    CurvePoints, LayoutSpec, LayoutWidth, SectionSpec, ValueOf, curve, point_curve,
+    CurvePoints, LayoutSpec, LayoutWidth, SectionSpec, ValueOf, curve, gain_meters, param,
+    point_curve,
 };
 use crate::param::ParamId;
 
@@ -47,30 +48,31 @@ fn cycle_curve(value: ValueOf<'_>, shape: usize, depth: f32) -> CurvePoints {
 }
 
 pub(in crate::builtin) fn layout() -> LayoutSpec {
-    let points = POINT_NAMES
-        .iter()
-        .fold(SectionSpec::new("Points"), |section, names| {
-            section.params(names.iter().copied())
-        });
+    let mut custom = vec![SectionSpec::new("Custom shape").row([
+        point_curve(custom_curve, POINT_NAMES),
+        gain_meters(METER_LABELS.len()),
+    ])];
+    custom.extend(POINT_NAMES.iter().enumerate().map(|(index, names)| {
+        let title = format!("Point {}", index + 1);
+        SectionSpec::new(title.clone())
+            .prefix(format!("{title} "))
+            .params(names.iter().copied())
+    }));
     LayoutSpec::new(LayoutWidth::Medium)
         .tab(
             "Main",
             vec![
-                SectionSpec::new("Curve").row([curve(duck_curve)]).params([
-                    SHAPE_NAME,
-                    RATE_NAME,
-                    DEPTH_NAME,
-                    TENSION_NAME,
-                ]),
-                SectionSpec::new("Trigger").params([MODE_NAME, THRESHOLD_NAME, OFFSET_NAME]),
-                SectionSpec::new("Smoothing").params([ATTACK_NAME, RELEASE_NAME]),
+                SectionSpec::new("Curve")
+                    .row([curve(duck_curve), gain_meters(METER_LABELS.len())])
+                    .params([SHAPE_NAME, RATE_NAME, DEPTH_NAME, TENSION_NAME]),
+                SectionSpec::new("Trigger")
+                    .row([
+                        param(MODE_NAME).label("Source"),
+                        param(THRESHOLD_NAME),
+                        param(OFFSET_NAME),
+                    ])
+                    .params([ATTACK_NAME, RELEASE_NAME]),
             ],
         )
-        .tab(
-            "Custom",
-            vec![
-                SectionSpec::new("Custom shape").row([point_curve(custom_curve, POINT_NAMES)]),
-                points,
-            ],
-        )
+        .tab("Custom", custom)
 }

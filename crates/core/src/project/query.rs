@@ -1,6 +1,7 @@
 //! Lookups by id.
 
 use studio_plugin::ProcessorConfig;
+use studio_plugin::chain::NodeId;
 
 use crate::automation::Automation;
 use crate::ids::{
@@ -103,16 +104,21 @@ impl Project {
         self.mixer_track(track)?.effects.get(index)
     }
 
-    /// The processor owned by an instrument channel or an effect slot.
+    /// The processor owned by an instrument channel, an effect slot or a
+    /// node of a chain in one of them.
     pub fn processor(&self, key: ProcessorKey) -> Option<&ProcessorConfig> {
         match key {
             ProcessorKey::Channel(id) => self.channel(id)?.processor(),
             ProcessorKey::Effect(id) => Some(&self.effect(id)?.processor),
+            ProcessorKey::ChannelNode { node, .. } | ProcessorKey::EffectNode { node, .. } => {
+                let host = self.processor(key.host())?;
+                host.state.chain.as_ref()?.processor(node)
+            }
         }
     }
 
-    /// The processor owned by an instrument channel or an effect slot, for
-    /// changes that bypass the edit system (edits use `Edit::SetProcessor`).
+    /// `processor` for changes that bypass the edit system (edits use
+    /// `Edit::SetProcessor`).
     pub fn processor_mut(&mut self, key: ProcessorKey) -> Option<&mut ProcessorConfig> {
         match key {
             ProcessorKey::Channel(id) => {
@@ -131,11 +137,16 @@ impl Project {
                 .flat_map(|track| &mut track.effects)
                 .find(|slot| slot.id == id)
                 .map(|slot| &mut slot.processor),
+            ProcessorKey::ChannelNode { node, .. } | ProcessorKey::EffectNode { node, .. } => {
+                let host = self.processor_mut(key.host())?;
+                host.state.chain.as_mut()?.processor_mut(node)
+            }
         }
     }
 
     /// Every processor in the project with its owner: instrument channels in
-    /// rack order, then effects by track and chain position.
+    /// rack order, then effects by track and chain position. Those inside a
+    /// chain belong to it and are not listed.
     pub fn processors(&self) -> impl Iterator<Item = (ProcessorKey, &ProcessorConfig)> {
         let instruments = self
             .channels
@@ -148,6 +159,35 @@ impl Project {
                 .map(|slot| (ProcessorKey::Effect(slot.id), &slot.processor))
         });
         instruments.chain(effects)
+    }
+}
+
+impl ProcessorKey {
+    /// The channel or slot, which for a node is the one with the chain.
+    #[must_use]
+    pub fn host(self) -> Self {
+        match self {
+            Self::Channel(channel) | Self::ChannelNode { channel, .. } => Self::Channel(channel),
+            Self::Effect(slot) | Self::EffectNode { slot, .. } => Self::Effect(slot),
+        }
+    }
+
+    /// The node, for a plugin inside a chain.
+    pub fn node(self) -> Option<NodeId> {
+        match self {
+            Self::ChannelNode { node, .. } | Self::EffectNode { node, .. } => Some(node),
+            Self::Channel(_) | Self::Effect(_) => None,
+        }
+    }
+
+    /// The key of a node in the chain this channel or slot holds.
+    #[must_use]
+    pub fn with_node(self, node: NodeId) -> Self {
+        match self.host() {
+            Self::Effect(slot) => Self::EffectNode { slot, node },
+            Self::Channel(channel) => Self::ChannelNode { channel, node },
+            other => other,
+        }
     }
 }
 

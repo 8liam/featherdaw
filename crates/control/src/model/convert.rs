@@ -22,9 +22,14 @@ impl From<ProcessorOwner> for ProcessorKey {
 
 impl From<ProcessorKey> for ProcessorOwner {
     fn from(key: ProcessorKey) -> Self {
+        // A plugin inside a chain is reached through the chain's owner.
         match key {
-            ProcessorKey::Channel(channel) => Self::Channel { channel },
-            ProcessorKey::Effect(slot) => Self::Effect { slot },
+            ProcessorKey::Channel(channel) | ProcessorKey::ChannelNode { channel, .. } => {
+                Self::Channel { channel }
+            }
+            ProcessorKey::Effect(slot) | ProcessorKey::EffectNode { slot, .. } => {
+                Self::Effect { slot }
+            }
         }
     }
 }
@@ -202,6 +207,7 @@ impl From<PanelKind> for PanelSpec {
             PanelKind::Mixer => Self::Mixer,
             PanelKind::Browser => Self::Browser,
             PanelKind::AudioEditor => Self::AudioEditor,
+            PanelKind::PitchEditor => Self::PitchEditor,
         }
     }
 }
@@ -215,6 +221,7 @@ impl From<PanelSpec> for PanelKind {
             PanelSpec::Mixer => Self::Mixer,
             PanelSpec::Browser => Self::Browser,
             PanelSpec::AudioEditor => Self::AudioEditor,
+            PanelSpec::PitchEditor => Self::PitchEditor,
         }
     }
 }

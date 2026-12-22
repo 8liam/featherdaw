@@ -1,9 +1,11 @@
 //! Musical scales: membership and snapping of MIDI keys.
 
+use serde::{Deserialize, Serialize};
+
 use crate::config::{KEYS_PER_OCTAVE, MIDI_KEY_MAX};
 
 /// A scale type. `Chromatic` holds every key, so it turns highlighting and snapping off.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ScaleKind {
     /// Every key.
     #[default]
@@ -49,7 +51,7 @@ impl ScaleKind {
 }
 
 /// A root pitch class and a scale type.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Scale {
     /// Pitch class of the root, 0 (C) to 11 (B).
     pub root: u8,

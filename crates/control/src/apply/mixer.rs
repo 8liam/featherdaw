@@ -7,10 +7,12 @@ use studio_core::{
 };
 
 use studio_plugin::builtin::{
-    CONVOLVER_ID, CONVOLVER_IMPULSE_PARAM, IMPULSE_FILE, ImpulseSettings, STRETCH_RANGE,
-    STUTTER_ID, STUTTER_PATTERNS, StutterPatterns, StutterPoint, stutter_curve_problem,
+    CONVOLVER_ID, CONVOLVER_IMPULSE_PARAM, IMPULSE_FILE, ImpulseSettings, SLACKLINE_ID,
+    STRETCH_RANGE, STUTTER_ID, STUTTER_PATTERNS, StutterPatterns,
+    slackline::{self, Lane, SlacklineBank},
+    stutter_curve_problem,
 };
-use studio_plugin::{ParamId, ProcessorConfig, ProcessorId, ProcessorState};
+use studio_plugin::{ParamId, ProcessorConfig, ProcessorId, StateBlob};
 
 use super::sampler::{conversion, owner_config};
 use super::samples::check_sample_path;
@@ -125,14 +127,7 @@ pub(super) fn add_effect(
         Some(index) => return Err(Invalid::EffectIndex(index, len).into()),
     };
     let id = project.allocate_effect_slot_id();
-    let slot = EffectSlot::new(
-        id,
-        ProcessorConfig {
-            processor: ProcessorId::new(processor),
-            state: ProcessorState::default(),
-            sandbox: None,
-        },
-    );
+    let slot = EffectSlot::new(id, ProcessorConfig::new(ProcessorId::new(processor)));
     let edits = vec![Edit::AddEffect { track, slot, index }];
     Ok(Built::new(edits, Response::EffectAdded { slot: id }))
 }
@@ -184,11 +179,7 @@ pub(super) fn replace_effect(
     project.effect(id).ok_or(EditError::EffectNotFound(id))?;
     Ok(Built::done(vec![Edit::SetProcessor {
         target: ProcessorKey::Effect(id),
-        config: ProcessorConfig {
-            processor: ProcessorId::new(processor),
-            state: ProcessorState::default(),
-            sandbox: None,
-        },
+        config: ProcessorConfig::new(ProcessorId::new(processor)),
     }]))
 }
 
@@ -270,40 +261,37 @@ pub(crate) fn impulse_config(
     })
 }
 
-/// Replaces the curves given for one pattern of a Reelcut slot. Other
-/// patterns and every parameter keep their values.
+/// Replaces the curves given for one pattern of a Reelcut slot or one slot
+/// number of Slackline's two banks. Every other curve and every parameter
+/// keeps its value.
 pub(super) fn set_stutter_pattern(
     project: &Project,
     id: EffectSlotId,
     pattern: u8,
-    volume: Option<Vec<StutterPoint>>,
-    time: Option<Vec<StutterPoint>>,
+    volume: Option<Vec<Vec<f32>>>,
+    time: Option<Vec<Vec<f32>>>,
 ) -> Result<Built, ControlError> {
     let current = &project
         .effect(id)
         .ok_or(EditError::EffectNotFound(id))?
         .processor;
-    if current.processor.as_str() != STUTTER_ID {
-        return Err(Invalid::NotAStutter(current.processor.as_str().to_owned()).into());
-    }
+    let (patterns, draw): (usize, DrawCurves) = match current.processor.as_str() {
+        STUTTER_ID => (STUTTER_PATTERNS, draw_stutter),
+        SLACKLINE_ID => (slackline::SLOT_COUNT, draw_slackline),
+        other => return Err(Invalid::NotAStutter(other.to_owned()).into()),
+    };
     let index = usize::from(pattern)
         .checked_sub(1)
-        .filter(|index| *index < STUTTER_PATTERNS)
-        .ok_or(Invalid::StutterPattern(pattern))?;
+        .filter(|index| *index < patterns)
+        .ok_or(Invalid::StutterPattern {
+            pattern,
+            max: patterns,
+        })?;
     if volume.is_none() && time.is_none() {
         return Err(Invalid::NoStutterChange.into());
     }
-    for (lane, points) in [("volume", &volume), ("time", &time)] {
-        if let Some(problem) = points.as_deref().and_then(stutter_curve_problem) {
-            return Err(Invalid::StutterCurve { lane, problem }.into());
-        }
-    }
-    // A blob Reelcut cannot read is replaced by the factory bank, as Reelcut
-    // would refuse it.
-    let mut bank = StutterPatterns::from_blob(&current.state.blob).unwrap_or_default();
-    bank.set(index, volume, time);
     let mut state = current.state.clone();
-    state.blob = bank.to_blob();
+    state.blob = draw(&current.state.blob, index, volume, time)?;
     Ok(Built::done(vec![Edit::SetProcessor {
         target: ProcessorKey::Effect(id),
         config: ProcessorConfig {
@@ -312,4 +300,72 @@ pub(super) fn set_stutter_pattern(
             sandbox: None,
         },
     }]))
+}
+
+/// Draws the given volume and time curves over slot `index` of a saved bank.
+type DrawCurves = fn(
+    &StateBlob,
+    usize,
+    Option<Vec<Vec<f32>>>,
+    Option<Vec<Vec<f32>>>,
+) -> Result<StateBlob, Invalid>;
+
+/// `points` as arrays of `N` numbers, with `rest` for those left out, or the
+/// curve's fault. `problem` checks the values.
+fn curve_points<const N: usize>(
+    lane: &'static str,
+    points: Vec<Vec<f32>>,
+    rest: [f32; N],
+    shape: &str,
+    problem: fn(&[[f32; N]]) -> Option<String>,
+) -> Result<Vec<[f32; N]>, Invalid> {
+    let fault = |problem| Invalid::StutterCurve { lane, problem };
+    let points = points
+        .into_iter()
+        .map(|given| {
+            if !(2..=N).contains(&given.len()) {
+                return Err(fault(format!("a point is {shape}, got {given:?}")));
+            }
+            let mut point = rest;
+            point[..given.len()].copy_from_slice(&given);
+            Ok(point)
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    problem(&points).map_or(Ok(points), |problem| Err(fault(problem)))
+}
+
+fn draw_stutter(
+    blob: &StateBlob,
+    index: usize,
+    volume: Option<Vec<Vec<f32>>>,
+    time: Option<Vec<Vec<f32>>>,
+) -> Result<StateBlob, Invalid> {
+    let curve = |lane, points: Option<_>| {
+        points
+            .map(|points| curve_points(lane, points, [0.0; 2], "[x, y]", stutter_curve_problem))
+            .transpose()
+    };
+    let (volume, time) = (curve("volume", volume)?, curve("time", time)?);
+    // A blob Reelcut cannot read is replaced by the factory bank, as Reelcut
+    // would refuse it.
+    let mut bank = StutterPatterns::from_blob(blob).unwrap_or_default();
+    bank.set(index, volume, time);
+    Ok(bank.to_blob())
+}
+
+fn draw_slackline(
+    blob: &StateBlob,
+    index: usize,
+    volume: Option<Vec<Vec<f32>>>,
+    time: Option<Vec<Vec<f32>>>,
+) -> Result<StateBlob, Invalid> {
+    let mut bank = SlacklineBank::from_blob(blob).unwrap_or_default();
+    for (name, lane, points) in [("volume", Lane::Volume, volume), ("time", Lane::Time, time)] {
+        if let Some(points) = points {
+            let shape = "[x, y] or [x, y, tension]";
+            let points = curve_points(name, points, [0.0; 3], shape, slackline::curve_problem)?;
+            bank.set(lane, index, points);
+        }
+    }
+    Ok(bank.to_blob())
 }

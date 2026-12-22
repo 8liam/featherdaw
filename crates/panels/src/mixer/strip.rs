@@ -15,6 +15,7 @@ use studio_core::{
     ChannelIcon, DEFAULT_MIXER_SEND_LEVEL, MixerTrack, MixerTrackField as Field, MixerTrackIndex,
     MonitorMode, Project, Rgb,
 };
+use studio_state::actions::{ResampleSource, request_resample};
 use studio_state::{AppState, ChangeScope, ProjectEvent};
 use studio_ui::{ControlExt as _, TooltipExt as _};
 use studio_ui::{FlGlyph, FlIcon, Theme, format_db, labeled, theme};
@@ -345,8 +346,21 @@ fn name_menu(
                     )
                 })
         })
-        .separator()
-        .label(COLOR_LABEL);
+        .separator();
+    // The master is the whole song, which export renders.
+    let menu = if index == MixerTrackIndex::MASTER {
+        menu
+    } else {
+        [(RESAMPLE_LABEL, false), (RESAMPLE_REPLACE_LABEL, true)]
+            .into_iter()
+            .fold(menu, |menu, (label, replace)| {
+                menu.item(PopupMenuItem::new(label).on_click(move |_, _, cx| {
+                    request_resample(ResampleSource::MixerTrack(index), replace, cx);
+                }))
+            })
+            .separator()
+    };
+    let menu = menu.label(COLOR_LABEL);
     TRACK_COLORS.iter().fold(menu, |menu, &(label, value)| {
         let color = Rgb(value);
         menu.item(

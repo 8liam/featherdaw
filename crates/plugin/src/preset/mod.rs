@@ -8,6 +8,7 @@ mod character;
 mod config;
 mod drawbar;
 mod factory;
+mod filament;
 mod format;
 mod fx_pack;
 mod genre_pack;
@@ -27,6 +28,7 @@ mod randomize;
 #[cfg(test)]
 mod randomize_tests;
 mod reverb_pack;
+mod slackline;
 mod stack;
 mod stepbass;
 mod strand;
@@ -41,12 +43,13 @@ mod underground;
 mod vocal_pack;
 mod vocoder;
 mod wavetable;
+mod weave;
 mod xenology;
 
 pub use config::PRESET_VERSION;
 pub use factory::{
-    FactoryPreset, build_factory_preset, builtin_params, factory_entries, factory_presets,
-    find_factory_preset,
+    FactoryPreset, build_factory_preset, builtin_name, builtin_params, factory_entries,
+    factory_presets, find_factory_preset,
 };
 pub use format::clean_tags;
 pub use palette::*;

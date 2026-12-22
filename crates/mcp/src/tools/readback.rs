@@ -85,6 +85,34 @@ pub fn attach_ui(studio: &mut Studio, command: &LiveCommand, result: &mut Value)
     }
 }
 
+/// Adds the `state` key to the result of a session request that left a
+/// sliced channel or an audio clip.
+pub fn attach_audio(studio: &mut Studio, response: &Response, result: &mut Value) {
+    let Value::Object(object) = result else {
+        return;
+    };
+    let read = match response {
+        Response::AudioChopped { channel, .. } => {
+            snapshot(studio).and_then(|snapshot| channel_state(&snapshot, *channel))
+        }
+        Response::Resampled {
+            clip: Some(clip), ..
+        } => {
+            snapshot(studio).and_then(|snapshot| clips_state(&snapshot, std::slice::from_ref(clip)))
+        }
+        _ => return,
+    };
+    match read {
+        Ok(state) => {
+            object.insert(STATE_KEY.into(), state);
+        }
+        Err(error) => {
+            tracing::warn!(%error, "readback failed after an applied edit");
+            failed(object, &error);
+        }
+    }
+}
+
 /// Adds the `state` key to `result`, the serialized response of `command`.
 pub fn attach(
     studio: &mut Studio,
@@ -197,6 +225,9 @@ fn state(
             },
             _,
         ) => lane_state(&snapshot(studio)?, *pattern, *channel)?,
+        (Command::ChopPattern(spec), Response::ChopsWritten { pattern, .. }) => {
+            lane_state(&snapshot(studio)?, *pattern, spec.channel)?
+        }
         (_, Response::TrackAdded { track }) | (Command::SetPlaylistTrack { track, .. }, _) => {
             let snapshot = snapshot(studio)?;
             let summary = snapshot.tracks.iter().find(|summary| summary.id == *track);
@@ -212,6 +243,9 @@ fn state(
             clips_state(&snapshot(studio)?, &ids)?
         }
         (Command::SetClipsMuted { clips, .. }, _) => clips_state(&snapshot(studio)?, clips)?,
+        (Command::SetClipSource { clip, .. }, _) => {
+            clips_state(&snapshot(studio)?, std::slice::from_ref(clip))?
+        }
         (Command::ResizeClips { resizes }, _) => {
             let ids: Vec<ClipId> = resizes.iter().map(|change| change.clip).collect();
             clips_state(&snapshot(studio)?, &ids)?
@@ -282,6 +316,13 @@ fn state(
             let read = CatalogQuery::OwnerParams { owner };
             match studio.request(RequestPayload::Catalog(read))? {
                 Response::Params { params } => json!({"owner": owner, "params": params}),
+                other => return unexpected(&other),
+            }
+        }
+        (Command::EditChain { owner, .. }, _) => {
+            let read = CatalogQuery::Chain { owner: *owner };
+            match studio.request(RequestPayload::Catalog(read))? {
+                Response::Chain(chain) => json!({"owner": owner, "chain": chain}),
                 other => return unexpected(&other),
             }
         }

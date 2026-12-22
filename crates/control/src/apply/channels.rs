@@ -11,7 +11,7 @@ use studio_plugin::builtin::{
     ATLAS_ID, ATLAS_LAYERS, AtlasPatch, AtlasState, check_atlas_patch, check_wavetable,
     imports_wavetables, sample_blob, set_wavetable,
 };
-use studio_plugin::{PluginError, ProcessorConfig, ProcessorId, ProcessorState};
+use studio_plugin::{PluginError, ProcessorConfig, ProcessorId, builtin_name};
 
 use super::presets;
 use super::samples::{check_patch_path, sample_for};
@@ -71,16 +71,13 @@ pub(super) fn add_instrument(
     let route = mixer_track.unwrap_or(MixerTrackIndex::MASTER);
     validate::mixer_track(project, route)?;
     let processor_id = ProcessorId::new(processor.clone());
+    let name = name.unwrap_or_else(|| builtin_name(&processor_id).map_or(processor, str::to_owned));
     let config = match preset {
         Some(spec) => presets::config_for(spec, &processor_id)?,
-        None => ProcessorConfig {
-            processor: processor_id,
-            state: ProcessorState::default(),
-            sandbox: None,
-        },
+        None => ProcessorConfig::new(processor_id),
     };
     let id = project.allocate_channel_id();
-    let mut channel = Channel::instrument(id, name.unwrap_or(processor), config);
+    let mut channel = Channel::instrument(id, name, config);
     channel.mixer_track = route;
     let edits = vec![Edit::AddChannel {
         channel,

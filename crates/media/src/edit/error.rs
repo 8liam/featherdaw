@@ -61,12 +61,18 @@ pub enum AudioEditError {
     /// Every numbered name for the edited copy is taken.
     #[error("no free file name for an edited copy in {0}")]
     NoFreeName(PathBuf),
+    /// Mid and side need two channels.
+    #[error("mid and side need stereo audio; this has {0} channel(s)")]
+    NotStereo(u16),
     /// Trimming or deleting would leave no audio.
     #[error("the edit would leave no audio")]
     WouldEmpty,
     /// Saving would replace the file the audio came from.
     #[error("{0} is the source file; pass overwrite to replace it")]
     OverwriteSource(PathBuf),
+    /// The output exists and must not be replaced.
+    #[error("{0} exists already; choose a new file name")]
+    OutputExists(PathBuf),
     /// The output is not an absolute .wav path.
     #[error("{0} is not an absolute path to a .wav file")]
     OutputPath(PathBuf),

@@ -8,6 +8,9 @@ pub(super) const WIDE_WIDTH: f32 = 900.0;
 pub(super) const CELL_WIDTH: f32 = 68.0;
 /// Width of a choice dropdown.
 pub(super) const CHOICE_WIDTH: f32 = 118.0;
+/// A dropdown whose choices all have at most this many characters is as
+/// narrow as a knob's cell.
+pub(super) const SHORT_CHOICE_CHARS: usize = 5;
 pub(super) const GAP: f32 = 8.0;
 /// Gap between controls inside a section.
 pub(super) const CONTROL_GAP: f32 = 4.0;
@@ -32,13 +35,14 @@ pub(super) const CELL_MAX_WIDTH: f32 = 96.0;
 pub(super) const CHAR_WIDTH: f32 = 6.0;
 /// Diameter of a large knob (the theme's `knob_large`).
 pub(super) const KNOB_DIAMETER: f32 = 36.0;
-/// Name and value lines under a knob or fader, with their gaps.
-pub(super) const CELL_TEXT_HEIGHT: f32 = 2.0 * (NAME_LINE + CONTROL_GAP);
 /// Height of a compact LCD and of a small dropdown.
 pub(super) const LCD_HEIGHT: f32 = 16.0;
 pub(super) const CHOICE_HEIGHT: f32 = 20.0;
-/// Most height of the controls before they scroll.
-pub(super) const BODY_MAX_HEIGHT: f32 = 600.0;
+/// Most height of the controls before they scroll: what the window leaves
+/// over the dialog's own margins and bars, between these two.
+pub(super) const BODY_MIN_HEIGHT: f32 = 600.0;
+pub(super) const BODY_MAX_HEIGHT: f32 = 760.0;
+pub(super) const BODY_MARGIN: f32 = 240.0;
 pub(super) const BODY_ID: &str = "param-body";
 pub(super) const TABS_ID: &str = "param-tabs";
 /// Fader height of a slider control.
@@ -46,11 +50,11 @@ pub(super) const SLIDER_HEIGHT: f32 = 84.0;
 /// Visualizer display: log-spaced bands, panel sizes and strokes.
 pub(super) const VISUAL_BANDS: usize = 72;
 pub(super) const VISUAL_HEIGHT: f32 = 140.0;
-pub(super) const SCOPE_WIDTH: f32 = 280.0;
 pub(super) const LEVEL_METER_WIDTH: f32 = 48.0;
+/// Spacing of the level guides behind a spectrum, in dB.
+pub(super) const LEVEL_GUIDE_DB: f32 = 12.0;
 pub(super) const METER_GAP: f32 = 4.0;
 pub(super) const PEAK_ALPHA: f32 = 0.35;
-pub(super) const ANALYZER_WIDTH: f32 = 640.0;
 pub(super) const SPECTROGRAM_HEIGHT: f32 = 180.0;
 /// Spectrogram columns kept and shown.
 pub(super) const SPECTROGRAM_COLUMNS: usize = 160;
@@ -137,6 +141,15 @@ pub(super) const LOAD: &str = "Load preset file...";
 pub(super) const NO_PRESETS: &str = "No presets for this plugin yet";
 pub(super) const LOAD_SAMPLE: &str = "Load sample";
 pub(super) const LOAD_SAMPLE_TOOLTIP: &str = "Load sample";
+/// Filament's load button, and what its row shows before a file is loaded.
+pub(super) const LOAD_RESYNTHESIS: &str = "Load audio or picture";
+pub(super) const LOAD_RESYNTHESIS_TOOLTIP: &str =
+    "Resynthesize an audio file, or play a PNG picture as a spectrum";
+pub(super) const NO_RESYNTHESIS: &str = "No file";
+/// The same row while a file is analyzed, followed by its name.
+pub(super) const ANALYZING: &str = "Analyzing";
+pub(super) const ANALYSIS_ID: &str = "resynthesis-progress";
+pub(super) const ANALYSIS_WIDTH: f32 = 120.0;
 pub(super) const LOAD_WAVETABLE: &str = "Load wavetable";
 pub(super) const LOAD_WAVETABLE_TOOLTIP: &str = "Load wavetable";
 pub(super) const CLEAR_WAVETABLE: &str = "Clear";
@@ -151,6 +164,9 @@ pub(super) const SAMPLE_NAME_ID: &str = "sampler-file";
 pub(super) const EDIT_SAMPLE_ID: &str = "sampler-edit";
 pub(super) const EDIT_SAMPLE: &str = "Edit";
 pub(super) const EDIT_SAMPLE_TOOLTIP: &str = "Edit sample";
+pub(super) const EDIT_PITCH_ID: &str = "sampler-pitch";
+pub(super) const EDIT_PITCH: &str = "Pitch";
+pub(super) const EDIT_PITCH_TOOLTIP: &str = "Edit the notes sung in the sample";
 pub(super) const ATLAS_LAYER_ID: &str = "atlas-layer";
 pub(super) const ATLAS_MENU_WIDTH: f32 = 220.0;
 pub(super) const ATLAS_LAYER_TOOLTIP: &str = "Layer patch";
@@ -179,6 +195,7 @@ pub(super) const SHUFFLE_SLICES_TOOLTIP: &str =
 pub(super) const CUT_LOOP: &str = "Slice";
 pub(super) const CUT_LOOP_TOOLTIP: &str = "Cut the loop into slices again";
 pub(super) const CUT_TRANSIENTS: &str = "At transients";
+pub(super) const CUT_SYLLABLES: &str = "At syllables";
 /// Beat lengths the slice menu offers.
 pub(super) const CUT_BEATS: [(&str, f64); 5] = [
     ("Every 1/4 beat", 0.25),
@@ -240,9 +257,9 @@ pub(super) const IN_TUNE_CENTS: f32 = 3.0;
 pub(super) const PITCH_METER_TICKS: usize = 10;
 /// Width of a big note name.
 pub(super) const PITCH_NOTE_WIDTH: f32 = 72.0;
-pub(super) const HEARD_CAPTION: &str = "HEARD";
-pub(super) const TARGET_CAPTION: &str = "TARGET";
-pub(super) const SHIFT_CAPTION: &str = "shift";
+pub(super) const HEARD_CAPTION: &str = "Heard";
+pub(super) const TARGET_CAPTION: &str = "Target";
+pub(super) const SHIFT_CAPTION: &str = "Shift";
 /// The pitch corrector's note keyboard.
 pub(super) const PITCH_KEY_ID: &str = "pitch-key";
 pub(super) const WHITE_KEY_WIDTH: f32 = 30.0;
@@ -260,6 +277,8 @@ pub(super) const KEYBOARD_HINT: &str =
 pub(super) const GAIN_METER_WIDTH: f32 = 120.0;
 /// dB at either end of a gain meter: reduction fills left of center, boost right.
 pub(super) const GAIN_METER_SPAN_DB: f32 = 24.0;
+/// How strong the tuner's in-tune band is under the marker.
+pub(super) const IN_TUNE_ALPHA: f32 = 0.35;
 
 /// Text of a gain meter reading.
 pub(super) fn gain_detail(db: f32) -> String {
@@ -375,3 +394,76 @@ pub(super) const FRAMES_BACK_ALPHA: f32 = 0.2;
 /// Gap from a frame's end to the position rail, and the marker's side.
 pub(super) const FRAMES_RAIL_GAP: f32 = 0.015;
 pub(super) const FRAMES_MARKER: f32 = 6.0;
+
+// Slackline's curve editor and slot banks.
+pub(super) const CURVE_PLOT_ID: &str = "slackline-curve";
+pub(super) const CURVE_HEIGHT: f32 = 220.0;
+/// Space between the plot's frame and its axes, so end points can be grabbed.
+pub(super) const CURVE_INSET: f32 = 8.0;
+pub(super) const CURVE_POINT: f32 = 8.0;
+/// Side of the handle in the middle of a segment, which bends it.
+pub(super) const CURVE_BEND: f32 = 5.0;
+/// Pixels from a point or a bend handle that grab it.
+pub(super) const CURVE_GRAB: f32 = 8.0;
+/// Narrowest and flattest segments that get a bend handle, in pixels.
+pub(super) const CURVE_BEND_SPAN: f32 = 24.0;
+/// Pixels of a vertical drag from straight to the strongest bend.
+pub(super) const CURVE_BEND_TRAVEL: f32 = 120.0;
+/// Straight pieces a bent segment is drawn with.
+pub(super) const CURVE_BEND_STEPS: usize = 24;
+pub(super) const CURVE_FILL_ALPHA: f32 = 0.18;
+pub(super) const CURVE_PLAYHEAD_DOT: f32 = 8.0;
+/// Lines of the unsnapped grid: beats across, quarters up.
+pub(super) const CURVE_GUIDES: u32 = 4;
+/// Grid choices: label and divisions of the cycle, `None` for off. The
+/// triplet grids sit after the straight ones.
+pub(super) const CURVE_GRIDS: [(&str, Option<u32>); 8] = [
+    ("Off", None),
+    ("1/4", Some(4)),
+    ("1/8", Some(8)),
+    ("1/16", Some(16)),
+    ("1/32", Some(32)),
+    ("1/6", Some(6)),
+    ("1/12", Some(12)),
+    ("1/24", Some(24)),
+];
+/// The grid a new editor snaps to: sixteenths of the cycle.
+pub(super) const CURVE_GRID_DEFAULT: usize = 3;
+pub(super) const CURVE_GRID_ID: &str = "slackline-grid";
+pub(super) const CURVE_SNAP: &str = "Snap";
+pub(super) const CURVE_LANE_ID: &str = "slackline-lane";
+pub(super) const CURVE_TIME: &str = "Time";
+pub(super) const CURVE_VOLUME: &str = "Volume";
+pub(super) const CURVE_RESET_ID: &str = "slackline-reset";
+pub(super) const CURVE_RESET: &str = "Reset slot";
+pub(super) const CURVE_RESET_TOOLTIP: &str = "Put this slot's factory curve back";
+pub(super) const CURVE_TIME_HINT: &str = "Top is live, bottom is one cycle ago. Flat plays at \
+     normal speed, falling slows down or reverses, a step down repeats.";
+pub(super) const CURVE_VOLUME_HINT: &str = "Top is full volume, bottom is silence.";
+pub(super) const CURVE_HINT: &str = "Click to add a point and drag to move it. Drag a square to \
+     bend a line. Alt-click removes a point or a bend.";
+pub(super) const SLOT_CELL_ID: &str = "slackline-slot";
+pub(super) const SLOT_COLUMNS: u16 = 18;
+pub(super) const SLOT_CELL_HEIGHT: f32 = 40.0;
+/// Line height of a slot's number, above its picture.
+pub(super) const SLOT_NUMBER_LINE: f32 = 13.0;
+pub(super) const SLOT_INSET: f32 = 3.0;
+
+/// Name of slot `index` (from 0) for screen readers.
+pub(super) fn slot_label(lane: &str, index: usize) -> String {
+    format!("{lane} slot {}", index + 1)
+}
+
+/// Right-click entries of a control inside a chain, with the macro each
+/// gives it to, from 0. The last frees it.
+pub(super) const MACRO_ACTIONS: [(&str, Option<usize>); 9] = [
+    ("Map to macro 1", Some(0)),
+    ("Map to macro 2", Some(1)),
+    ("Map to macro 3", Some(2)),
+    ("Map to macro 4", Some(3)),
+    ("Map to macro 5", Some(4)),
+    ("Map to macro 6", Some(5)),
+    ("Map to macro 7", Some(6)),
+    ("Map to macro 8", Some(7)),
+    ("Free from its macro", None),
+];

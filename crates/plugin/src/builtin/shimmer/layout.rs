@@ -41,9 +41,8 @@ pub(in crate::builtin) fn layout() -> LayoutSpec {
         "Main",
         vec![
             SectionSpec::new("Decay").row([timeline(decay_picture), meters(MeterSet::LEVELS)]),
-            SectionSpec::new("Hall").params(["Size", "Decay", "Damping", "Freeze"]),
+            SectionSpec::new("Hall").params(["Size", "Decay", "Damping", "Modulation", "Freeze"]),
             SectionSpec::new("Shimmer").params(["Pitch", "Amount"]),
-            SectionSpec::new("Modulation").params(["Modulation"]),
             SectionSpec::new("Output").params(["Mix"]),
         ],
     )

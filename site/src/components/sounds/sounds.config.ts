@@ -22,6 +22,7 @@ export const sounds = {
         "Thump 808",
         "Step Bass",
         "Grain Cloud",
+        "Filament resynthesis",
         "Drum synth",
         "Sampler, Slicer and Drum Pads",
         "Atlas multisamples",

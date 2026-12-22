@@ -118,6 +118,7 @@ impl Render for MixerHeader {
                 )
             });
         div()
+            .size_full()
             .flex()
             .items_center()
             .gap_1()

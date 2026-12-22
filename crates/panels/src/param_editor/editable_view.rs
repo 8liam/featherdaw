@@ -89,6 +89,7 @@ pub(super) fn editable_curve(
                 .h(px(EDITABLE_HEIGHT))
                 .child(
                     CurveView::new(shown)
+                        .colors(colors)
                         .playhead(playhead)
                         .width(px(DISPLAY_WIDTH))
                         .height(px(EDITABLE_HEIGHT)),

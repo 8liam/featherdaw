@@ -2,14 +2,18 @@
 
 mod audio;
 mod bulk;
+mod chain;
+mod chop;
 mod clip_tempo;
 mod compose;
 mod edit;
 mod files;
 mod library;
 mod live;
+mod locate;
 mod midi;
 pub(crate) mod mixassist;
+mod pitch;
 mod presets;
 mod project;
 mod readback;
@@ -34,11 +38,14 @@ pub fn all_tools() -> ToolRegistry {
     library::register(&mut registry);
     compose::register(&mut registry);
     edit::register(&mut registry);
+    chain::register(&mut registry);
     presets::register(&mut registry);
     bulk::register(&mut registry);
     render::register(&mut registry);
     render_report::register(&mut registry);
     audio::register(&mut registry);
+    chop::register(&mut registry);
+    pitch::register(&mut registry);
     clip_tempo::register(&mut registry);
     midi::register(&mut registry);
     files::register(&mut registry);

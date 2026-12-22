@@ -2083,7 +2083,7 @@ fn set_stutter_pattern_edits_one_pattern_and_keeps_the_rest() {
     let draw = Command::SetStutterPattern {
         slot,
         pattern: 4,
-        volume: Some(volume.clone()),
+        volume: Some(lists(&volume)),
         time: None,
     };
     apply(&mut project, draw).unwrap();
@@ -2111,18 +2111,80 @@ fn set_stutter_pattern_edits_one_pattern_and_keeps_the_rest() {
         let command = Command::SetStutterPattern {
             slot,
             pattern,
-            volume,
-            time,
+            volume: volume.as_deref().map(lists),
+            time: time.as_deref().map(lists),
         };
         assert!(matches!(
             apply(&mut project, command),
             Err(ControlError::Invalid(
-                Invalid::StutterPattern(_)
+                Invalid::StutterPattern { .. }
                     | Invalid::NoStutterChange
                     | Invalid::StutterCurve { .. }
                     | Invalid::NotAStutter(_)
             ))
         ));
+    }
+    assert_eq!(project, before);
+}
+
+/// Points as the lists a command carries.
+fn lists<const N: usize>(points: &[[f32; N]]) -> Vec<Vec<f32>> {
+    points.iter().map(|point| point.to_vec()).collect()
+}
+
+#[test]
+fn set_stutter_pattern_draws_slackline_slots_with_tension() {
+    use studio_core::ProcessorKey;
+    use studio_plugin::builtin::slackline::{Lane, SlacklineBank};
+    use studio_plugin::builtin::{SLACKLINE_ID, STUTTER_ID};
+    let mut project = Project::new_default();
+    let mut added = |processor: &str| {
+        let command = Command::AddEffect {
+            track: MixerTrackIndex(1),
+            processor: processor.into(),
+            index: None,
+        };
+        match apply(&mut project, command).unwrap().response {
+            Response::EffectAdded { slot } => slot,
+            other => panic!("{other:?}"),
+        }
+    };
+    let (slot, reelcut) = (added(SLACKLINE_ID), added(STUTTER_ID));
+    let time = vec![vec![0.0, 1.0], vec![1.0, 0.5, 0.25]];
+    let draw = |slot, pattern, time| Command::SetStutterPattern {
+        slot,
+        pattern,
+        volume: None,
+        time: Some(time),
+    };
+    apply(&mut project, draw(slot, 36, time.clone())).unwrap();
+    let config = project.processor(ProcessorKey::Effect(slot)).unwrap();
+    let bank = SlacklineBank::from_blob(&config.state.blob).unwrap();
+    let factory = SlacklineBank::factory();
+    assert_eq!(
+        bank.slots(Lane::Time)[35],
+        [[0.0, 1.0, 0.0], [1.0, 0.5, 0.25]]
+    );
+    assert_eq!(
+        bank.slots(Lane::Time)[..35],
+        factory.slots(Lane::Time)[..35]
+    );
+    assert_eq!(bank.slots(Lane::Volume), factory.slots(Lane::Volume));
+
+    let before = project.clone();
+    for (slot, pattern, time, expected) in [
+        (slot, 37, time.clone(), "pattern 37 is outside 1..=36"),
+        (slot, 1, vec![vec![0.0], vec![1.0, 1.0]], "a point is"),
+        (
+            slot,
+            1,
+            vec![vec![0.0, 1.0], vec![1.0, 1.0, 3.0]],
+            "tension 3",
+        ),
+        (reelcut, 1, time, "a point is [x, y], got"),
+    ] {
+        let error = apply(&mut project, draw(slot, pattern, time)).unwrap_err();
+        assert!(error.to_string().contains(expected), "{error}");
     }
     assert_eq!(project, before);
 }

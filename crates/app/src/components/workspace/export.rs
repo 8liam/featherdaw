@@ -15,12 +15,12 @@ use gpui::component::progress::Progress;
 use gpui::component::{Disableable as _, Selectable as _, Sizable as _, WindowExt as _};
 use gpui::{
     App, AppContext as _, Context, Entity, ParentElement as _, PathPromptOptions, Styled as _,
-    Window, div,
+    Task, Window, div,
 };
 use studio_control::{
-    AudioFormatSpec, BitDepthSpec, ControlError, RangeSpec, RenderOptions, StemSettings,
-    check_plugins, decode_samples, extension_of, plan_stems, render_song_file, resolve_range,
-    source_project, stem_options,
+    AudioFormatSpec, BitDepthSpec, ControlError, RangeSpec, RenderOptions, ResampleModeSpec,
+    ResampleSourceSpec, ResampleSpec, Response, StemSettings, check_plugins, decode_samples,
+    extension_of, plan_stems, render_song_file, resolve_range, source_project, stem_options,
 };
 use studio_core::Project;
 use studio_engine::config::MAX_BLOCK_FRAMES;
@@ -28,6 +28,7 @@ use studio_engine::{ExportReport, RenderRange};
 use studio_plugin::ProcessSetup;
 use studio_project::compile_offline_hosted;
 use studio_state::AppState;
+use studio_state::actions::{ResampleSource, ResampleToAudio};
 
 use super::config::*;
 use super::files::{dialog_directory, notify_error, suggested_name};
@@ -368,6 +369,11 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if AppState::global(cx).engine.read(cx).analyzing() {
+            // The render needs the file, and would analyze it on this thread.
+            notify_error(EXPORT_ANALYZING.to_owned(), window, cx);
+            return;
+        }
         let app = AppState::global(cx);
         let samples = app.samples.read(cx);
         let bridge = app.engine.read(cx);
@@ -505,15 +511,69 @@ impl Workspace {
             return;
         };
         let task = crate::bounce::consolidate(clips, dir, studio_control::TailSpec::Leave, cx);
-        cx.spawn_in(window, async move |this, cx| {
-            let result = task.await;
-            let _ = this.update_in(cx, |_, window, cx| match result {
-                Ok(_) => {}
-                Err(error) => notify_error(format!("{CONSOLIDATE_FAILED}: {error}"), window, cx),
-            });
-        })
-        .detach();
+        report_failure(task, CONSOLIDATE_FAILED, window, cx);
     }
+
+    /// Resamples a channel or mixer track into the `Rendered` folder beside
+    /// the project, over the loop region when there is one.
+    pub(super) fn resample(
+        &mut self,
+        action: &ResampleToAudio,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(dir) = crate::bounce::consolidate_dir(cx) else {
+            window.push_notification(Notification::warning(RESAMPLE_UNSAVED), cx);
+            return;
+        };
+        let looped = AppState::global(cx)
+            .project
+            .read(cx)
+            .project()
+            .playlist
+            .loop_region
+            .is_some();
+        let spec = ResampleSpec {
+            source: match action.source {
+                ResampleSource::Channel(channel) => ResampleSourceSpec::Channel { channel },
+                ResampleSource::MixerTrack(track) => ResampleSourceSpec::MixerTrack { track },
+            },
+            range: if looped {
+                RangeSpec::LoopRegion
+            } else {
+                RangeSpec::Song
+            },
+            mode: if action.replace {
+                ResampleModeSpec::Replace
+            } else {
+                ResampleModeSpec::Place
+            },
+            track: None,
+            name: None,
+            dir: None,
+            sample_rate: None,
+            tail: None,
+        };
+        let task = crate::bounce::resample(spec, dir, cx);
+        report_failure(task, RESAMPLE_FAILED, window, cx);
+    }
+}
+
+/// Shows `failed` and the reason if the bounce does not work out.
+fn report_failure(
+    task: Task<Result<Response, ControlError>>,
+    failed: &'static str,
+    window: &mut Window,
+    cx: &mut Context<Workspace>,
+) {
+    cx.spawn_in(window, async move |this, cx| {
+        let result = task.await;
+        let _ = this.update_in(cx, |_, window, cx| match result {
+            Ok(_) => {}
+            Err(error) => notify_error(format!("{failed}: {error}"), window, cx),
+        });
+    })
+    .detach();
 }
 
 /// A modal progress bar with a Cancel button that sets `cancel`.

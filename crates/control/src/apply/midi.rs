@@ -7,7 +7,7 @@ use studio_core::{
     MIDI_CHANNELS, MIDI_DATA_MAX, Note, NoteExpression, Pattern, PatternId, Project, TimeSignature,
     with_link,
 };
-use studio_plugin::{ProcessorConfig, ProcessorId, ProcessorState};
+use studio_plugin::{ProcessorConfig, ProcessorId};
 use studio_project::midi::{MidiNote, load_midi};
 
 use super::automation::check_target;
@@ -118,11 +118,7 @@ pub(super) fn import(
                 .unwrap_or_else(|| DEFAULT_MIDI_INSTRUMENT.to_owned());
             for part in &song.parts {
                 let id = project.allocate_channel_id();
-                let config = ProcessorConfig {
-                    processor: ProcessorId::new(processor.clone()),
-                    state: ProcessorState::default(),
-                    sandbox: None,
-                };
+                let config = ProcessorConfig::new(ProcessorId::new(processor.clone()));
                 edits.push(Edit::AddChannel {
                     channel: Channel::instrument(id, part.name.clone(), config),
                     index: project.channels.len() + channels.len(),

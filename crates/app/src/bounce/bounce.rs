@@ -1,14 +1,14 @@
 //! Consolidate and pattern bounce in the running app.
 
 use std::ops::ControlFlow;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Duration;
 
 use gpui::{App, Task};
-use studio_control::config::{CONSOLIDATE_DIR, CONSOLIDATE_LABEL};
 use studio_control::{
-    Applied, Consolidation, ControlError, Response, TailSpec, apply_batch, check_plugins,
-    consolidate_options, plan_consolidation, render_song_file,
+    Applied, Bounce, ControlError, Rendered, ResampleSpec, Response, TailSpec, check_plugins,
+    consolidate_options, plan_consolidation, plan_resample, render_song_file,
 };
 use studio_core::{ClipId, Project};
 use studio_engine::config::MAX_BLOCK_FRAMES;
@@ -16,14 +16,12 @@ use studio_plugin::ProcessSetup;
 use studio_project::compile_offline_hosted;
 use studio_state::AppState;
 
+/// Time between looks at whether a file is still being analyzed.
+const ANALYSIS_POLL: Duration = Duration::from_millis(100);
+
 /// `Rendered` beside the project file, or `None` while it is unsaved.
 pub(crate) fn consolidate_dir(cx: &App) -> Option<PathBuf> {
-    AppState::global(cx)
-        .project
-        .read(cx)
-        .path()
-        .and_then(Path::parent)
-        .map(|parent| parent.join(CONSOLIDATE_DIR))
+    AppState::global(cx).project.read(cx).rendered_dir()
 }
 
 /// Renders `clips` through the app's processors and samples into `dir`,
@@ -40,7 +38,23 @@ pub(crate) fn consolidate(
         move |project| plan_consolidation(project, &clips, &plan_dir),
         dir,
         tail,
-        CONSOLIDATE_LABEL,
+        cx,
+    )
+}
+
+/// Renders the song, a mixer track or a channel through the app's
+/// processors and samples into `dir`, then places the file or puts it in the
+/// place of its source, as `spec` asks, as one undo step.
+pub(crate) fn resample(
+    spec: ResampleSpec,
+    dir: PathBuf,
+    cx: &mut App,
+) -> Task<Result<Response, ControlError>> {
+    let (plan_dir, tail) = (dir.clone(), spec.tail());
+    render_and_place(
+        move |project| plan_resample(project, &spec, &plan_dir),
+        dir,
+        tail,
         cx,
     )
 }
@@ -67,21 +81,29 @@ pub(crate) fn bounce_pattern(
         },
         dir,
         spec.tail.unwrap_or_default(),
-        studio_control::config::BOUNCE_PATTERN_LABEL,
         cx,
     )
 }
 
 /// Plans with `plan` against the live project, renders at the engine rate
-/// and applies the plan's edits under `label`.
-fn render_and_place(
-    plan: impl FnOnce(&Project) -> Result<Consolidation, ControlError>,
+/// and applies the plan.
+fn render_and_place<B: Bounce>(
+    plan: impl FnOnce(&Project) -> Result<B, ControlError> + 'static,
     dir: PathBuf,
     tail: TailSpec,
-    label: &'static str,
     cx: &mut App,
 ) -> Task<Result<Response, ControlError>> {
     let app = AppState::global(cx);
+    if app.engine.read(cx).analyzing() {
+        // The render needs the file, and would analyze it on this thread.
+        let engine = app.engine.clone();
+        return cx.spawn(async move |cx| {
+            while cx.update(|cx| engine.read(cx).analyzing()) {
+                cx.background_executor().timer(ANALYSIS_POLL).await;
+            }
+            cx.update(|cx| render_and_place(plan, dir, tail, cx)).await
+        });
+    }
     let store = app.project.clone();
     let engine = app.engine.clone();
     store.update(cx, |store, cx| {
@@ -102,10 +124,14 @@ fn render_and_place(
     };
     let registry = Arc::clone(bridge.processors().registry());
     // The host keeps plugin controllers on this thread until the render ends.
-    let (song, processors, host) =
-        compile_offline_hosted(&plan.project, app.samples.read(cx).pool(), registry, setup);
-    let options = consolidate_options(&plan, rate, tail);
-    let (path, range) = (plan.path.clone(), plan.range);
+    let (song, processors, host) = compile_offline_hosted(
+        &plan.song().project,
+        app.samples.read(cx).pool(),
+        registry,
+        setup,
+    );
+    let options = consolidate_options(plan.song(), rate, tail);
+    let (path, range) = (plan.song().path.clone(), plan.song().range);
     let render = cx.background_executor().spawn(async move {
         std::fs::create_dir_all(&dir).map_err(|source| ControlError::Io { path: dir, source })?;
         render_song_file(&song, processors, &path, &options, Some(range), |_| {
@@ -116,18 +142,22 @@ fn render_and_place(
         let rendered = render.await;
         let plugins = check_plugins(&host);
         drop(host);
-        rendered?;
+        // Progress never stops this render, so a report always comes back.
+        let report = rendered?.unwrap_or_default();
         if let Err(error) = plugins {
-            let _ = std::fs::remove_file(&plan.path);
+            let _ = std::fs::remove_file(&plan.song().path);
             return Err(error);
         }
+        let rendered = Rendered {
+            frames: report.frames,
+            peak: report.peak,
+            sample_rate: rate,
+        };
         let applied = cx.update(|cx| {
             store.update(cx, |store, cx| {
                 store.apply_with(
                     |project| {
-                        let label = Some(label.to_owned());
-                        let Applied { response, undo } =
-                            apply_batch(project, label, plan.commands())?;
+                        let Applied { response, undo } = plan.apply(project, rendered)?;
                         let undo = undo.map(|undo| (undo.label, undo.inverse));
                         Ok::<_, ControlError>((response, undo))
                     },
@@ -135,12 +165,9 @@ fn render_and_place(
                 )
             })
         });
-        match applied {
-            Ok(response) => Ok(plan.response(response)),
-            Err(error) => {
-                let _ = std::fs::remove_file(&plan.path);
-                Err(error)
-            }
+        if applied.is_err() {
+            let _ = std::fs::remove_file(&plan.song().path);
         }
+        applied
     })
 }

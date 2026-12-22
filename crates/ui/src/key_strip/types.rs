@@ -2,6 +2,8 @@
 
 use gpui::{IntoElement, Pixels};
 
+use crate::theme::ThemeColors;
+
 /// A stretch of piano keyboard with the zones that play shaded and single
 /// keys, such as a root key, marked.
 #[derive(IntoElement)]
@@ -12,6 +14,7 @@ pub struct KeyStrip {
     pub(crate) marks: Vec<u8>,
     pub(crate) width: Option<Pixels>,
     pub(crate) height: Option<Pixels>,
+    pub(crate) colors: Option<ThemeColors>,
 }
 
 impl KeyStrip {
@@ -24,7 +27,15 @@ impl KeyStrip {
             marks: Vec::new(),
             width: None,
             height: None,
+            colors: None,
         }
+    }
+
+    /// Colors to draw in; the default is the theme's. An editor with an
+    /// accent of its own passes [`ThemeColors::with_accent`].
+    pub fn colors(mut self, colors: ThemeColors) -> Self {
+        self.colors = Some(colors);
+        self
     }
 
     /// Key ranges that play, both ends included.

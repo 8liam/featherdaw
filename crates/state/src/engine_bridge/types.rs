@@ -1,5 +1,7 @@
 //! Engine bridge types.
 
+use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -8,6 +10,7 @@ use studio_core::{AutomationTarget, EngineControl, EngineState, PlayMode, Proces
 use studio_engine::StreamSignals;
 use studio_project::ProcessorHost;
 
+use super::analysis::Analysis;
 use crate::project_store::ProjectStore;
 use crate::workspace_state::WorkspaceState;
 
@@ -58,6 +61,10 @@ pub struct EngineBridge {
     /// Clip buffers being stretched in the background for the next song.
     /// The song stays dirty until it ends.
     pub(crate) stretching: Option<Task<()>>,
+    /// Files being analyzed for instruments that resynthesize them.
+    pub(crate) analyses: Vec<Analysis>,
+    /// The file asked for last at each instrument, until it is analyzed.
+    pub(crate) loading: HashMap<ProcessorKey, PathBuf>,
     pub(crate) _poll: Option<Task<()>>,
     pub(crate) _subscriptions: [Subscription; 2],
 }

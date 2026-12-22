@@ -6,7 +6,7 @@ use crate::builtin::display::config::{DECAY_FLOOR_DB, DECAY_SECONDS};
 use crate::builtin::display::{decay, read, to_db};
 use crate::builtin::dsp::MS_PER_SECOND;
 use crate::layout::{
-    CurvePoints, LayoutSpec, LayoutWidth, MeterSet, SectionSpec, ValueOf, meters, slider, timeline,
+    CurvePoints, LayoutSpec, LayoutWidth, MeterSet, SectionSpec, ValueOf, meters, timeline,
 };
 
 /// The envelope the generated impulse is built from, after the pre-delay
@@ -51,7 +51,7 @@ pub(in crate::builtin) fn layout() -> LayoutSpec {
         vec![
             SectionSpec::new("Impulse").row([timeline(impulse_picture), meters(MeterSet::LEVELS)]),
             SectionSpec::new("Space").params(["Impulse", "Pre-delay"]),
-            SectionSpec::new("Blend").row([slider("Dry"), slider("Wet")]),
+            SectionSpec::new("Output").params(["Dry", "Wet"]),
         ],
     )
 }

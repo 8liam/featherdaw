@@ -4,6 +4,7 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 use studio_plugin::ProcessorConfig;
+use studio_plugin::chain::NodeId;
 
 use crate::audio_clip::AudioClipParams;
 use crate::automation::Automation;
@@ -51,7 +52,7 @@ pub struct Project {
     /// Sample pool (paths, not audio), sorted by id.
     pub samples: Vec<SampleRef>,
     /// Floating panel geometry.
-    pub panels: PanelLayout,
+    pub panels: super::panels::PanelLayout,
     /// Hardware controls linked to project values, FL's per-project links.
     /// Older files have none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -59,6 +60,10 @@ pub struct Project {
     /// Loop recording takes. Older files have none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub takes: Vec<super::takes::TakeGroup>,
+    /// Pitch editor notes of audio clips, sorted by clip. Older files have
+    /// none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pitch_edits: Vec<super::pitch::PitchEdit>,
     pub(super) next_id: u64,
 }
 
@@ -707,6 +712,20 @@ pub enum ProcessorKey {
     Channel(ChannelId),
     /// An effect slot.
     Effect(EffectSlotId),
+    /// A plugin inside the chain an instrument channel plays.
+    ChannelNode {
+        /// The channel.
+        channel: ChannelId,
+        /// The plugin's node.
+        node: NodeId,
+    },
+    /// A plugin inside the chain in an effect slot.
+    EffectNode {
+        /// The slot.
+        slot: EffectSlotId,
+        /// The plugin's node.
+        node: NodeId,
+    },
 }
 
 /// A sample used by the project.
@@ -735,6 +754,8 @@ pub enum PanelKind {
     Browser,
     /// Destructive editor for one audio file.
     AudioEditor,
+    /// Note-by-note pitch editor for one voice.
+    PitchEditor,
 }
 
 /// Position, size and visibility of one panel, in pixels.
@@ -752,11 +773,4 @@ pub struct PanelGeometry {
     pub height: f32,
     /// Whether the panel is shown.
     pub visible: bool,
-}
-
-/// Geometry of all panels.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-pub struct PanelLayout {
-    /// One entry per panel.
-    pub panels: Vec<PanelGeometry>,
 }

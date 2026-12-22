@@ -3,7 +3,7 @@
 use gpui::component::resizable::{h_resizable, resizable_panel};
 use gpui::{
     AnyElement, Context, Div, InteractiveElement as _, IntoElement, ParentElement as _,
-    Styled as _, div, px,
+    StyleRefinement, Styled as _, div, px,
 };
 use studio_core::PanelKind;
 use studio_state::{AppState, PanelVisibility};
@@ -40,7 +40,11 @@ impl Workspace {
                         .child(
                             Self::focus_on_press(PanelKind::Browser, cx)
                                 .size_full()
-                                .child(self.browser.clone()),
+                                .child(
+                                    self.browser
+                                        .clone()
+                                        .cached(StyleRefinement::default().size_full()),
+                                ),
                         ),
                 )
                 .child(resizable_panel().child(desk)),

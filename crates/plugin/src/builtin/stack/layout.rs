@@ -1,14 +1,17 @@
 //! Stack's editor: oscillators, filters, envelopes, modulation, voicing
 //! with the arpeggiator, and effects, one tab each.
 
+use super::super::display;
+use super::fx::eq_picture;
 use super::params::{
     FILTER, FILTER_CUTOFF, FILTER_LEN, FILTER_RESONANCE, FILTER_TYPE, LFO, LFO_LEN, LFO_PHASE,
-    LFO_WAVE, OSC, OSC_LEN, OSC_WAVE,
+    LFO_WAVE, OSC, OSC_LEN, OSC_WAVE, REVERB,
 };
 use crate::ParamId;
 use crate::layout::{
     CurvePoints, FilterShape, ItemSpec, LayoutSpec, LayoutWidth, SectionSpec, ValueOf, WaveShape,
-    adsr, choice_of, curve, cycle, envelope, filter_curve, param, slider, wave, wave_curve,
+    adsr, choice_of, curve, cycle, envelope, filter_curve, param, response, slider, timeline, wave,
+    wave_curve,
 };
 
 const OSCILLATORS: usize = 4;
@@ -177,10 +180,19 @@ fn mod_slot(index: usize) -> SectionSpec {
         .params([field("Source"), field("Destination"), field("Amount")])
 }
 
-fn effect(name: &str, fields: &[&str]) -> SectionSpec {
-    SectionSpec::new(name.to_owned())
+/// The reverb's tail at its mix.
+fn tail_picture(value: ValueOf<'_>) -> CurvePoints {
+    let read = |index: usize| display::read(value, index as u32);
+    display::tail(read(REVERB + 2), read(REVERB + 4))
+}
+
+fn effect(name: &str, picture: Option<ItemSpec>, fields: &[&str]) -> SectionSpec {
+    let section = SectionSpec::new(name.to_owned())
         .prefix(format!("{name} "))
-        .enable(format!("{name} On"))
+        .enable(format!("{name} On"));
+    picture
+        .into_iter()
+        .fold(section, |section, picture| section.row([picture]))
         .params(fields.iter().map(|field| format!("{name} {field}")))
 }
 
@@ -194,7 +206,7 @@ pub(in crate::builtin) fn layout() -> LayoutSpec {
             }),
     );
     let mut filters: Vec<SectionSpec> = (0..FILTERS).map(filter).collect();
-    filters.push(SectionSpec::new("Routing").params(["Filter Routing"]));
+    filters.push(SectionSpec::new("Routing").row([param("Filter Routing").label("Order")]));
     let mut modulation: Vec<SectionSpec> = (0..LFOS).map(lfo).collect();
     modulation.extend((0..MOD_SLOTS).map(mod_slot));
     let voice = vec![
@@ -227,11 +239,23 @@ pub(in crate::builtin) fn layout() -> LayoutSpec {
         .tab(
             "FX",
             vec![
-                effect("Chorus", &["Rate", "Depth", "Mix"]),
-                effect("Phaser", &["Rate", "Depth", "Feedback", "Mix"]),
-                effect("Delay", &["Sync", "Time", "Feedback", "Ping-Pong", "Mix"]),
-                effect("EQ", &["Low", "Mid", "Mid Freq", "High"]),
-                effect("Reverb", &["Size", "Decay", "Damping", "Mix"]),
+                effect("Chorus", None, &["Rate", "Depth", "Mix"]),
+                effect("Phaser", None, &["Rate", "Depth", "Feedback", "Mix"]),
+                effect(
+                    "Delay",
+                    None,
+                    &["Sync", "Time", "Feedback", "Ping-Pong", "Mix"],
+                ),
+                effect(
+                    "EQ",
+                    Some(response(eq_picture)),
+                    &["Low", "Mid", "Mid Freq", "High"],
+                ),
+                effect(
+                    "Reverb",
+                    Some(timeline(tail_picture)),
+                    &["Size", "Decay", "Damping", "Mix"],
+                ),
             ],
         )
 }

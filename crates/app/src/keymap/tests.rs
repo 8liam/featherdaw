@@ -7,19 +7,20 @@ use gpui::{KeyBinding, KeyContext, is_no_action};
 use super::key_bindings;
 
 /// The panels of the workspace, with the contexts they switch between.
-const PANELS: [&str; 9] = [
+const PANELS: [&str; 10] = [
     "Toolbar",
     "Browser",
     "ChannelRack",
     "Mixer",
     "AudioEditor",
+    "PitchEditor",
     "Playlist",
     "Playlist TypingPiano",
     "PianoRoll",
     "PianoRoll TypingPiano",
 ];
 /// Workspace keys that a panel takes for itself while it has the focus.
-const HIDDEN: [(&str, &str); 10] = [
+const HIDDEN: [(&str, &str); 12] = [
     // Snap, taken for deleting audio and for going back in the browser.
     ("AudioEditor", "backspace"),
     // The audio editor undoes its own edits.
@@ -32,6 +33,9 @@ const HIDDEN: [(&str, &str); 10] = [
     ("ChannelRack", "escape"),
     // Renames what the panel has selected, else the pattern.
     ("Mixer", "f2"),
+    // So does the pitch editor.
+    ("PitchEditor", "primary-shift-z"),
+    ("PitchEditor", "primary-z"),
     ("Playlist", "f2"),
     ("Playlist TypingPiano", "f2"),
 ];

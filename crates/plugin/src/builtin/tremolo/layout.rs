@@ -4,7 +4,9 @@
 use super::config::*;
 use super::shape::{pan_gains, tremolo_gain, wave};
 use crate::builtin::display::read;
-use crate::layout::{CurvePoints, LayoutSpec, LayoutWidth, SectionSpec, ValueOf, curve, param};
+use crate::layout::{
+    CurvePoints, LayoutSpec, LayoutWidth, MeterSet, SectionSpec, ValueOf, meters, param, timeline,
+};
 
 /// The gain of `channel` (0 left, 1 right) over `PREVIEW_CYCLES` cycles,
 /// full gain at the top. Auto-pan tops out at its +3 dB edge.
@@ -55,15 +57,15 @@ pub(super) fn right_curve(value: ValueOf<'_>) -> CurvePoints {
 }
 
 pub(in crate::builtin) fn layout() -> LayoutSpec {
-    LayoutSpec::new(LayoutWidth::Medium).tab(
+    LayoutSpec::new(LayoutWidth::Wide).tab(
         "Main",
         vec![
-            SectionSpec::new("LFO")
-                .row([curve(left_curve), curve(right_curve)])
-                .params([SHAPE_NAME, SMOOTH_NAME, DEPTH_NAME]),
+            SectionSpec::new("Left").row([timeline(left_curve)]),
+            SectionSpec::new("Right").row([timeline(right_curve)]),
+            SectionSpec::new("LFO").params([SHAPE_NAME, SMOOTH_NAME, DEPTH_NAME]),
             SectionSpec::new("Rate").params([SYNC_NAME, RATE_NAME]),
             SectionSpec::new("Stereo").params([MODE_NAME, PHASE_NAME]),
-            SectionSpec::new("Output").row([param(OUTPUT_NAME)]),
+            SectionSpec::new("Output").row([meters(MeterSet::LEVELS), param(OUTPUT_NAME)]),
         ],
     )
 }

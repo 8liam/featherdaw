@@ -3,9 +3,11 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use studio_core::rack::{channel_loop, loop_starts};
 use studio_core::time::{ticks_per_bar, ticks_per_step};
 use studio_core::{
-    Channel, ChannelId, ChannelKind, ClipSource, EditError, Note, Pattern, PatternId, Project, Tick,
+    Channel, ChannelId, ChannelKind, ClipSource, EditError, Note, Pattern, PatternId, PatternLane,
+    Project, Tick,
 };
 
 use super::config::{COMMON_STEPS_SHOWN, DRUM_WORDS, SECTION_BLOCK_BARS};
@@ -84,11 +86,18 @@ fn channel_name(project: &Project, id: ChannelId) -> String {
         .map_or_else(String::new, |channel| channel.name.clone())
 }
 
-/// Unmuted notes that start inside the pattern length.
-fn hits(notes: &[Note], length: Tick) -> impl Iterator<Item = &Note> {
-    notes
+/// Every hit a lane plays in one pass of a pattern `length` long, with its
+/// start. A channel with `loop_steps` shorter than the pattern repeats its
+/// first steps, and its notes past the loop stay silent, as in playback.
+fn hits<'a>(project: &Project, lane: &'a PatternLane, length: Tick) -> Vec<(Tick, &'a Note)> {
+    let every = project
+        .channel(lane.channel)
+        .and_then(|channel| channel_loop(channel, length));
+    lane.notes
         .iter()
-        .filter(move |note| !note.muted && note.start < length)
+        .filter(|note| !note.muted && note.start < length)
+        .flat_map(|note| loop_starts(note.start, every, length).map(move |start| (start, note)))
+        .collect()
 }
 
 fn per_bar(counts: &[u32]) -> HitsPerBar {
@@ -107,10 +116,11 @@ fn ratio(count: u32, bars: f64) -> f32 {
     (f64::from(count) / bars) as f32
 }
 
-fn velocity(notes: &[&Note]) -> Option<VelocityStats> {
-    if notes.is_empty() {
+fn velocity(played: &[(Tick, &Note)]) -> Option<VelocityStats> {
+    if played.is_empty() {
         return None;
     }
+    let notes: Vec<&Note> = played.iter().map(|(_, note)| *note).collect();
     let count = notes.len() as f32;
     let mean = notes.iter().map(|note| note.velocity).sum::<f32>() / count;
     let variance = notes
@@ -145,18 +155,18 @@ fn one_pattern(
     let mut lanes_at: BTreeMap<u64, u32> = BTreeMap::new();
     let mut lanes = Vec::new();
     for lane in pattern.lanes.iter().filter(|lane| counted(lane.channel)) {
-        let notes: Vec<&Note> = hits(&lane.notes, length).collect();
+        let played = hits(project, lane, length);
         let mut lane_bars = vec![0_u32; bars];
         let mut steps: BTreeMap<u32, u32> = BTreeMap::new();
         let mut starts = BTreeSet::new();
-        for note in &notes {
-            let index = usize::try_from(note.start.0 / bar).unwrap_or(usize::MAX);
+        for (start, _) in &played {
+            let index = usize::try_from(start.0 / bar).unwrap_or(usize::MAX);
             if let Some(count) = lane_bars.get_mut(index) {
                 *count += 1;
             }
-            let in_bar = u32::try_from((note.start.0 % bar) / step).unwrap_or(u32::MAX);
+            let in_bar = u32::try_from((start.0 % bar) / step).unwrap_or(u32::MAX);
             *steps.entry(in_bar).or_default() += 1;
-            starts.insert(note.start.0);
+            starts.insert(start.0);
         }
         for start in starts {
             *lanes_at.entry(start).or_default() += 1;
@@ -174,9 +184,9 @@ fn one_pattern(
             channel: lane.channel,
             name: channel_name(project, lane.channel),
             drum: is_drum(project, lane.channel),
-            hits: u32::try_from(notes.len()).unwrap_or(u32::MAX),
+            hits: u32::try_from(played.len()).unwrap_or(u32::MAX),
             hits_per_bar: per_bar(&lane_bars),
-            velocity: velocity(&notes),
+            velocity: velocity(&played),
             common_steps: common,
         });
     }
@@ -268,9 +278,9 @@ fn song_hits(project: &Project) -> Vec<SongHit> {
             {
                 continue;
             }
-            for note in hits(&lane.notes, Tick(length)) {
-                let first_pass = offset.0.saturating_sub(note.start.0).div_ceil(length);
-                let mut inner = note.start.0 + first_pass * length;
+            for (start, _) in hits(project, lane, Tick(length)) {
+                let first_pass = offset.0.saturating_sub(start.0).div_ceil(length);
+                let mut inner = start.0 + first_pass * length;
                 while inner < window_end {
                     out.push(SongHit {
                         tick: clip.start.0 + inner - offset.0,

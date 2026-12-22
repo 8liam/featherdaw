@@ -6,7 +6,7 @@ use super::config::{
     CONTRAST_FLARE, GRAPHIC_CONTRAST, LIGHTNESS_STEP, LIGHTNESS_STEPS, LUMINANCE_WEIGHTS,
     SRGB_GAMMA, SRGB_LINEAR_MAX, SRGB_LINEAR_SLOPE, SRGB_OFFSET,
 };
-use super::types::ThemeColors;
+use super::types::{AccentColors, ThemeColors};
 
 /// WCAG relative luminance of an opaque color.
 fn luminance(color: Hsla) -> f32 {
@@ -59,6 +59,39 @@ impl ThemeColors {
             self.clip_ink
         } else {
             self.clip_ink_inverse
+        }
+    }
+
+    /// These colors with `accent` in place of the theme's own, on surfaces
+    /// of its hue. Text, meters and warnings stay the theme's.
+    pub fn with_accent(self, accent: AccentColors) -> Self {
+        let tinted = |surface: Hsla| Hsla {
+            h: accent.tint.h,
+            s: accent.tint.s,
+            ..surface
+        };
+        let panel = tinted(self.panel);
+        Self {
+            background: tinted(self.background),
+            panel,
+            panel_header: tinted(self.panel_header),
+            title_bar: tinted(self.title_bar),
+            border: tinted(self.border),
+            hover: tinted(self.hover),
+            selected: tinted(self.selected),
+            step_off: tinted(self.step_off),
+            grid_bar: tinted(self.grid_bar),
+            grid_beat: tinted(self.grid_beat),
+            grid_step: tinted(self.grid_step),
+            accent: accent.accent,
+            accent_hover: accent.hover,
+            accent_active: accent.active,
+            accent_ink: accent.ink,
+            tool_active_glyph: accent.accent,
+            fader_cap_selected: accent.accent,
+            playhead: accent.accent,
+            focus: legible_on(accent.accent, panel),
+            ..self
         }
     }
 

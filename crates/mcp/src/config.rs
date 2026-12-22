@@ -93,6 +93,7 @@ structure (song_plan). Then add sampler channels, create patterns, write the com
 straight into them (write_notes, write_drum_groove), place clips (arrange_sections), mix \
 (set_mixer_track, add_effect, create_automation) and render_wav (WAV, FLAC, MP3 or Ogg), \
 render_stems for one file per mixer track, or consolidate_clips to bounce clips to audio. \
+To flip a sample: analyze_audio, chop_audio, chop_pattern, resample, then chop the result again. \
 Conventions for every tool: \
 Time is in ticks: 96 per quarter note, 24 per step, 384 per 4/4 bar. Volumes are linear gain: \
 channel volume 0 to 1.25, mixer volume 0 to 2. Pan runs -1 to 1. Mixer track 0 is master. \
@@ -136,8 +137,10 @@ pub const SHARED_CONVENTION_PHRASES: [&str; 4] = [
 /// Lowered from 405_000 once schemas were compacted on registration and
 /// `mix_apply_suggestions` stopped repeating every command (320_660 bytes
 /// measured), then raised from 331_000 for `replace_sample` and the new
-/// `edit_audio_file` ops (323_411 bytes measured).
-pub const TOOL_LIST_BUDGET_BYTES: usize = 334_000;
+/// `edit_audio_file` ops (323_411 bytes measured), then from 334_000 for
+/// the final feature wave: chop, resample, pitch editor, Slackline and
+/// `edit_chain` (356_244 bytes measured).
+pub const TOOL_LIST_BUDGET_BYTES: usize = 367_000;
 
 /// Appended to every mix assistant and set builder tool description; the
 /// full mode rules are in `INSTRUCTIONS`.

@@ -95,7 +95,11 @@ fn exchange(
                 reply,
             }) => match cx.update(|cx| handle(payload, &probes, cx)) {
                 Handled::Ready(answer) => reply.try_send(answer).unwrap(),
-                Handled::Later(_) => panic!("only immediate requests are tested here"),
+                Handled::Later(task) => {
+                    cx.executor().allow_parking();
+                    let answer = cx.foreground_executor().block_test(task);
+                    reply.try_send(answer).unwrap();
+                }
             },
             Err(_) => thread::sleep(IDLE),
         }
@@ -488,7 +492,9 @@ fn rack_commands_change_the_live_project(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn slicer_and_pad_commands_change_the_live_project(cx: &mut TestAppContext) {
-    use studio_plugin::builtin::{GRAIN_ID, PADS_ID, PadKit, SLICER_ID, SlicerLoop, sample_name};
+    use studio_plugin::builtin::{
+        FILAMENT_ID, GRAIN_ID, PADS_ID, PadKit, SLICER_ID, SlicerLoop, sample_name,
+    };
     init(cx);
     let (_dir, server, queue) = start();
     let pattern = cx.update(|cx| AppState::global(cx).project.read(cx).project().patterns[0].id);
@@ -516,7 +522,13 @@ fn slicer_and_pad_commands_change_the_live_project(cx: &mut TestAppContext) {
     let replies = exchange(
         &server,
         &queue,
-        vec![hello, add(2, SLICER_ID), add(3, PADS_ID), add(4, GRAIN_ID)],
+        vec![
+            hello,
+            add(2, SLICER_ID),
+            add(3, PADS_ID),
+            add(4, GRAIN_ID),
+            add(5, FILAMENT_ID),
+        ],
         cx,
     );
     let (
@@ -525,11 +537,19 @@ fn slicer_and_pad_commands_change_the_live_project(cx: &mut TestAppContext) {
         },
         Response::ChannelAdded { channel: pads, .. },
         Response::ChannelAdded { channel: grain, .. },
-    ) = (ok(&replies[1]), ok(&replies[2]), ok(&replies[3]))
+        Response::ChannelAdded {
+            channel: filament, ..
+        },
+    ) = (
+        ok(&replies[1]),
+        ok(&replies[2]),
+        ok(&replies[3]),
+        ok(&replies[4]),
+    )
     else {
-        panic!("expected three channels, got {replies:?}");
+        panic!("expected four channels, got {replies:?}");
     };
-    let (slicer, pads, grain) = (*slicer, *pads, *grain);
+    let (slicer, pads, grain, filament) = (*slicer, *pads, *grain, *filament);
     let replies = exchange(
         &server,
         &queue,
@@ -582,6 +602,13 @@ fn slicer_and_pad_commands_change_the_live_project(cx: &mut TestAppContext) {
                     },
                 }),
             ),
+            request(
+                9,
+                RequestPayload::Command(Command::LoadGrainSample {
+                    channel: filament,
+                    sample: loop_path.clone(),
+                }),
+            ),
         ],
         cx,
     );
@@ -594,6 +621,7 @@ fn slicer_and_pad_commands_change_the_live_project(cx: &mut TestAppContext) {
     assert!(
         matches!(ok(&replies[5]), Response::LoopSliced { starts_secs, .. } if starts_secs == &[0.0, 0.25, 0.5])
     );
+    assert!(matches!(ok(&replies[6]), Response::Done));
     cx.update(|cx| {
         let project = AppState::global(cx).project.read(cx).project();
         let blob = |id| &project.channel(id).unwrap().processor().unwrap().state.blob;
@@ -601,6 +629,7 @@ fn slicer_and_pad_commands_change_the_live_project(cx: &mut TestAppContext) {
         let kit = PadKit::from_blob(blob(pads)).unwrap();
         assert_eq!(kit.pad_name(3).as_deref(), Some("Break - 140 BPM.wav"));
         assert_eq!(sample_name(blob(grain)), "Break - 140 BPM.wav");
+        assert_eq!(sample_name(blob(filament)), "Break - 140 BPM.wav");
         let lane = project.pattern(pattern).unwrap().lane(slicer).unwrap();
         assert_eq!(lane.notes.len(), 8);
         // Shuffled: the keys no longer climb with the notes.
@@ -1592,7 +1621,7 @@ fn stutter_pattern_reaches_the_store(cx: &mut TestAppContext) {
         slot,
         pattern: 2,
         volume: None,
-        time: Some(time.clone()),
+        time: Some(time.iter().map(|point| point.to_vec()).collect()),
     });
     let replies = exchange(&server, &queue, vec![hello(), request(3, draw)], cx);
     ok(&replies[1]);
@@ -1602,6 +1631,60 @@ fn stutter_pattern_reaches_the_store(cx: &mut TestAppContext) {
         let bank = StutterPatterns::from_blob(&config.state.blob).unwrap();
         assert_eq!(bank.get(1).unwrap().time, time);
         assert_eq!(bank.get(0), StutterPatterns::factory().get(0));
+    });
+}
+
+#[gpui::test]
+fn chain_edits_reach_the_store_and_read_back(cx: &mut TestAppContext) {
+    use studio_control::{CatalogQuery, ChainOp, ProcessorOwner};
+    use studio_core::ProcessorKey;
+    use studio_plugin::builtin::{COMPRESSOR_ID, WEAVE_ID};
+    use studio_plugin::chain::NodeId;
+
+    init(cx);
+    let (_dir, server, queue) = start();
+    let hello = || {
+        request(
+            1,
+            RequestPayload::Hello {
+                protocol_version: PROTOCOL_VERSION,
+            },
+        )
+    };
+    let add = RequestPayload::Command(Command::AddEffect {
+        track: studio_core::MixerTrackIndex(1),
+        processor: WEAVE_ID.into(),
+        index: None,
+    });
+    let replies = exchange(&server, &queue, vec![hello(), request(2, add)], cx);
+    let Response::EffectAdded { slot } = ok(&replies[1]) else {
+        panic!("expected a slot, got {:?}", replies[1]);
+    };
+    let owner = ProcessorOwner::Effect { slot: *slot };
+    let ops: Vec<ChainOp> = serde_json::from_value(serde_json::json!([
+        {"op": "add", "processor": COMPRESSOR_ID},
+        {"op": "connect", "from": 0, "to": 2},
+        {"op": "connect", "from": 2, "to": 1},
+    ]))
+    .unwrap();
+    let edit = RequestPayload::Command(Command::EditChain { owner, ops });
+    let read = RequestPayload::Catalog(CatalogQuery::Chain { owner });
+    let replies = exchange(
+        &server,
+        &queue,
+        vec![hello(), request(3, edit), request(4, read)],
+        cx,
+    );
+    assert_eq!(ok(&replies[1]), &Response::ChainEdited { added: vec![2] });
+    let Response::Chain(chain) = ok(&replies[2]) else {
+        panic!("expected a chain, got {:?}", replies[2]);
+    };
+    assert_eq!((chain.nodes.len(), chain.cables.len()), (3, 3));
+    cx.update(|cx| {
+        let project = AppState::global(cx).project.read(cx).project();
+        let node = ProcessorKey::from(owner).with_node(NodeId(2));
+        let config = project.processor(node).unwrap();
+        assert_eq!(config.processor.as_str(), COMPRESSOR_ID);
     });
 }
 
@@ -2033,6 +2116,120 @@ fn audio_editor_opens_files_and_visualizer_reads_check_the_slot(cx: &mut TestApp
     let request_count =
         cx.update(|cx| AppState::global(cx).workspace.read(cx).audio_editor_request);
     assert_eq!(request_count, 1);
+}
+
+/// Writes one second of A3 with a few harmonics.
+fn write_voice(path: &std::path::Path) {
+    let spec = hound::WavSpec {
+        channels: 1,
+        sample_rate: 48_000,
+        bits_per_sample: 16,
+        sample_format: hound::SampleFormat::Int,
+    };
+    let mut writer = hound::WavWriter::create(path, spec).unwrap();
+    for frame in 0..48_000_u32 {
+        let phase = frame as f32 / 48_000.0 * 220.0 * std::f32::consts::TAU;
+        let value: f32 = (1..=5).map(|n| (phase * n as f32).sin() / n as f32).sum();
+        writer.write_sample((value * 9_000.0) as i16).unwrap();
+    }
+    writer.finalize().unwrap();
+}
+
+#[gpui::test]
+fn pitch_edits_render_into_the_clip_and_open_in_the_editor(cx: &mut TestAppContext) {
+    use studio_control::{PitchEditSpec, PitchOpSpec, PitchSpec, SessionCommand};
+
+    init(cx);
+    let (dir, server, queue) = start();
+    let wav = dir.path().join("vox.wav");
+    write_voice(&wav);
+    let clip = cx.update(|cx| {
+        let store = AppState::global(cx).project.clone();
+        store.update(cx, |store, cx| {
+            let at = studio_core::Tick(0);
+            store.place_audio_file(&wav, 48_000, 48_000, at, "Place", cx)
+        })
+    });
+    let clip = clip.unwrap();
+    let edit = |op, clip| {
+        let spec = PitchSpec {
+            op,
+            clip: Some(clip),
+            source: None,
+            root: None,
+            scale: None,
+            correction: None,
+            transition_ms: None,
+            edits: vec![PitchEditSpec {
+                semitones: Some(5.0),
+                ..Default::default()
+            }],
+            dir: Some(dir.path().join("out")),
+            channel: None,
+            name: None,
+        };
+        RequestPayload::Session(SessionCommand::EditPitch { spec })
+    };
+    let missing = studio_core::ClipId(u64::MAX);
+    let open = |clip, path| RequestPayload::Live(LiveCommand::OpenPitchEditor { clip, path });
+    let replies = exchange(
+        &server,
+        &queue,
+        vec![
+            request(
+                1,
+                RequestPayload::Hello {
+                    protocol_version: PROTOCOL_VERSION,
+                },
+            ),
+            request(2, edit(PitchOpSpec::Render, clip)),
+            request(3, edit(PitchOpSpec::ToMidi, clip)),
+            request(4, edit(PitchOpSpec::Render, missing)),
+            request(5, open(Some(clip), None)),
+            request(6, RequestPayload::Live(LiveCommand::DescribeUi)),
+            request(7, open(None, None)),
+        ],
+        cx,
+    );
+    let tuned = dir.path().join("out").join("vox tuned.wav");
+    let Response::Pitch {
+        notes,
+        path: Some(path),
+        ..
+    } = ok(&replies[1])
+    else {
+        panic!("{:?}", replies[1]);
+    };
+    assert_eq!(path, &tuned);
+    assert!((notes[0].pitch - 62.0).abs() < 0.05, "{notes:?}");
+    let Response::Pitch {
+        pattern: Some(pattern),
+        midi_notes: Some(1),
+        ..
+    } = ok(&replies[2])
+    else {
+        panic!("{:?}", replies[2]);
+    };
+    assert_eq!(error_code(&replies[3]), ErrorCode::NotFound);
+    let Response::Ui(ui) = ok(&replies[5]) else {
+        panic!("{:?}", replies[5]);
+    };
+    // The recording, not the render: the edits were saved with the clip.
+    assert_eq!(ui.pitch_editor_file.as_deref(), Some(wav.as_path()));
+    assert!(ui.open_panels.contains(&PanelSpec::PitchEditor), "{ui:?}");
+    assert_eq!(error_code(&replies[6]), ErrorCode::InvalidArgument);
+    cx.update(|cx| {
+        let store = AppState::global(cx).project.clone();
+        let project = store.read(cx).project();
+        assert_eq!(studio_core::clip_file(project, clip).unwrap().1, tuned);
+        assert!(project.pattern(*pattern).is_some());
+        store.update(cx, |store, cx| {
+            store.undo(cx);
+            store.undo(cx);
+            let file = studio_core::clip_file(store.project(), clip).unwrap().1;
+            assert_eq!(file, wav);
+        });
+    });
 }
 
 #[gpui::test]
@@ -2764,4 +2961,98 @@ fn edit_audio_file_points_the_live_clip_at_the_result(cx: &mut TestAppContext) {
     );
     ok(&replies[1]);
     assert_eq!(playing(cx), take);
+}
+
+/// Answers one request the way the main thread does, slow ones included.
+async fn answer(payload: serde_json::Value, cx: &mut TestAppContext) -> Response {
+    let payload = serde_json::from_value(payload).unwrap();
+    match cx.update(|cx| handle(payload, &Default::default(), cx)) {
+        Handled::Ready(reply) => reply,
+        Handled::Later(task) => task.await,
+    }
+    .unwrap_or_else(|error| panic!("{error:?}"))
+}
+
+#[gpui::test]
+async fn chops_and_resamples_reach_the_store(cx: &mut TestAppContext) {
+    init(cx);
+    let dir = tempfile::tempdir().unwrap();
+    let source = serde_json::json!({
+        "from": "file",
+        "path": std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../assets/packs/Loops/Break - 140 BPM.wav")
+            .canonicalize()
+            .unwrap(),
+    });
+    let session = |body: serde_json::Value| serde_json::json!({ "session": body });
+    let found = answer(
+        session(serde_json::json!({"op": "analyze_audio", "source": source})),
+        cx,
+    )
+    .await;
+    assert!(matches!(found, Response::AudioAnalyzed(view) if !view.onsets.is_empty()));
+    let before = undo_steps(cx);
+    let chopped = answer(
+        session(serde_json::json!({
+            "op": "chop_audio", "source": source, "slicing": {"mode": "grid", "slices": 4}
+        })),
+        cx,
+    )
+    .await;
+    let Response::AudioChopped {
+        channel, slices, ..
+    } = chopped
+    else {
+        panic!("{chopped:?}");
+    };
+    assert_eq!(slices.len(), 4);
+    assert_eq!(undo_steps(cx), before + 1);
+    let written = answer(
+        serde_json::json!({"command": {"op": "chop_pattern", "channel": channel, "length": 384}}),
+        cx,
+    )
+    .await;
+    let Response::ChopsWritten { pattern, .. } = written else {
+        panic!("{written:?}");
+    };
+    let track = cx.update(|cx| {
+        let project = AppState::global(cx).project.read(cx).project();
+        project.playlist.tracks[0].id
+    });
+    answer(
+        serde_json::json!({"command": {"op": "place_pattern_clips", "clips": [
+            {"track": track, "pattern": pattern, "start": 38_400}
+        ]}}),
+        cx,
+    )
+    .await;
+    let bounced = answer(
+        session(serde_json::json!({
+            "op": "resample",
+            "source": {"from": "channel", "channel": channel},
+            "range": {"ticks": {"start": 38_400, "end": 38_784}},
+            "mode": "replace",
+            "dir": dir.path(),
+        })),
+        cx,
+    )
+    .await;
+    let Response::Resampled {
+        path,
+        peak,
+        clip: Some(clip),
+        replaced,
+        ..
+    } = bounced
+    else {
+        panic!("{bounced:?}");
+    };
+    assert!(path.is_file() && peak > 0.01);
+    assert_eq!(replaced.len(), 1);
+    assert_eq!(undo_steps(cx), before + 4);
+    cx.update(|cx| {
+        let project = AppState::global(cx).project.read(cx).project();
+        assert_eq!(project.clip(clip).unwrap().start, studio_core::Tick(38_400));
+        assert!(project.clip(replaced[0]).is_none());
+    });
 }

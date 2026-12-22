@@ -1,6 +1,24 @@
 //! The palettes of every theme and the default sizes. The only place with hex colors.
 
-use super::types::Palette;
+use super::types::{AccentPalette, Palette};
+
+/// Aqua on the dark themes' surfaces.
+const AQUA_ON_DARK: AccentPalette = AccentPalette {
+    accent: 0x37e6c7,
+    hover: 0x66eed6,
+    active: 0x26c9ac,
+    ink: 0x0c111d,
+    tint: 0x456094,
+};
+
+/// Aqua on the light theme's surfaces.
+const AQUA_ON_LIGHT: AccentPalette = AccentPalette {
+    accent: 0x0e7d6f,
+    hover: 0x129484,
+    active: 0x0a675b,
+    ink: 0xffffff,
+    tint: 0x5274b3,
+};
 
 /// Dark.
 pub(super) const DARK: Palette = Palette {
@@ -57,6 +75,7 @@ pub(super) const DARK: Palette = Palette {
     white_key: 0xe6e7ef,
     black_key: 0x373840,
     success: 0x71c6ac,
+    aqua: AQUA_ON_DARK,
 };
 
 /// Light.
@@ -114,6 +133,7 @@ pub(super) const LIGHT: Palette = Palette {
     white_key: 0xfbfcfd,
     black_key: 0x435065,
     success: 0x5e9a2c,
+    aqua: AQUA_ON_LIGHT,
 };
 
 /// Classic.
@@ -171,6 +191,7 @@ pub(super) const CLASSIC: Palette = Palette {
     white_key: 0xdfe6eb,
     black_key: 0x3f474c,
     success: 0x7cb04c,
+    aqua: AQUA_ON_DARK,
 };
 
 /// Lagoon.
@@ -228,6 +249,7 @@ pub(super) const LAGOON: Palette = Palette {
     white_key: 0xe4f1e9,
     black_key: 0x234044,
     success: 0x71c6ac,
+    aqua: AQUA_ON_DARK,
 };
 
 pub(crate) mod sizes {

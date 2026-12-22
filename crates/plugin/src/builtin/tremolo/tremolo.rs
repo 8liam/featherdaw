@@ -14,17 +14,18 @@ use crate::builtin::dsp::{
     MS_PER_SECOND, NOTE_BEATS, NOTE_LABELS, SmoothedParam, db_to_lin, note_index,
 };
 use crate::builtin::effect::{
-    DEFAULT_SAMPLE_RATE, Effect, EffectProcessor, db_param, effect_factory, hz_param, percent_param,
+    DEFAULT_SAMPLE_RATE, Effect, EffectProcessor, db_param, hz_param, metered_effect_factory,
+    percent_param,
 };
-use crate::builtin::factory::BuiltinFactory;
+use crate::builtin::factory::MeteredFactory;
 use crate::config::{CHANNELS, SECONDS_PER_MINUTE};
 use crate::param::ParamDescriptor;
 use crate::processor::TransportInfo;
 
 /// Registry entry of the tremolo.
-pub(in crate::builtin) fn factory() -> BuiltinFactory {
-    effect_factory(TREMOLO_ID, NAME, params, || {
-        Box::new(EffectProcessor::new(Tremolo::new()))
+pub(in crate::builtin) fn factory() -> MeteredFactory {
+    metered_effect_factory(TREMOLO_ID, NAME, params, |meter| {
+        Box::new(EffectProcessor::metered(Tremolo::new(), meter))
     })
 }
 

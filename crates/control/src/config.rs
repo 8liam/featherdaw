@@ -108,7 +108,7 @@ pub const MASTER_STEM_NAME: &str = "Master";
 /// Separator between the base name and the track in stem file names.
 pub const STEM_SEPARATOR: &str = " - ";
 /// Folder next to the project file that consolidated audio goes into.
-pub const CONSOLIDATE_DIR: &str = "Rendered";
+pub const CONSOLIDATE_DIR: &str = studio_core::RENDERED_DIR;
 /// File name stem of consolidated audio; a number follows.
 pub const CONSOLIDATE_FILE_STEM: &str = "Consolidated";
 /// Label of the consolidate undo step.
@@ -119,6 +119,14 @@ pub const CONSOLIDATE_LABEL: &str = "Consolidate";
 pub const CONSOLIDATE_MASTER_GAIN: f32 = std::f32::consts::SQRT_2;
 /// Undo label of a pattern bounce.
 pub const BOUNCE_PATTERN_LABEL: &str = "Render pattern to audio";
+/// File name stem of resampled audio when none is given; a number follows.
+pub const RESAMPLE_FILE_STEM: &str = "Resampled";
+/// Label of the resample undo step.
+pub const RESAMPLE_LABEL: &str = "Resample";
+/// Undo label of a clip that plays its pitch-edited render.
+pub const PITCH_RENDER_LABEL: &str = "Edit pitch";
+/// Undo label of a pattern made from sung notes.
+pub const PITCH_NOTES_LABEL: &str = "Pitch to notes";
 /// Most numbered consolidate files tried before giving up on a free name.
 pub const CONSOLIDATE_MAX_FILES: u32 = 10_000;
 /// Shown in a preset mismatch error when the target's processor has no

@@ -2,8 +2,11 @@
 //! Peak bars dim above the solid RMS level; a click on the meter or the clip
 //! light resets the clip light, the highest level and the peak hold.
 
+use std::rc::Rc;
+
+use gpui::component::ElementExt as _;
 use gpui::{
-    Context, InteractiveElement as _, IntoElement, ParentElement as _, Render, Role,
+    Context, InteractiveElement as _, IntoElement, ParentElement as _, Render, Role, SharedString,
     StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 use studio_core::{EngineState, MixerTrackIndex};
@@ -24,7 +27,7 @@ impl TrackMeter {
         cx.subscribe(&engine, |this, engine, event, cx| {
             if matches!(event, EngineEvent::MetersUpdated) {
                 let reading = MeterReading::of(engine.read(cx).state(), this.index);
-                if this.observe(reading) {
+                if this.observe(reading) && this.in_view.get() {
                     cx.notify();
                 }
             }
@@ -37,6 +40,7 @@ impl TrackMeter {
             max_peak: 0.0,
             clipped: false,
             resets: 0,
+            in_view: Rc::default(),
         };
         meter.observe(reading);
         meter
@@ -108,13 +112,20 @@ impl Render for TrackMeter {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let length = px(METER_LENGTH);
         let colors = studio_ui::theme(cx).colors;
-        let tooltip = self.tooltip();
+        let tooltip = SharedString::from(self.tooltip());
+        let in_view = self.in_view.clone();
         let clip = cx.weak_entity();
         let bars = cx.weak_entity();
         div()
             .flex()
             .flex_col()
             .gap(px(CLIP_GAP))
+            // Scrolling a strip moves the meter, which draws it again, so a
+            // hidden meter needs no redraw until then.
+            .on_prepaint(move |bounds, window, _| {
+                let shown = window.content_mask().bounds.intersects(&bounds);
+                in_view.set(shown || window.is_a11y_active());
+            })
             .child(
                 ClipIndicator::new("clip", self.clipped)
                     .tip(tooltip.clone())
@@ -188,6 +199,7 @@ mod tests {
     use studio_core::StereoPeak;
 
     use super::*;
+    use crate::mixer::types::Mixer;
 
     fn meter() -> TrackMeter {
         TrackMeter {
@@ -197,6 +209,7 @@ mod tests {
             max_peak: 0.0,
             clipped: false,
             resets: 0,
+            in_view: Rc::default(),
         }
     }
 
@@ -253,5 +266,37 @@ mod tests {
         let mut meter = meter();
         assert!(meter.observe(peak(0.5, 0.5)));
         assert!(!meter.observe(peak(0.5, 0.5)));
+    }
+
+    #[gpui::test]
+    fn a_meter_scrolled_into_view_redraws_again(cx: &mut gpui::TestAppContext) {
+        cx.update(|cx| {
+            gpui::init(cx);
+            studio_ui::init(cx);
+            studio_utils::paths::isolate_config_dir();
+            AppState::init_demo(cx);
+        });
+        let (mixer, cx) = cx.add_window_view(Mixer::new);
+        cx.simulate_resize(gpui::size(px(900.0), px(700.0)));
+        cx.run_until_parked();
+        let last = cx.update(|_, cx| {
+            let project = AppState::global(cx).project.read(cx).project();
+            project.mixer.tracks.len() - 1
+        });
+        let in_view = |track: usize, cx: &mut gpui::VisualTestContext| {
+            cx.update(|_, cx| mixer.read(cx).meters[track].read(cx).in_view.get())
+        };
+        assert!(in_view(0, cx), "the docked master");
+        assert!(in_view(1, cx), "the first insert");
+        assert!(!in_view(last, cx), "the last insert");
+        cx.update(|_, cx| {
+            mixer.update(cx, |mixer, cx| {
+                mixer.scroll.scroll_to_item(last - 1);
+                cx.notify();
+            });
+        });
+        cx.run_until_parked();
+        assert!(in_view(last, cx), "the last insert after scrolling");
+        assert!(!in_view(1, cx), "the first insert after scrolling");
     }
 }

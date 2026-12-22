@@ -4,7 +4,7 @@
 use super::config::{ATTACK, HOLD, HYSTERESIS, RANGE, RELEASE, THRESHOLD};
 use crate::builtin::display::{Timing, burst, read};
 use crate::layout::{
-    CurvePoints, LayoutSpec, LayoutWidth, MeterSet, SectionSpec, ValueOf, meters, timeline,
+    CurvePoints, LayoutSpec, LayoutWidth, MeterSet, SectionSpec, ValueOf, meters, param, timeline,
     transfer, transfer_curve,
 };
 
@@ -43,7 +43,7 @@ pub(in crate::builtin) fn layout() -> LayoutSpec {
             SectionSpec::new("Timing")
                 .row([timeline(timing_picture)])
                 .params(["Attack", "Hold", "Release", "Lookahead"]),
-            SectionSpec::new("Sidechain").params(["Sidechain"]),
+            SectionSpec::new("Sidechain").row([param("Sidechain").label("Source")]),
         ],
     )
 }

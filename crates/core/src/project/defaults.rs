@@ -34,11 +34,12 @@ impl Project {
             mixer: Mixer::new_default(),
             controllers: Vec::new(),
             samples: Vec::new(),
-            panels: PanelLayout {
+            panels: super::PanelLayout {
                 panels: DEFAULT_PANELS.to_vec(),
             },
             controller_links: Vec::new(),
             takes: Vec::new(),
+            pitch_edits: Vec::new(),
             next_id: 1,
         };
         for name in DEFAULT_CHANNEL_NAMES {

@@ -594,6 +594,7 @@ fn op_name(op: &EditOp) -> &'static str {
         EditOp::Gain { db, .. } if *db >= 0.0 => GAIN_UP.1,
         EditOp::Gain { .. } => GAIN_DOWN.1,
         EditOp::InsertSilence { .. } => INSERT_SILENCE.1,
+        EditOp::Isolate { .. } => ISOLATE,
     }
 }
 

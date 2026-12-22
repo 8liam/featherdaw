@@ -7,7 +7,7 @@ use gpui::{AnyElement, App, IntoElement as _, px};
 use studio_core::{Edit, EditLabel, ProcessorKey};
 use studio_plugin::layout::CurveHandle;
 use studio_plugin::{ParamDescriptor, ParamId};
-use studio_ui::CurveView;
+use studio_ui::{CurveView, ThemeColors};
 
 use super::config::{DISPLAY_HEIGHT, POINT_HANDLES_ID, POINT_MOVE_LABEL, POINT_TEXT_SEPARATOR};
 use super::layout_view::{apply, hint, preview_value};
@@ -52,11 +52,13 @@ pub(super) fn point_curve(
     value: impl Fn(ParamId) -> f64,
     playhead: Option<f32>,
     fill: bool,
+    colors: ThemeColors,
 ) -> AnyElement {
     let positions = points.iter().map(|point| point.position(&value)).collect();
     let id = points.first().map_or(0, |point| point.x.id.0 as usize);
     let (moving, letting_go) = (points.clone(), points);
     let view = CurveView::new(curve)
+        .colors(colors)
         .playhead(playhead)
         .height(px(DISPLAY_HEIGHT))
         .handles((POINT_HANDLES_ID, id), positions)

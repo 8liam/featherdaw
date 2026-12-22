@@ -5,7 +5,7 @@
 use super::config::{BAND_COUNTS, BANDS, HIGH, LOW, SEMITONES_PER_OCTAVE, SHIFT, WIDTH};
 use crate::builtin::display::{SvfKind, read, response, svf_db};
 use crate::layout::{
-    CurvePoints, LayoutSpec, LayoutWidth, MeterSet, SectionSpec, ValueOf, analyzer, meters,
+    CurvePoints, LayoutSpec, LayoutWidth, MeterSet, SectionSpec, ValueOf, analyzer, meters, param,
 };
 
 /// Every carrier band, log-spaced from Low to High and moved by the
@@ -34,20 +34,20 @@ pub(in crate::builtin) fn layout() -> LayoutSpec {
         "Main",
         vec![
             SectionSpec::new("Bands").row([analyzer(bands_picture), meters(MeterSet::LEVELS)]),
-            SectionSpec::new("Carrier").params([
-                "Carrier source",
-                "Carrier",
-                "Pitch (MIDI)",
-                "Chord",
-                "Detune",
+            SectionSpec::new("Carrier").row([
+                param("Carrier source").label("Source"),
+                param("Carrier").label("Wave"),
+                param("Pitch (MIDI)").label("Key"),
+                param("Chord"),
+                param("Detune"),
             ]),
             SectionSpec::new("Notes").params(["Glide", "Note release"]),
-            SectionSpec::new("Filter bank").params([
-                "Bands",
-                "Low band",
-                "High band",
-                "Formant shift",
-                "Band width",
+            SectionSpec::new("Filter bank").row([
+                param("Bands"),
+                param("Low band"),
+                param("High band"),
+                param("Formant shift").unit(" st"),
+                param("Band width").unit("x"),
             ]),
             SectionSpec::new("Envelope").params(["Attack", "Release"]),
             SectionSpec::new("Output").params(["Sibilance", "Output", "Mix"]),

@@ -3,8 +3,9 @@
 use std::path::{Component, Path, PathBuf, Prefix};
 
 use studio_control::{
-    AtlasLayerSpec, AtlasPatchSpec, BouncePatternSpec, ChannelSetting, Command, ConsolidateSpec,
-    LiveCommand, PresetSpec, PrismWavetableSpec, RequestPayload, SessionCommand, format_of_path,
+    AnalyzeAudioSpec, AtlasLayerSpec, AtlasPatchSpec, AudioSourceSpec, BouncePatternSpec,
+    ChannelSetting, ChopAudioSpec, Command, ConsolidateSpec, LiveCommand, PresetSpec,
+    PrismWavetableSpec, RequestPayload, ResampleSpec, SessionCommand, format_of_path,
 };
 use studio_library::LibraryConfig;
 
@@ -247,6 +248,14 @@ fn command_samples(command: &Command) -> Option<&Path> {
     }
 }
 
+/// The file an analysis or chop reads, if it names one.
+fn source_file(source: &AudioSourceSpec) -> Option<&Path> {
+    match source {
+        AudioSourceSpec::File { path } => Some(path),
+        AudioSourceSpec::Clip { .. } | AudioSourceSpec::Channel { .. } => None,
+    }
+}
+
 /// Checks every path in a request. `config` is read only when a sample appears.
 pub fn check_request(
     payload: &RequestPayload,
@@ -292,7 +301,8 @@ pub fn check_request(
         RequestPayload::Session(SessionCommand::Consolidate(ConsolidateSpec { dir, .. }))
         | RequestPayload::Session(SessionCommand::BouncePattern(BouncePatternSpec {
             dir, ..
-        })) => {
+        }))
+        | RequestPayload::Session(SessionCommand::Resample(ResampleSpec { dir, .. })) => {
             return dir.as_deref().map_or(Ok(()), check_absolute);
         }
         RequestPayload::Session(SessionCommand::ExportMidi { path, .. }) => {
@@ -314,6 +324,19 @@ pub fn check_request(
             }
             // Without a source the project's own file is read.
             spec.source.iter().map(PathBuf::as_path).collect()
+        }
+        RequestPayload::Session(
+            SessionCommand::AnalyzeAudio(AnalyzeAudioSpec { source, .. })
+            | SessionCommand::ChopAudio(ChopAudioSpec { source, .. }),
+        ) => source_file(source).into_iter().collect(),
+        RequestPayload::Live(LiveCommand::OpenPitchEditor {
+            path: Some(path), ..
+        }) => vec![path.as_path()],
+        RequestPayload::Session(SessionCommand::EditPitch { spec }) => {
+            if let Some(dir) = &spec.dir {
+                check_absolute(dir)?;
+            }
+            spec.source.as_deref().into_iter().collect()
         }
         RequestPayload::Session(SessionCommand::SaveTemplate { name }) => {
             return Ok(studio_project::check_template_name(name)?);

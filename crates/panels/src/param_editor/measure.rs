@@ -2,7 +2,9 @@
 //! same constants the controls are drawn with; the flex layout absorbs the
 //! last few pixels.
 
-use studio_plugin::layout::{BoxSize, Display, GraphStyle, Item, MeterSet, Section, Widget};
+use studio_plugin::layout::{
+    BoxSize, Control, Display, GraphStyle, Item, MeterSet, Section, Widget,
+};
 
 use super::config::*;
 
@@ -37,11 +39,11 @@ impl ItemSize {
 }
 
 /// Grid columns a control takes.
-pub(super) fn span(widget: Widget, label: &str) -> u16 {
-    let width = match widget {
+pub(super) fn span(control: &Control) -> u16 {
+    let width = match control.widget {
         Widget::Knob | Widget::Slider | Widget::Lcd => return 1,
-        Widget::Choice => CHOICE_WIDTH,
-        Widget::Toggle => toggle_width(label),
+        Widget::Choice => choice_width(control),
+        Widget::Toggle => toggle_width(&control.label),
     };
     (width / (CELL_WIDTH + CONTROL_GAP)).ceil().max(1.0) as u16
 }
@@ -51,15 +53,86 @@ fn toggle_width(label: &str) -> f32 {
     LED_SIZE + CONTROL_GAP + label.chars().count() as f32 * CHAR_WIDTH
 }
 
-/// Height of a control with its name and value.
-fn control_height(widget: Widget) -> f32 {
+/// Width of a dropdown: one column when every choice is short, such as a
+/// note length, else a fixed two.
+pub(super) fn choice_width(control: &Control) -> f32 {
+    if control.choice_chars <= SHORT_CHOICE_CHARS {
+        CELL_MIN_WIDTH
+    } else {
+        CHOICE_WIDTH
+    }
+}
+
+/// How the controls of one row line up: their bodies centre in one band, so
+/// the names under a dropdown, a fader and a knob share a line, and so do
+/// the values under the names.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) struct RowLines {
+    /// Height every knob, fader, dropdown or switch is centred in.
+    pub band: f32,
+    /// Lines every name takes.
+    pub names: usize,
+}
+
+impl RowLines {
+    /// The lines of `row` on grid columns `cell` pixels wide.
+    pub(super) fn of(row: &[Item], cell: f32) -> Self {
+        let controls = || {
+            row.iter().filter_map(|item| match item {
+                Item::Control(control) => Some(control),
+                Item::Display(_) => None,
+            })
+        };
+        let wraps = controls().any(|control| {
+            let width = grid_width(span(control), cell);
+            control.widget != Widget::Toggle && text_width(&control.label) > width
+        });
+        Self {
+            band: controls()
+                .map(|control| body_height(control.widget))
+                .fold(0.0, f32::max),
+            names: if wraps { NAME_LINES } else { 1 },
+        }
+    }
+}
+
+/// Rough width of `text` in a small label.
+fn text_width(text: &str) -> f32 {
+    text.chars().count() as f32 * CHAR_WIDTH
+}
+
+/// Height of a control without its name and value.
+fn body_height(widget: Widget) -> f32 {
     match widget {
-        Widget::Knob => KNOB_DIAMETER + CELL_TEXT_HEIGHT,
-        Widget::Slider => SLIDER_HEIGHT + CELL_TEXT_HEIGHT,
-        Widget::Lcd => LCD_HEIGHT + NAME_LINE + CONTROL_GAP,
-        Widget::Choice => CHOICE_HEIGHT + NAME_LINE + CONTROL_GAP,
+        Widget::Knob => KNOB_DIAMETER,
+        Widget::Slider => SLIDER_HEIGHT,
+        Widget::Lcd => LCD_HEIGHT,
+        Widget::Choice => CHOICE_HEIGHT,
         Widget::Toggle => NAME_LINE,
     }
+}
+
+/// Height of the name and value lines under a control's body.
+fn text_height(widget: Widget, names: usize) -> f32 {
+    let name = names as f32 * NAME_LINE + CONTROL_GAP;
+    match widget {
+        Widget::Knob | Widget::Slider => name + NAME_LINE + CONTROL_GAP,
+        Widget::Lcd | Widget::Choice => name,
+        Widget::Toggle => 0.0,
+    }
+}
+
+/// Height of the controls of `row`, names and values included.
+fn controls_height(row: &[Item], cell: f32) -> f32 {
+    let lines = RowLines::of(row, cell);
+    let text = row
+        .iter()
+        .map(|item| match item {
+            Item::Control(control) => text_height(control.widget, lines.names),
+            Item::Display(_) => 0.0,
+        })
+        .fold(0.0, f32::max);
+    lines.band + text
 }
 
 /// Width of a meter strip showing `set`.
@@ -67,13 +140,19 @@ pub(super) fn meter_width(set: MeterSet) -> f32 {
     let cells = [set.input, set.reduction, set.output]
         .into_iter()
         .filter(|shown| *shown)
-        .count() as f32;
+        .count();
     let stereo = if set.stereo {
         STEREO_BAR_LENGTH + CONTROL_GAP
     } else {
         0.0
     };
-    cells * METER_CELL_WIDTH + (cells - 1.0).max(0.0) * CONTROL_GAP + stereo
+    meter_cells_width(cells) + stereo
+}
+
+/// Width of `cells` meters side by side.
+fn meter_cells_width(cells: usize) -> f32 {
+    let cells = cells as f32;
+    cells * METER_CELL_WIDTH + (cells - 1.0).max(0.0) * CONTROL_GAP
 }
 
 /// Size of a picture.
@@ -102,6 +181,9 @@ pub(super) fn display_size(display: &Display) -> ItemSize {
             }
         },
         Display::Meters(set) => ItemSize::fixed(meter_width(*set), METER_STRIP_HEIGHT),
+        Display::GainMeters(count) => {
+            ItemSize::fixed(meter_cells_width(*count), METER_STRIP_HEIGHT)
+        }
         // The editable curve draws at a fixed size.
         Display::Editable(_) => ItemSize::fixed(DISPLAY_WIDTH, EDITABLE_HEIGHT),
     }
@@ -120,7 +202,11 @@ pub(super) fn fills_height(display: &Display) -> bool {
         | Display::Frames { .. }
         | Display::Sample(_) => true,
         Display::Graph { style, .. } => !matches!(style, GraphStyle::Transfer | GraphStyle::Shape),
-        Display::Steps(_) | Display::Keys(_) | Display::Meters(_) | Display::Editable(_) => false,
+        Display::Steps(_)
+        | Display::Keys(_)
+        | Display::Meters(_)
+        | Display::GainMeters(_)
+        | Display::Editable(_) => false,
     }
 }
 
@@ -139,7 +225,7 @@ pub(super) fn columns(section: &Section) -> u16 {
         .map(|row| {
             row.iter()
                 .map(|item| match item {
-                    Item::Control(control) => span(control.widget, &control.label),
+                    Item::Control(control) => span(control),
                     Item::Display(_) => 0,
                 })
                 .sum::<u16>()
@@ -158,12 +244,10 @@ pub(super) fn grid_width(columns: u16, cell: f32) -> f32 {
 /// side.
 fn free_row(row: &[Item]) -> ItemSize {
     let gaps = CONTROL_GAP * row.len().saturating_sub(1) as f32;
+    let controls = controls_height(row, CELL_WIDTH);
     let sizes = row.iter().map(|item| match item {
         Item::Display(display) => display_size(display),
-        Item::Control(control) => ItemSize::fixed(
-            f32::from(span(control.widget, &control.label)) * CELL_WIDTH,
-            control_height(control.widget),
-        ),
+        Item::Control(control) => ItemSize::fixed(f32::from(span(control)) * CELL_WIDTH, controls),
     });
     sizes.fold(
         ItemSize {
@@ -179,16 +263,6 @@ fn free_row(row: &[Item]) -> ItemSize {
             grows: total.grows || size.grows,
         },
     )
-}
-
-/// Height of a control row.
-fn grid_row_height(row: &[Item]) -> f32 {
-    row.iter()
-        .map(|item| match item {
-            Item::Control(control) => control_height(control.widget),
-            Item::Display(_) => 0.0,
-        })
-        .fold(0.0, f32::max)
 }
 
 /// Width of a section heading.
@@ -215,7 +289,7 @@ pub(super) fn section_size(section: &Section) -> BoxSize {
             ItemSize {
                 min: grid_width(count, CELL_MIN_WIDTH),
                 natural: grid,
-                height: grid_row_height(row),
+                height: controls_height(row, CELL_WIDTH),
                 grows: false,
             }
         } else {

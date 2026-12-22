@@ -7855,6 +7855,7 @@ dependencies = [
  "serde",
  "serde_json",
  "studio-core",
+ "studio-plugin",
  "studio-utils",
  "symphonia",
  "tempfile",
@@ -7886,6 +7887,7 @@ version = "0.1.0-alpha.9"
 dependencies = [
  "gpui-kit",
  "hound",
+ "image",
  "smallvec",
  "studio-analysis",
  "studio-core",
@@ -7907,7 +7909,9 @@ name = "studio-plugin"
 version = "0.1.0-alpha.9"
 dependencies = [
  "assert_no_alloc",
+ "png",
  "realfft",
+ "rtrb",
  "serde",
  "serde_json",
  "studio-library",

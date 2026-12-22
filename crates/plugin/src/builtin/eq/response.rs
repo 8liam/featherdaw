@@ -68,7 +68,7 @@ pub(super) fn band_from_values(index: usize, value: ValueOf<'_>) -> (BandSetting
 }
 
 /// The whole EQ's response, log frequency against gain over the gain range.
-pub(super) fn response_curve(value: ValueOf<'_>) -> CurvePoints {
+pub(in crate::builtin) fn response_curve(value: ValueOf<'_>) -> CurvePoints {
     let bands: Vec<[Coeffs; MAX_STAGES]> = (0..BANDS.len())
         .filter_map(|index| {
             let (settings, on) = band_from_values(index, value);

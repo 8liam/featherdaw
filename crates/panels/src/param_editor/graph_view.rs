@@ -2,6 +2,7 @@
 
 use gpui::{AnyElement, IntoElement, ParentElement as _, Styled as _, div, px};
 use studio_core::StereoPeak;
+use studio_plugin::GainReadout;
 use studio_plugin::layout::{
     CurvePoints, GraphStyle, MeterSet, RESPONSE_MAX_HZ, RESPONSE_MIN_HZ, TRANSFER_FLOOR_DB,
     response_x,
@@ -99,6 +100,7 @@ pub(super) fn graph(
     style: GraphStyle,
     meters: Option<MeterReading>,
     fill: bool,
+    colors: ThemeColors,
 ) -> AnyElement {
     let marker = match style {
         GraphStyle::Transfer => transfer_marker(&points, meters),
@@ -114,6 +116,7 @@ pub(super) fn graph(
         .grid(grid(style))
         .stroke(stroke)
         .marker(marker)
+        .colors(colors)
         .height(px(height));
     let view = if fill { view.fill_height() } else { view };
     match width {
@@ -147,6 +150,39 @@ fn cell(name: &str, meter: AnyElement, text: String, colors: ThemeColors) -> Any
 /// The peak of a stereo pair, as text.
 fn peak_text([left, right]: [f32; 2]) -> String {
     format_db(left.max(right))
+}
+
+/// The first `count` meters a processor names itself, one bar each from the
+/// middle: down is gain taken away, up is gain added.
+pub(super) fn gain_strip(
+    count: usize,
+    readout: Option<GainReadout>,
+    colors: ThemeColors,
+) -> AnyElement {
+    let meters = readout
+        .iter()
+        .flat_map(|readout| readout.meters.iter().flatten())
+        .take(count)
+        .map(|meter| {
+            let bar = LevelBar::new(meter.db / GAIN_METER_SPAN_DB)
+                .origin(BarOrigin::Centre)
+                .tone(if meter.db < 0.0 {
+                    BarTone::Reduction
+                } else {
+                    BarTone::Level
+                })
+                .orientation(Orientation::Vertical)
+                .length(px(METER_LENGTH))
+                .thickness(px(METER_BAR_THICKNESS))
+                .into_any_element();
+            cell(meter.label, bar, gain_detail(meter.db), colors)
+        });
+    div()
+        .flex()
+        .items_start()
+        .gap(px(CONTROL_GAP))
+        .children(meters)
+        .into_any_element()
 }
 
 /// The live meters `set` asks for, from `reading`.

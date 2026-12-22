@@ -8,6 +8,7 @@ use schemars::JsonSchema;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
+use super::locate::mismatch;
 use crate::backend::Studio;
 use crate::config::{SIMILAR_TOOL_DISTANCE_DIVISOR, SIMILAR_TOOLS_SHOWN};
 use crate::error::ToolError;
@@ -48,9 +49,9 @@ pub fn schema_of<T: JsonSchema>() -> JsonObject {
 }
 
 /// Key of a schema's shared definitions.
-const DEFS_KEY: &str = "$defs";
+pub(super) const DEFS_KEY: &str = "$defs";
 /// Prefix of a `$ref` into `DEFS_KEY`.
-const DEFS_REF_PREFIX: &str = "#/$defs/";
+pub(super) const DEFS_REF_PREFIX: &str = "#/$defs/";
 
 /// Collects the definition names that `$ref`s under `value` point at.
 fn referenced_defs(value: &Value, found: &mut Vec<String>) {
@@ -231,7 +232,7 @@ pub fn parse<A: DeserializeOwned>(args: Value) -> Result<A, ToolError> {
     } else {
         args
     };
-    serde_json::from_value(args).map_err(|error| ToolError::Arguments(error.to_string()))
+    serde_json::from_value(args).map_err(|error| ToolError::Schema(error.to_string()))
 }
 
 impl ToolRegistry {
@@ -312,14 +313,21 @@ impl ToolRegistry {
         self.entries.iter().find(|entry| entry.tool.name == name)
     }
 
-    /// Runs tool `name` with `args`. Argument errors name the tool and point
-    /// at its input schema; an unknown name lists similar tool names.
+    /// Runs tool `name` with `args`. Argument errors name the tool. One that
+    /// breaks the input schema also names the place and points at the
+    /// schema; an unknown name lists similar tool names.
     pub fn call(&self, studio: &mut Studio, name: &str, args: Value) -> ToolResult {
         let entry = self.get(name).ok_or_else(|| self.unknown(name))?;
-        (entry.handler)(studio, args).map_err(|error| match error {
-            ToolError::Arguments(message) => ToolError::Arguments(format!(
-                "{name}: {message}. Check the field names, types and ranges in the {name} input schema"
-            )),
+        (entry.handler)(studio, args.clone()).map_err(|error| match error {
+            ToolError::Schema(message) => {
+                let place = mismatch(&entry.tool.input_schema, &args)
+                    .map(|path| format!(" (at {path})"))
+                    .unwrap_or_default();
+                ToolError::Schema(format!(
+                    "{name}: {message}{place}. Check the field names, types and ranges in the {name} input schema"
+                ))
+            }
+            ToolError::Arguments(message) => ToolError::Arguments(format!("{name}: {message}")),
             other => other,
         })
     }

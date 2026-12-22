@@ -1,13 +1,15 @@
 //! Prism editor sizes, colours, labels and the parameter names it reads.
 
-use gpui::{Hsla, hsla};
+use gpui::Hsla;
+use studio_ui::ThemeColors;
 
 /// Width of the editor dialog, wider than any generic layout.
 pub(crate) const DIALOG_WIDTH: f32 = 1_300.0;
 /// Height every page keeps, so switching pages does not move the dialog.
 pub(super) const PAGE_HEIGHT: f32 = 600.0;
 
-/// The editor's own colours: dark navy and slate panels, one bright accent.
+/// The theme colours the editor's parts are painted with.
+#[derive(Debug, Clone, Copy)]
 pub(super) struct Palette {
     pub backdrop: Hsla,
     pub panel: Hsla,
@@ -22,19 +24,23 @@ pub(super) struct Palette {
     pub button: Hsla,
 }
 
-pub(super) const PALETTE: Palette = Palette {
-    backdrop: hsla(0.62, 0.36, 0.08, 1.0),
-    panel: hsla(0.615, 0.3, 0.12, 1.0),
-    strip: hsla(0.61, 0.26, 0.16, 1.0),
-    border: hsla(0.6, 0.22, 0.26, 1.0),
-    display: hsla(0.625, 0.45, 0.06, 1.0),
-    grid: hsla(0.6, 0.25, 0.2, 1.0),
-    text: hsla(0.6, 0.2, 0.88, 1.0),
-    muted: hsla(0.6, 0.14, 0.58, 1.0),
-    accent: hsla(0.47, 0.78, 0.56, 1.0),
-    accent_ink: hsla(0.62, 0.4, 0.08, 1.0),
-    button: hsla(0.61, 0.24, 0.22, 1.0),
-};
+impl Palette {
+    pub(super) fn of(theme: ThemeColors) -> Self {
+        Self {
+            backdrop: theme.background,
+            panel: theme.panel_header,
+            strip: theme.panel,
+            border: theme.border,
+            display: theme.background,
+            grid: theme.grid_beat,
+            text: theme.text,
+            muted: theme.text_muted,
+            accent: theme.accent,
+            accent_ink: theme.accent_ink,
+            button: theme.step_off,
+        }
+    }
+}
 
 /// Opacity of a strip whose switch is off, or whose parameters are missing.
 pub(super) const OFF_OPACITY: f32 = 0.45;

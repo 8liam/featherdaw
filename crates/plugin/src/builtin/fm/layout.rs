@@ -27,8 +27,8 @@ pub(in crate::builtin) fn layout() -> LayoutSpec {
         vec![
             SectionSpec::new("Operators")
                 .row([wave(operators)])
-                .params(["Carrier Ratio", "Modulator Ratio", "FM Depth"])
-                .params(["Velocity Brightness"]),
+                .params(["Carrier Ratio", "Modulator Ratio"])
+                .params(["FM Depth", "Velocity Brightness"]),
             SectionSpec::new("Modulator envelope")
                 .prefix("Mod ")
                 .row([envelope("Mod ")])

@@ -1,5 +1,6 @@
 //! Command sending and state access.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -8,6 +9,7 @@ use studio_core::{
     AutomationTarget, EngineCommand, EngineControl, EngineState, PlayMode, ProcessorKey, SamplePool,
 };
 use studio_engine::{StreamFault, StreamSignals};
+use studio_plugin::chain::CableEnds;
 use studio_plugin::config::MIN_SAMPLE_RATE;
 use studio_plugin::{ParamId, ProcessSetup, Registry};
 use studio_project::{PendingStretch, ProcessorHost};
@@ -46,6 +48,10 @@ impl EngineBridge {
                 ProjectEvent::Changed(ChangeScope::Info) | ProjectEvent::Saved => {}
                 // Compiled on the next tick, once for any number of edits.
                 ProjectEvent::Changed(_) | ProjectEvent::Loaded => {
+                    if matches!(event, ProjectEvent::Loaded) {
+                        // Keys mean other instruments now.
+                        bridge.loading.clear();
+                    }
                     bridge.mark_song_dirty();
                     // Without an engine nothing ticks, but editors still need
                     // the instances' parameter lists.
@@ -62,10 +68,11 @@ impl EngineBridge {
             }),
         ];
         let poll = engine.is_some().then(|| Self::poll(cx));
-        let processors = ProcessorHost::new(
+        let mut processors = ProcessorHost::new(
             Arc::new(Registry::with_builtins()),
             setup(DEFAULT_SAMPLE_RATE),
         );
+        processors.defer_analysis();
         let mut bridge = Self {
             engine,
             state: EngineState::default(),
@@ -91,6 +98,8 @@ impl EngineBridge {
             last_tweaked: None,
             sent_monitor_routes: NO_MONITOR_ROUTES,
             stretching: None,
+            analyses: Vec::new(),
+            loading: HashMap::new(),
             _poll: poll,
             _subscriptions: subscriptions,
         };
@@ -237,12 +246,26 @@ impl EngineBridge {
     }
 
     /// Live parameter change during a knob drag. Record an `Edit` when the
-    /// gesture ends, so undo gets one step.
+    /// gesture ends, so undo gets one step. A plugin inside a chain is not
+    /// automated itself, so its moves are not kept for automation.
     pub fn set_processor_param(&mut self, key: ProcessorKey, param: ParamId, value: f64) {
+        if let Some(node) = key.node() {
+            if let Some(chain) = self.processors.chain_mut(key) {
+                chain.set_node_param(node, param, value);
+            }
+            return;
+        }
         if let Some(slot) = self.processors.slots().get(key) {
             self.send(EngineCommand::SetProcessorParam { slot, param, value });
         }
         self.touch_automation(AutomationTarget::Processor { owner: key, param }, value);
+    }
+
+    /// Live gain of a cable in a chain during a drag.
+    pub fn set_cable_gain(&mut self, key: ProcessorKey, ends: CableEnds, gain_db: f32) {
+        if let Some(chain) = self.processors.chain_mut(key) {
+            chain.set_cable_gain(ends, gain_db);
+        }
     }
 
     /// Starts keeping control moves made during song playback, for
@@ -492,11 +515,13 @@ impl EngineBridge {
     /// Updates the processor instances and returns the engine commands that
     /// install them.
     fn processor_commands(&mut self, cx: &mut Context<Self>) -> Vec<EngineCommand> {
-        self.processors.sync(self.project.read(cx).project())
+        let commands = self.processors.sync(self.project.read(cx).project());
+        self.analyze_pending(cx);
+        commands
     }
 
     /// Creates the project's processor instances without an engine.
-    fn sync_processors(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn sync_processors(&mut self, cx: &mut Context<Self>) {
         drop(self.processor_commands(cx));
         self.processors.confirm_delivered();
         cx.notify();

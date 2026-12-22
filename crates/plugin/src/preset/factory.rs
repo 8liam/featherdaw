@@ -51,10 +51,12 @@ impl FactoryPreset {
             .get(&id)
             .ok_or_else(|| PresetError::UnknownProcessor(self.processor.to_owned()))?;
         let blob = self.blob();
+        let chain = super::weave::chain_for(self, registry)?.map(Box::new);
         let instance = factory
             .create(&ProcessorState {
                 params: Vec::new(),
                 blob: blob.clone(),
+                chain: chain.clone(),
             })
             .map_err(|error| PresetError::InvalidState {
                 processor: self.processor.to_owned(),
@@ -92,7 +94,11 @@ impl FactoryPreset {
             self.name,
             ProcessorConfig {
                 processor: id,
-                state: ProcessorState { params, blob },
+                state: ProcessorState {
+                    params,
+                    blob,
+                    chain,
+                },
                 sandbox: None,
             },
         ))
@@ -132,6 +138,7 @@ pub fn factory_entries() -> impl Iterator<Item = &'static FactoryPreset> {
         .chain(super::bellwood::BELLWOOD_PRESETS)
         .chain(super::xenology::XENOLOGY_PRESETS)
         .chain(super::wavetable::WAVETABLE_PRESETS)
+        .chain(super::filament::FILAMENT_PRESETS)
         .chain(super::bank::BANK)
         .chain(super::underground::UNDERGROUND)
         .chain(super::underground::GATES)
@@ -142,6 +149,12 @@ pub fn factory_entries() -> impl Iterator<Item = &'static FactoryPreset> {
         .chain(super::vocoder::VOCODER_PRESETS)
         .chain(super::genre_pack::GENRE_PACK)
         .chain(super::stutter::STUTTER_PRESETS)
+        .chain(super::slackline::SLACKLINE_PRESETS)
+        .chain(
+            super::weave::WEAVE_PRESETS
+                .iter()
+                .map(|woven| &woven.preset),
+        )
         .chain(super::motion_pack::MOTION_PACK)
         .chain(
             super::atlas::ATLAS_PRESETS
@@ -172,6 +185,12 @@ pub fn build_factory_preset(entry: &FactoryPreset) -> Result<Preset, PresetError
 fn builtins() -> &'static Registry {
     static BUILTINS: OnceLock<Registry> = OnceLock::new();
     BUILTINS.get_or_init(Registry::with_builtins)
+}
+
+/// The display name of a built-in processor, or `None` for a hosted plugin
+/// or an unknown id.
+pub fn builtin_name(id: &ProcessorId) -> Option<&'static str> {
+    Some(builtins().get(id)?.info().name.as_str())
 }
 
 /// The parameters of a built-in processor set up as `config`, or `None`

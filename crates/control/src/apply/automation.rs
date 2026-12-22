@@ -130,7 +130,13 @@ pub(super) fn check_target(
                 .mixer_track(track)
                 .is_some_and(|strip| strip.sends.iter().any(|send| send.to == to))
                 .then_some(())
-                .ok_or(EditError::InvalidSend(track).into())
+                .ok_or(
+                    Invalid::NoSend {
+                        track: track.0,
+                        to: to.0,
+                    }
+                    .into(),
+                )
         }
         AutomationTarget::EffectSlot { slot, .. } => project
             .effect(slot)

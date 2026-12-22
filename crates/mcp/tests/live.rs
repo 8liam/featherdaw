@@ -62,6 +62,7 @@ struct FakeUi {
     panels: Vec<PanelSpec>,
     record_filter: RecordFilterView,
     audio_file: Option<std::path::PathBuf>,
+    pitch_file: Option<std::path::PathBuf>,
     theme: Option<ThemeSpec>,
     ghosts: GhostNotesView,
     plugins: PluginsView,
@@ -110,6 +111,10 @@ impl FakeUi {
             LiveCommand::OpenAudioEditor { path } => {
                 self.audio_file = Some(path);
                 self.show(PanelSpec::AudioEditor);
+            }
+            LiveCommand::OpenPitchEditor { path, .. } => {
+                self.pitch_file = path;
+                self.show(PanelSpec::PitchEditor);
             }
             LiveCommand::SetRecordFilter {
                 notes,
@@ -181,6 +186,7 @@ impl FakeUi {
                     record_armed: false,
                     record_filter: self.record_filter,
                     audio_editor_file: self.audio_file.clone(),
+                    pitch_editor_file: self.pitch_file.clone(),
                     engine: Some(fake_health()),
                     theme: ThemeView {
                         choice: theme,
@@ -662,6 +668,20 @@ fn live_mode_talks_to_the_app_and_falls_back_when_it_quits() {
         "load_grain_sample",
         json!({"channel": grain, "sample": clicks}),
     );
+    let voice = sandbox.lib().join("Voice.wav");
+    common::chop::write_voice(&voice);
+    common::chop::check_chop_loop(&mut client, &voice);
+    let filament = client.call(
+        "add_instrument_channel",
+        json!({"processor": "openstudio.filament"}),
+    )["channel"]
+        .as_u64()
+        .unwrap();
+    let loaded = client.call(
+        "load_grain_sample",
+        json!({"channel": filament, "sample": clicks}),
+    );
+    assert_eq!(loaded["state"]["id"], filament, "readback: {loaded}");
     client.call("play", json!({}));
     // Compose helpers never reach the app.
     client.call(
@@ -713,6 +733,8 @@ fn live_mode_talks_to_the_app_and_falls_back_when_it_quits() {
         "command:rename_channel_group",
         "command:load_slicer_loop",
         "command:dump_slices",
+        "command:chop_pattern",
+        "session",
         "command:load_drum_pad",
         "command:load_grain_sample",
         "command:create_pattern",
@@ -1267,6 +1289,48 @@ fn convolver_impulse_reaches_the_app_as_a_command() {
 }
 
 #[test]
+fn chain_edits_reach_the_app_as_one_command() {
+    let sandbox = Sandbox::new();
+    let socket = sandbox.config().join(SOCKET_FILE_NAME);
+    let listener = UnixListener::bind(&socket).unwrap();
+    let seen: Seen = Arc::default();
+    let app = fake_app(listener, socket.clone(), Arc::clone(&seen));
+
+    let mut client = Client::spawn(&sandbox);
+    assert_eq!(client.call("connection_status", json!({}))["mode"], "live");
+    let slot = client.call(
+        "add_effect",
+        json!({"track": 1, "processor": "openstudio.weave"}),
+    )["slot"]
+        .as_u64()
+        .unwrap();
+    let owner = json!({"owner": "effect", "slot": slot});
+    let edited = client.call(
+        "edit_chain",
+        json!({"owner": owner, "ops": [
+            {"op": "add", "processor": "openstudio.crusher"},
+            {"op": "connect", "from": 0, "to": 2},
+            {"op": "connect", "from": 2, "to": 1, "gain_db": -6},
+        ]}),
+    );
+    assert_eq!(edited["added"], json!([2]), "{edited}");
+    let chain = &edited["state"]["chain"];
+    assert_eq!(chain["cables"].as_array().unwrap().len(), 3, "{edited}");
+    // Without ops the tool reads, which sends no command.
+    let read = client.call("edit_chain", json!({"owner": owner}));
+    assert_eq!(read["nodes"], chain["nodes"], "{read}");
+    client.call("stop", json!({}));
+    app.join().unwrap();
+
+    let log = seen.lock().unwrap().clone();
+    let edits = log
+        .iter()
+        .filter(|seen| *seen == "command:edit_chain")
+        .count();
+    assert_eq!(edits, 1, "{log:?}");
+}
+
+#[test]
 fn stutter_pattern_reaches_the_app_as_a_command() {
     let sandbox = Sandbox::new();
     let socket = sandbox.config().join(SOCKET_FILE_NAME);
@@ -1287,6 +1351,17 @@ fn stutter_pattern_reaches_the_app_as_a_command() {
         json!({"slot": slot, "pattern": 3, "volume": [[0, 1], [1, 0]], "time": [[0, 0], [1, 0.5]]}),
     );
     assert!(drawn["state"]["params"].is_array(), "{drawn}");
+    let slackline = client.call(
+        "add_effect",
+        json!({"track": 1, "processor": "openstudio.slackline"}),
+    )["slot"]
+        .as_u64()
+        .unwrap();
+    let drawn = client.call(
+        "set_stutter_pattern",
+        json!({"slot": slackline, "pattern": 36, "time": [[0, 1], [1, 0.5, 0.3]]}),
+    );
+    assert_eq!(drawn["state"]["owner"]["slot"], slackline, "{drawn}");
     let error = client
         .try_call("set_stutter_pattern", json!({"slot": slot, "pattern": 3}))
         .unwrap_err();
@@ -2392,6 +2467,50 @@ fn audio_editor_and_visualizer_tools_reach_the_app() {
 }
 
 #[test]
+fn pitch_tools_reach_the_app() {
+    let sandbox = Sandbox::new();
+    let voice = sandbox.write_tone("Voice.wav", 220.0, 0.5, 1.0);
+    sandbox.write_library_config();
+    let socket = sandbox.config().join(SOCKET_FILE_NAME);
+    let listener = UnixListener::bind(&socket).unwrap();
+    let seen: Seen = Arc::default();
+    let app = fake_app(listener, socket.clone(), Arc::clone(&seen));
+
+    let mut client = Client::spawn(&sandbox);
+    assert_eq!(client.call("connection_status", json!({}))["mode"], "live");
+    client.call("open_pitch_editor", json!({"path": voice}));
+    let ui = client.call("describe_ui", json!({}));
+    assert_eq!(ui["pitch_editor_file"], json!(voice), "{ui}");
+    let panels = ui["open_panels"].as_array().unwrap();
+    assert!(panels.contains(&json!("pitch_editor")), "{ui}");
+    let outside = sandbox.path("outside.wav");
+    std::fs::copy(&voice, &outside).unwrap();
+    let refused = client.try_call("open_pitch_editor", json!({"path": outside}));
+    assert!(refused.is_err(), "outside the library");
+
+    let track = client.call("project_snapshot", json!({}))["tracks"][0]["id"].clone();
+    let placed = client.call(
+        "place_audio_clip",
+        json!({"track": track, "sample": voice, "start": 0}),
+    );
+    let done = client.call(
+        "edit_pitch",
+        json!({"op": "render", "clip": placed["clip"], "edits": [{"semitones": 5}]}),
+    );
+    assert_eq!(done["clip"], placed["clip"], "{done}");
+    assert!(done["path"].as_str().unwrap().ends_with("Voice tuned.wav"));
+    let pitch = done["notes"][0]["pitch"].as_f64().unwrap();
+    assert!((pitch - 62.0).abs() < 0.05, "{done}");
+    client.call("stop", json!({}));
+    app.join().unwrap();
+
+    let log = seen.lock().unwrap().clone();
+    for kind in ["live:open_pitch_editor", "session"] {
+        assert!(log.iter().any(|seen| seen == kind), "{kind}: {log:?}");
+    }
+}
+
+#[test]
 fn synth_depth_params_reach_the_app_and_read_back() {
     let sandbox = Sandbox::new();
     let socket = sandbox.config().join(SOCKET_FILE_NAME);
@@ -3231,4 +3350,29 @@ fn automation_lfo_fills_and_current_values_reach_the_app() {
     for expected in ["command:create_automation", "command:set_automation_points"] {
         assert!(log.iter().any(|seen| seen == expected), "{log:?}");
     }
+}
+
+#[test]
+fn stats_follow_channel_loops_live() {
+    with_fake_app(common::checks::stats_follow_channel_loops);
+}
+
+#[test]
+fn errors_say_where_and_how_live() {
+    with_fake_app(common::checks::errors_say_where_and_how);
+}
+
+#[test]
+fn bounce_without_a_file_asks_for_dir_live() {
+    with_fake_app(|client, _| common::checks::bounce_without_a_file_asks_for_dir(client));
+}
+
+#[test]
+fn new_items_read_back_by_name_live() {
+    with_fake_app(|client, _| common::checks::new_items_read_back_by_name(client));
+}
+
+#[test]
+fn flat_second_is_not_the_tonic_live() {
+    with_fake_app(|client, _| common::checks::flat_second_is_not_the_tonic(client));
 }

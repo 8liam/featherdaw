@@ -175,7 +175,9 @@ fn launch_on(
         };
         let workspace = cx.new(|cx| Workspace::new(launch, window, cx));
         *slot.borrow_mut() = Some(workspace.clone());
-        Root::new(workspace, window, cx)
+        // The app mounts the same host, and it decides which views redraw.
+        let host = studio_ui::TooltipHost::mount(workspace, window, cx);
+        Root::new(host, window, cx)
     });
     let workspace = built.borrow_mut().take().unwrap();
     let cx = VisualTestContext::from_window(window.into(), cx).into_mut();

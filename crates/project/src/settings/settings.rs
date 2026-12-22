@@ -100,10 +100,16 @@ mod tests {
         settings.audio.sample_rate = 44_100;
         settings.browser_width = 320.0;
         settings.panels.push(PanelKind::Mixer);
+        settings.panels.push(PanelKind::PitchEditor);
         settings.star_prompt_shown = true;
         settings.remember_project("song.osp".into());
         save_to(&path, &settings).unwrap();
         assert_eq!(read_from(&path).unwrap(), settings);
+        // Builds without the pitch editor fail on its name in `panels`.
+        let json: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        let panels = json["panels"].as_array().unwrap();
+        assert!(!panels.contains(&"PitchEditor".into()), "{json}");
+        assert_eq!(json["more_panels"], serde_json::json!(["PitchEditor"]));
         assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
     }
 

@@ -423,6 +423,8 @@ pub(super) const TAGS: &[SoundTags] = &[
         &[Plugg, Jerk, Rage],
         0.3,
     ),
+    // Weave Synth.
+    tag("Instruments/Weave Synth/Shimmer Pad", Pad, WIDE, 0.55),
     // Strand.
     tag(
         "Instruments/Strand/Nylon Pluck",
@@ -582,6 +584,67 @@ pub(super) const TAGS: &[SoundTags] = &[
         Keys,
         &[Plugg, Pluggnb, Rnb],
         0.7,
+    ),
+    // Filament.
+    tag(
+        "Instruments/Filament/Slow Vowel Pad",
+        Pad,
+        &[Ambient, Cinematic, Rnb],
+        0.4,
+    ),
+    tag(
+        "Instruments/Filament/Frozen Choir",
+        Pad,
+        &[Cinematic, Ambient, Trap],
+        0.5,
+    ),
+    tag(
+        "Instruments/Filament/Glassy Keys",
+        Keys,
+        &[Pop, Rnb, Ambient],
+        0.75,
+    ),
+    tag(
+        "Instruments/Filament/Basalt Growl",
+        Bass,
+        &[Dnb, Techno, Drill],
+        0.5,
+    ),
+    tag(
+        "Instruments/Filament/Assembly Line Voice",
+        Lead,
+        &[House, Techno, Pop],
+        0.6,
+    ),
+    tag(
+        "Instruments/Filament/Slow Weather",
+        Pad,
+        &[Ambient, Cinematic],
+        0.45,
+    ),
+    tag(
+        "Instruments/Filament/Foundry Bell",
+        Bell,
+        &[Cinematic, Ambient, Trap],
+        0.6,
+    ),
+    tag(
+        "Instruments/Filament/Ridge Wind",
+        Fx,
+        &[Ambient, Cinematic],
+        0.5,
+    ),
+    tag(
+        "Instruments/Filament/Melted Lead",
+        Lead,
+        &[Lofi, Rnb, Pop],
+        0.45,
+    ),
+    tag(
+        "Instruments/Filament/Held Breath",
+        Pad,
+        &[Ambient, Cinematic, Lofi],
+        0.55,
     ),
     // Bellwood.
     tag(
@@ -2399,6 +2462,9 @@ pub(super) const GENRE_FX_RECIPES: &[(Genre, FxRecipe)] = &[
 /// Genres of the factory effect presets made for a style, best first.
 /// Instrument presets carry theirs in `TAGS`.
 pub(super) const EFFECT_GENRES: &[(&str, &[Genre])] = &[
+    ("Effects/Weave/Vocal Chop Shop", &[Trap, House, Rnb]),
+    ("Effects/Weave/Parallel Drum Crush", &[Trap, Techno, Dnb]),
+    ("Effects/Weave/Attic Tape", &[Lofi]),
     ("Effects/Shift/Jerk Lead Chop", &[Jerk, UkJerk]),
     ("Effects/Shift/Rage Stutter Gate", &[Rage]),
     ("Effects/Shift/Plugg Triplet Gate", &[Plugg]),

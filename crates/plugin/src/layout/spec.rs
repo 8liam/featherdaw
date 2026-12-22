@@ -5,8 +5,8 @@
 use std::borrow::Cow;
 
 use super::types::{
-    BlobCurveFn, BlobWriteFn, CurveFn, EditableCurve, FramesFn, GraphStyle, KeysFn, LayoutWidth,
-    MeterSet, SampleFn, SplitsFn, StepsFn, Widget,
+    BlobCurveFn, BlobWriteFn, CurveFn, EditableCurve, EditorAccent, FramesFn, GraphStyle, KeysFn,
+    LayoutWidth, MeterSet, SampleFn, SplitsFn, StepsFn, Widget,
 };
 
 /// A name used in a layout.
@@ -21,6 +21,10 @@ pub enum ItemSpec {
         name: Name,
         /// Widget override.
         widget: Option<Widget>,
+        /// Label shown instead of the name.
+        label: Option<Name>,
+        /// Unit written after a value that has none of its own.
+        unit: &'static str,
     },
     /// An ADSR picture from attack, decay, sustain and release names.
     Envelope([Name; 4]),
@@ -47,6 +51,8 @@ pub enum ItemSpec {
     Graph(CurveFn, GraphStyle),
     /// A strip of live meters.
     Meters(MeterSet),
+    /// The processor's named gain meters, this many.
+    GainMeters(usize),
     /// A breakpoint curve kept in the blob, edited by clicking.
     Editable(EditableCurve),
 }
@@ -80,6 +86,31 @@ pub struct LayoutSpec {
     pub width: LayoutWidth,
     /// Pages.
     pub tabs: Vec<TabSpec>,
+    /// The editor's own accent, or the theme's.
+    pub accent: Option<EditorAccent>,
+    /// Labels show parameter names as they are, for processors that word
+    /// their own. Otherwise labels read in sentence case.
+    pub keep_names: bool,
+}
+
+impl ItemSpec {
+    /// Shows `text` under a parameter instead of its name, for a name that
+    /// repeats its section's title. Pictures have no label.
+    pub fn label(mut self, text: impl Into<Name>) -> Self {
+        if let Self::Param { label, .. } = &mut self {
+            *label = Some(text.into());
+        }
+        self
+    }
+
+    /// Writes `text` after the value of a parameter that has no unit of its
+    /// own, such as ":1" for a ratio.
+    pub fn unit(mut self, text: &'static str) -> Self {
+        if let Self::Param { unit, .. } = &mut self {
+            *unit = text;
+        }
+        self
+    }
 }
 
 impl LayoutSpec {
@@ -87,8 +118,14 @@ impl LayoutSpec {
     pub fn new(width: LayoutWidth) -> Self {
         Self {
             width,
-            tabs: Vec::new(),
+            ..Self::default()
         }
+    }
+
+    /// Draws the editor in `accent` instead of the theme's.
+    pub fn accent(mut self, accent: EditorAccent) -> Self {
+        self.accent = Some(accent);
+        self
     }
 
     /// Adds a page.
@@ -139,6 +176,8 @@ pub fn param(name: impl Into<Name>) -> ItemSpec {
     ItemSpec::Param {
         name: name.into(),
         widget: None,
+        label: None,
+        unit: "",
     }
 }
 
@@ -147,6 +186,8 @@ pub fn with_widget(name: impl Into<Name>, widget: Widget) -> ItemSpec {
     ItemSpec::Param {
         name: name.into(),
         widget: Some(widget),
+        label: None,
+        unit: "",
     }
 }
 
@@ -268,6 +309,12 @@ pub fn shape(draw: CurveFn) -> ItemSpec {
 /// A strip of live meters.
 pub fn meters(set: MeterSet) -> ItemSpec {
     ItemSpec::Meters(set)
+}
+
+/// The first `count` gain meters the processor names itself
+/// (`Readout::Gain`), such as the clipping and punch of a drum bus.
+pub fn gain_meters(count: usize) -> ItemSpec {
+    ItemSpec::GainMeters(count)
 }
 
 /// A breakpoint curve kept in the blob, read with `read` and saved with

@@ -85,6 +85,7 @@ fn touched(doc: &AudioDoc, op: &EditOp) -> FrameRange {
         | EditOp::CrossfadeLoop { range, .. }
         | EditOp::ReduceNoise { range, .. }
         | EditOp::Reverse { range }
+        | EditOp::Isolate { range, .. }
         | EditOp::FadeIn { range, .. }
         | EditOp::FadeOut { range, .. }
         | EditOp::Gain { range, .. } => range,

@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
+use crate::builtin::ChainController;
 use crate::error::PluginError;
 use crate::layout::CurvePoints;
 use crate::param::{ParamDescriptor, ParamId};
@@ -53,6 +54,14 @@ pub trait Controller {
     /// not be read this time, and the host keeps the blob it saved last.
     fn save_blob(&mut self) -> Option<StateBlob> {
         Some(StateBlob::default())
+    }
+
+    /// Applies a changed blob to the running processor, so an edit does not
+    /// need a new instance that starts from silence. Returns false when it
+    /// cannot, and the host creates the processor again.
+    fn load_blob(&mut self, blob: &StateBlob) -> bool {
+        let _ = blob;
+        false
     }
 
     /// The live spectrum of the processor's output, for an analyzer behind
@@ -134,6 +143,16 @@ pub trait Controller {
         None
     }
 
+    /// The nodes inside a chain processor, or `None` for other processors.
+    fn chain(&self) -> Option<&ChainController> {
+        None
+    }
+
+    /// The nodes inside a chain processor, to change them.
+    fn chain_mut(&mut self) -> Option<&mut ChainController> {
+        None
+    }
+
     /// Whether the plugin runs in a helper process, and whether that helper
     /// is still alive.
     fn sandbox(&self) -> SandboxStatus {
@@ -167,6 +186,26 @@ pub enum Readout {
     /// Gain meters of a dynamics or volume-shaping effect, and where its
     /// drawn cycle is playing.
     Gain(GainReadout),
+    /// Where each envelope of a slot-switching effect plays.
+    Slots(SlotReadout),
+}
+
+/// The playing slot of a time and a volume envelope.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SlotReadout {
+    /// The time envelope.
+    pub time: SlotPlay,
+    /// The volume envelope.
+    pub volume: SlotPlay,
+}
+
+/// One envelope's playing slot.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SlotPlay {
+    /// Slot, from 0.
+    pub slot: usize,
+    /// Where the playhead sits in the cycle, 0 to 1.
+    pub phase: f32,
 }
 
 /// A pitch corrector's view of its input.
@@ -261,6 +300,18 @@ pub trait ProcessorFactory: Send + Sync {
         let mut instance = self.create(state)?;
         instance.processor.prepare(setup);
         Ok(instance)
+    }
+
+    /// `create_prepared` for a processor that plays other processors, which
+    /// it creates from `registry`.
+    fn create_in(
+        &self,
+        registry: &Registry,
+        state: &ProcessorState,
+        setup: &ProcessSetup,
+    ) -> Result<ProcessorInstance, PluginError> {
+        let _ = registry;
+        self.create_prepared(state, setup)
     }
 
     /// Whether `create_sandboxed` runs the processor in a helper process.

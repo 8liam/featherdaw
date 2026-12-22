@@ -475,7 +475,11 @@ const MIX: &[VariantSpec] = &[
         "set_stutter_pattern",
         "Draw pattern 1-16 of an openstudio.stutter (Reelcut) slot: volume (gain) and/or time \
          (read position: diagonal plays straight, flatter slows, falling reverses, a step down \
-         repeats), each 2-64 [x, y] points 0 to 1, x never falling. Pattern param picks it.",
+         repeats), each 2-64 [x, y] points 0 to 1, x never falling. Pattern param picks it. On \
+         openstudio.slackline: slot 1-36 of each bank (Time slot, Volume slot params), points may \
+         add a tension (-1 to 1) for the segment ending there, and time y is how live playback is: \
+         1 is live, 0 a cycle late, flat plays normally, falling 1 per cycle stops, faster \
+         reverses.",
         Effect::Edit,
     ),
     (
@@ -568,7 +572,7 @@ const KITS: &[VariantSpec] = &[
         "Load an audio file into a Loop Slicer channel (add_instrument_channel with processor \
          openstudio.slicer) and cut it into slices: one per transient (slicing {mode: onsets}, the \
          default), equal parts ({mode: grid, slices: 1 to 64}), every n beats ({mode: beats, beats}) \
-         or at your own markers ({mode: markers, starts_secs}). Omit sample to cut the loaded loop \
+         at your own markers ({mode: markers, starts_secs}), or as chop_audio does (syllables, ranges). Omit sample to cut the loaded loop \
          again; its markers are slices_secs in project_snapshot. Slice n plays on the base key \
          (parameter 0, default 60) + n. Returns each slice start in seconds.",
         Effect::Edit,
@@ -587,7 +591,9 @@ const KITS: &[VariantSpec] = &[
         "Set the sample a Grain Cloud channel (add_instrument_channel with processor \
          openstudio.grain) sprays grains from. Its parameters stay: Root Key (MIDI) is the key that \
          plays the sample at its own pitch; grain size, density, position, spread, spray, pitch, \
-         reverse and window are parameters (get_processor_params).",
+         reverse and window are parameters (get_processor_params). On a Filament channel \
+         (openstudio.filament) it is the audio, or .png picture, to resynthesize: Source becomes \
+         File; Scan Speed, Freeze, Formant Keep and Noise Balance shape it.",
         Effect::Edit,
     ),
     (
@@ -613,6 +619,14 @@ const KITS: &[VariantSpec] = &[
         "set_plugin_sandbox",
         "set_plugin_sandbox",
         "Run a clap:, vst3: or au: plugin in its own process, so its crash only silences it (macOS and Linux).",
+        Effect::Edit,
+    ),
+    (
+        "chop_pattern",
+        "chop_pattern",
+        "Replace a sliced channel's notes with chops: slices in order, in a given sequence or \
+         from a seed, every grid ticks or on the hits of rhythm, with rolls and pitches in \
+         semitones cycling over the hits. No pattern makes a new one.",
         Effect::Edit,
     ),
     (

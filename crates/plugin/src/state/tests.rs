@@ -24,6 +24,7 @@ fn state_survives_json() {
     let mut state = ProcessorState {
         params: Vec::new(),
         blob: StateBlob(vec![0, 1, 2, 250]),
+        chain: None,
     };
     state.set_param(ParamId(3), Some(0.5));
     state.set_param(ParamId(1), Some(2.0));

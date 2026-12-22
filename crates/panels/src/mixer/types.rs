@@ -1,5 +1,8 @@
 //! Mixer view state.
 
+use std::cell::Cell;
+use std::rc::Rc;
+
 use gpui::component::input::InputState;
 use gpui::{Entity, FocusHandle, Pixels, Subscription, WeakEntity};
 use studio_core::{EffectSlotId, MixerTrackIndex, StereoPeak};
@@ -60,6 +63,9 @@ pub(crate) struct TrackMeter {
     /// Counts resets; the meter's peak hold is keyed by it, so a reset
     /// drops the hold too.
     pub resets: usize,
+    /// Whether the last draw was on screen. A meter out of view keeps its
+    /// readings and leaves out the redraws.
+    pub in_view: Rc<Cell<bool>>,
 }
 
 /// The master's momentary loudness, above the inspector.

@@ -14,15 +14,16 @@ use studio_core::{
     KeyboardSettings, LinkAction, LinkSource, LinkTarget, LoopRegion, MarkerField, MarkerId,
     MixerAutomation, MixerSend, MixerTrackField, MixerTrackIndex, MonitorMode, Note, NoteId,
     NoteTake, PanelGeometry, PanelKind, PanelLayout, Pattern, PatternField, PatternId, PatternLane,
-    PatternLength, PlaylistTrack, PlaylistTrackField, PlaylistTrackId, ProcessorKey, Project,
-    ProjectInfo, Rgb, SampleId, SampleRef, TakeGroup, TakeGroupId, TakeSource, TargetLink, Tick,
-    TimeMarker, TimeSignature, TrackHeight, TrackMode, TransportControl, XySettings,
+    PatternLength, PitchEdit, PitchNote, PitchSettings, PitchSheet, PlaylistTrack,
+    PlaylistTrackField, PlaylistTrackId, ProcessorKey, Project, ProjectInfo, Rgb, SampleId,
+    SampleRef, TakeGroup, TakeGroupId, TakeSource, TargetLink, Tick, TimeMarker, TimeSignature,
+    TrackHeight, TrackMode, TransportControl, XySettings,
 };
 use studio_core::{Bpm, Channel, Glide, MarkerAction, NoteColor, NoteExpression};
 use studio_plugin::{ParamId, ProcessorConfig, ProcessorId};
 
 /// Number of edit kinds `edit` picks from.
-const EDIT_KINDS: u64 = 58;
+const EDIT_KINDS: u64 = 59;
 /// Out of 100, how often an edit names an id that does not exist.
 const MISSING_ID_PERCENT: u64 = 4;
 /// Largest number of edits in a generated batch.
@@ -170,6 +171,7 @@ fn single(rng: &mut Rng, project: &mut Project) -> Edit {
                 text: g.rng.name(),
             },
         },
+        57 => g.pitch_edit(),
         _ => Edit::SetSwing {
             swing: g.rng.unit(0.0, studio_core::SWING_MAX),
         },
@@ -1105,6 +1107,25 @@ impl Gen<'_> {
                 relative_path: None,
             },
         }
+    }
+
+    fn pitch_edit(&mut self) -> Edit {
+        let ids = self.clip_ids();
+        let clip = self.rng.pick(&ids).copied().unwrap_or(ClipId(1));
+        let edit = self.rng.chance(80).then(|| PitchEdit {
+            clip,
+            source: self.sample(),
+            played: self.sample(),
+            sheet: PitchSheet {
+                frames: 48_000,
+                settings: PitchSettings::default(),
+                notes: vec![PitchNote {
+                    shift: self.rng.unit(-12.0, 12.0),
+                    ..PitchNote::unedited(0, 24_000, 60.0)
+                }],
+            },
+        });
+        Edit::SetPitchEdit { clip, edit }
     }
 
     fn panel_layout(&mut self) -> Edit {

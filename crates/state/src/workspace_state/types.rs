@@ -65,6 +65,19 @@ pub struct WorkspaceState {
     pub audio_editor_target: Option<studio_core::SampleTarget>,
     /// Counts open requests, so asking for the same file again reloads it.
     pub audio_editor_request: u64,
+    /// What the pitch editor was last asked to open.
+    pub pitch_editor_source: Option<PitchSource>,
+    /// Counts open requests, as `audio_editor_request`.
+    pub pitch_editor_request: u64,
+}
+
+/// Audio the pitch editor opens.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PitchSource {
+    /// Audio file.
+    pub path: std::path::PathBuf,
+    /// The clip that gets the result; `None` for a file on its own.
+    pub clip: Option<studio_core::ClipId>,
 }
 
 /// FL's ghost channels: the notes of the pattern's other channels drawn
