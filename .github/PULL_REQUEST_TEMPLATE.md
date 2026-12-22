@@ -5,7 +5,7 @@ fix(mixer): keep solo state after undo
 
 ## What changed and why
 
-<!-- Link the issue: Fixes #123 -->
+<!-- Fixes #123 closes the issue on merge. Use Part of #123 if some of it is left. -->
 
 ## How it was tested
 

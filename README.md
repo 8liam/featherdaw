@@ -254,11 +254,7 @@ Keys are written for macOS. On Windows and Linux, use Ctrl for Cmd and Alt for O
 - Automation plays in Song mode only. Pattern mode ignores it.
 - Automated plugin parameters and tempo update every 64 samples, not every sample. Mixer and channel volume and pan are smoothed between updates.
 - Pitch automation only affects sample channels.
-- Tempo automation changes playback and export speed, but the toolbar tempo, song position and playlist ruler still assume a constant tempo.
-- Effect mix knobs on mixer inserts cannot be automated.
-- Audio clips can be time-stretched only over MCP (`set_audio_clip_stretch`). The app has no stretch control yet.
 - Moving or resizing a panel counts as an undo step, so Cmd+Z may move a window before it undoes your last note.
-- MP3 and Ogg loading has not been tested.
 - FeatherDAW was built on macOS, and testing so far is mostly automated. Treat the Windows and Linux builds as the least proven.
 
 </details>

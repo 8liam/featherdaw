@@ -15,7 +15,22 @@ By taking part you agree to follow the [code of conduct](CODE_OF_CONDUCT.md).
 | Report a security hole | [SECURITY.md](SECURITY.md). Do not open a public issue |
 | Find something to work on | Issues labelled [good first issue](https://github.com/8liam/featherdaw/labels/good%20first%20issue) or [help wanted](https://github.com/8liam/featherdaw/labels/help%20wanted), and the [known limitations](README.md#known-limitations) |
 
-Small fixes can go straight to a pull request. For a new feature, a new dependency, a file format change or a large refactor, open an issue first and agree on the approach before you write code. That saves you from building something that cannot be merged. Comment on an issue before you start on it, so two people do not do the same work.
+Small fixes can go straight to a pull request. For a new feature, a new dependency, a file format change or a large refactor, open an issue first and agree on the approach before you write code. That saves you from building something that cannot be merged.
+
+## What happens to an issue
+
+| Label | Meaning | Closes when |
+| --- | --- | --- |
+| `needs triage` | New. A maintainer has not read it yet | |
+| `needs info` | Waiting for the reporter. Your reply removes the label | No reply for 14 days, then 7 more after a reminder |
+| `good first issue`, `help wanted` | Checked and free to pick up | |
+| any other, or none | | Nothing happens for 60 days, then 14 more after a reminder |
+
+Pull requests get a reminder after 30 quiet days and close 14 days later. A comment or a commit restarts the clock, and a closed issue can be reopened if it still applies. The limits are in [stale.yml](.github/workflows/stale.yml).
+
+To claim an issue, comment on it and a maintainer assigns you. If you go quiet for 14 days, someone else may take it over.
+
+Every issue ends in one of two ways: a merged pull request that says `Fixes #123`, which closes it, or a comment that says why it was closed.
 
 ## Set up
 
@@ -91,7 +106,7 @@ If the whole workspace is too heavy for your machine, run clippy and tests with 
 ## Pull requests
 
 - Write the title as a [conventional commit](https://www.conventionalcommits.org), 72 characters at most: `fix(mixer): keep solo state after undo`. Common types are `feat`, `fix`, `perf`, `refactor`, `test`, `docs` and `chore`.
-- Fill in the template. Add a screenshot or a short recording for anything visible, and a rendered WAV or a description for anything audible.
+- Fill in the template. Write `Fixes #123` for every issue the pull request finishes, so they close when it merges. For part of an issue, write `Part of #123`. Add a screenshot or a short recording for anything visible, and a rendered WAV or a description for anything audible.
 - Open a draft if you want early feedback.
 - Tick "Allow edits by maintainers" so small fixes do not need another round.
 - CI runs clippy and the tests on Linux, macOS and Windows and takes about 25 minutes. On your first pull request a maintainer has to approve the run.
