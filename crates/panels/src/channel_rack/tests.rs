@@ -963,3 +963,57 @@ fn loop_length_steps_by_bar_beat_and_step(cx: &mut TestAppContext) {
         cx.add_window_view(|_, cx| super::super::settings::ChannelSettings::new(first, cx));
     cx.run_until_parked();
 }
+
+#[gpui::test]
+fn auto_length_follows_the_last_note_in_whole_bars(cx: &mut TestAppContext) {
+    use studio_core::PatternLength;
+    let (rack, cx) = rack_window(cx);
+    let shown = |cx: &mut gpui::VisualTestContext| {
+        cx.update(|_, cx| (rack.read(cx).steps(cx), rack.read(cx).auto_length(cx)))
+    };
+    let set_length = |steps, cx: &mut gpui::VisualTestContext| {
+        cx.update(|_, cx| {
+            let project = AppState::global(cx).project.read(cx).project();
+            let id = project.patterns[0].id;
+            let field = studio_core::PatternField::Length(PatternLength::Steps(steps));
+            apply(Edit::SetPattern { id, field }, cx);
+        });
+    };
+    let first = cx.update(|_, cx| {
+        let project = AppState::global(cx).project.read(cx).project();
+        (project.patterns[0].id, project.channels[0].id)
+    });
+    set_length(40, cx);
+    cx.update(|_, cx| {
+        let project = AppState::global(cx).project.clone();
+        project.update(cx, |store, cx| {
+            let notes = vec![studio_core::Note {
+                id: store.allocate_note_id(),
+                start: Tick(17 * 24),
+                length: Tick(24),
+                key: 60,
+                velocity: 1.0,
+                pan: 0.0,
+                muted: false,
+                expr: Default::default(),
+            }];
+            let (pattern, channel) = first;
+            store
+                .apply(
+                    Edit::AddNotes {
+                        pattern,
+                        channel,
+                        notes,
+                    },
+                    cx,
+                )
+                .unwrap();
+        });
+    });
+    assert_eq!(shown(cx), (40, false));
+    rack.update(cx, |rack, cx| rack.toggle_auto_length(cx));
+    assert_eq!(shown(cx), (32, true));
+    // Off keeps the length it had.
+    rack.update(cx, |rack, cx| rack.toggle_auto_length(cx));
+    assert_eq!(shown(cx), (32, false));
+}

@@ -136,6 +136,7 @@ impl ChannelRack {
             RackCommand::ToggleStep => self.toggle_step(window, cx),
             RackCommand::LeaveSteps => self.leave_steps(cx),
             RackCommand::CycleFilter(delta) => self.cycle_filter(delta, cx),
+            RackCommand::AutoLength => self.toggle_auto_length(cx),
             RackCommand::Reverse => self.transform_selected(StepTransform::Reverse, cx),
             RackCommand::Randomize => {
                 let transform = StepTransform::Randomize {
@@ -156,6 +157,33 @@ impl ChannelRack {
             .map_or(DEFAULT_PATTERN_STEPS, |pattern| {
                 pattern_steps(pattern, project.time_signature)
             })
+    }
+
+    /// Whether the current pattern's length follows its notes.
+    pub(super) fn auto_length(&self, cx: &App) -> bool {
+        AppState::global(cx)
+            .project
+            .read(cx)
+            .project()
+            .pattern(self.selection.0)
+            .is_some_and(|pattern| pattern.length == PatternLength::Auto)
+    }
+
+    /// FL's Auto pattern length: the end of the last note rounded up to a
+    /// bar. Off keeps the length the pattern has now.
+    pub(super) fn toggle_auto_length(&mut self, cx: &mut Context<Self>) {
+        let length = if self.auto_length(cx) {
+            PatternLength::Steps(self.steps(cx))
+        } else {
+            PatternLength::Auto
+        };
+        apply(
+            Edit::SetPattern {
+                id: self.selection.0,
+                field: PatternField::Length(length),
+            },
+            cx,
+        );
     }
 
     pub(super) fn change_length(&mut self, delta: i32, cx: &mut Context<Self>) {

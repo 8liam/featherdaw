@@ -37,6 +37,8 @@ pub(super) enum RackCommand {
     Randomize,
     /// Show the next or previous display filter.
     CycleFilter(isize),
+    /// Let the pattern follow its notes in whole bars, or fix its length.
+    AutoLength,
 }
 
 /// Bindings in the `ChannelRack` context.

@@ -7,6 +7,9 @@ pub(super) const KEY_CONTEXT: &str = "ChannelRack";
 /// Name a screen reader speaks for the panel.
 pub(super) const PANEL_LABEL: &str = "Channel rack";
 pub(super) const PATTERN_LENGTH: &str = "Pattern length in steps";
+/// Length readout tip while the pattern follows its notes.
+pub(super) const PATTERN_LENGTH_AUTO: &str = "Pattern length in steps (auto)";
+pub(super) const MENU_AUTO_LENGTH: &str = "Auto pattern length";
 pub(super) const PAN: &str = "Pan";
 pub(super) const VOLUME: &str = "Volume";
 pub(super) const UNMUTED_HINT: &str = "Mute channel";

@@ -60,12 +60,17 @@ impl ChannelRack {
 impl Render for ChannelRackHeader {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let colors = theme(cx).colors;
-        let (steps, graph, filter) = self
+        let (steps, auto, graph, filter) = self
             .rack
             .upgrade()
             .map(|rack| {
                 let rack = rack.read(cx);
-                (rack.steps(cx), rack.graph, rack.filter.clone())
+                (
+                    rack.steps(cx),
+                    rack.auto_length(cx),
+                    rack.graph,
+                    rack.filter.clone(),
+                )
             })
             .unwrap_or_default();
         let choices = filter_choices(cx);
@@ -105,7 +110,7 @@ impl Render for ChannelRackHeader {
                 });
                 cx.stop_propagation();
             })
-            .child(options_menu(self.rack.clone(), colors.text))
+            .child(options_menu(self.rack.clone(), auto, colors.text))
             .child(match renaming {
                 Some(input) => div()
                     .w(px(GROUP_NAME_WIDTH))
@@ -118,7 +123,11 @@ impl Render for ChannelRackHeader {
                 Lcd::new("pattern-steps", steps.to_string().into())
                     .size(LcdSize::Compact)
                     .min_chars(LENGTH_CHARS)
-                    .tip(PATTERN_LENGTH)
+                    .tip(if auto {
+                        PATTERN_LENGTH_AUTO
+                    } else {
+                        PATTERN_LENGTH
+                    })
                     .on_drag(move |delta, _, cx| {
                         let _ = drag.update(cx, |this, cx| this.change_length(delta, cx));
                     })
@@ -246,7 +255,11 @@ fn graph_target(rack: WeakEntity<ChannelRack>, current: GraphTarget) -> impl Int
 }
 
 /// The menu arrow: channel options built from the rack commands.
-fn options_menu(rack: WeakEntity<ChannelRack>, color: gpui::Hsla) -> impl IntoElement {
+fn options_menu(
+    rack: WeakEntity<ChannelRack>,
+    auto_length: bool,
+    color: gpui::Hsla,
+) -> impl IntoElement {
     let glyph = FlGlyph::new(FlIcon::ChannelOptions)
         .size(px(HEADER_GLYPH_SIZE))
         .color(color);
@@ -298,6 +311,16 @@ fn options_menu(rack: WeakEntity<ChannelRack>, color: gpui::Hsla) -> impl IntoEl
                         });
                     }))
                 });
+            let length = rack.clone();
+            let menu = menu.separator().item(
+                PopupMenuItem::new(MENU_AUTO_LENGTH)
+                    .checked(auto_length)
+                    .on_click(move |_, window, cx| {
+                        let _ = length.update(cx, |this, cx| {
+                            this.command(&RackCommand::AutoLength, window, cx)
+                        });
+                    }),
+            );
             command_item(
                 menu.separator(),
                 &rack,
