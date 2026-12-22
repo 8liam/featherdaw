@@ -1,12 +1,15 @@
 //! Slicing modes and results.
 
 use super::config::{DEFAULT_SENSITIVITY, MERGE_GAP_SECS};
+use crate::types::RootPitch;
 
 /// How a loop is cut.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum SliceMode {
     /// One slice per detected transient.
     Onsets(OnsetSlicing),
+    /// One slice per syllable or sung note, leaving out the pauses.
+    Syllables(OnsetSlicing),
     /// `slices` equal parts, at least one.
     Grid {
         /// Number of parts.
@@ -62,6 +65,50 @@ pub struct SlicePoints {
     pub frames: u64,
     /// First frame of each slice, ascending, each below `frames`. Never empty.
     pub starts: Vec<u64>,
+    /// Frame after each slice, for slices that stop before the next one.
+    /// Empty when every slice runs until the next starts.
+    pub ends: Vec<u64>,
     /// Tempo of the beat grid, for beat slicing.
     pub bpm: Option<f64>,
+}
+
+/// Part of a sound, `start` up to but not including `end`, in frames.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SliceSpan {
+    /// First frame.
+    pub start: u64,
+    /// Frame after the last.
+    pub end: u64,
+}
+
+/// What one part of a sound measures.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Segment {
+    /// Where it is.
+    pub span: SliceSpan,
+    /// Mean level in dBFS.
+    pub rms_dbfs: f32,
+    /// Sample peak in dBFS.
+    pub peak_dbfs: f32,
+    /// Steady pitch, or `None` for noise, silence and parts too short.
+    pub pitch: Option<RootPitch>,
+}
+
+impl SlicePoints {
+    /// Every slice from its first frame to the frame after its last.
+    pub fn spans(&self) -> Vec<SliceSpan> {
+        self.starts
+            .iter()
+            .enumerate()
+            .map(|(index, start)| SliceSpan {
+                start: *start,
+                end: self
+                    .ends
+                    .get(index)
+                    .or(self.starts.get(index + 1))
+                    .copied()
+                    .unwrap_or(self.frames),
+            })
+            .collect()
+    }
 }

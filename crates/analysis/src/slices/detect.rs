@@ -8,6 +8,7 @@ use super::config::{
     BEAT_SLIVER, DEFAULT_SENSITIVITY, MAX_SLICES, MERGE_GAP_SECS, REFINE_RADIUS_SECS,
     RISE_WINDOW_SECS, SENSITIVITY_SPAN,
 };
+use super::syllables::syllable_spans;
 use super::types::{BeatTempo, OnsetSlicing, SliceMode, SlicePoints};
 use crate::analyze::mono;
 use crate::config::{NATIVE_SAMPLE_RATE, ONSET_DELTA, SECS_PER_MINUTE};
@@ -26,8 +27,8 @@ pub fn slice_buffer(buffer: &SampleBuffer, mode: SliceMode) -> Result<SlicePoint
     slice_points(&mono(buffer), buffer.sample_rate, mode)
 }
 
-/// Slice starts of mono `samples`. Onset mode falls back to one slice at
-/// frame 0 when it finds no transient.
+/// Slice starts of mono `samples`. Onset and syllable mode fall back to one slice at
+/// frame 0 when they find nothing.
 pub fn slice_points(
     samples: &[f32],
     sample_rate: u32,
@@ -41,8 +42,14 @@ pub fn slice_points(
     }
     let length = samples.len();
     let mut bpm = None;
+    let mut ends = Vec::new();
     let mut starts: Vec<usize> = match mode {
         SliceMode::Onsets(slicing) => transient_frames(samples, sample_rate, slicing)?,
+        SliceMode::Syllables(slicing) => {
+            let spans = syllable_spans(samples, sample_rate, slicing)?;
+            ends = spans.iter().map(|span| span.end).collect();
+            spans.iter().map(|span| span.start as usize).collect()
+        }
         SliceMode::Grid { slices } => {
             let count = (slices as usize).clamp(1, MAX_SLICES.min(length));
             (0..count).map(|index| index * length / count).collect()
@@ -61,6 +68,7 @@ pub fn slice_points(
         }
     };
     starts.truncate(MAX_SLICES);
+    ends.truncate(MAX_SLICES);
     if starts.is_empty() {
         starts.push(0);
     }
@@ -68,6 +76,7 @@ pub fn slice_points(
         sample_rate,
         frames: length as u64,
         starts: starts.into_iter().map(|start| start as u64).collect(),
+        ends,
         bpm,
     })
 }

@@ -111,6 +111,8 @@ pub const EARLY_FRACTION: f32 = 0.25;
 pub const PITCH_DECIMATED_RATE: u32 = 11_025;
 /// Lowest root pitch found, in Hz.
 pub const PITCH_MIN_HZ: f32 = 27.5;
+/// Lowest pitch found in a part too short for `PITCH_MIN_HZ`, in Hz.
+pub const SEGMENT_PITCH_MIN_HZ: f32 = 70.0;
 /// Highest root pitch found, in Hz.
 pub const PITCH_MAX_HZ: f32 = 2_000.0;
 /// YIN frame length in seconds; stretched to cover the longest lag.

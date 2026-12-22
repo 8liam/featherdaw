@@ -21,7 +21,7 @@ pub use level::{
 };
 pub use onset::onset_analysis;
 pub(crate) use onset::{onset_times, pick_peaks};
-pub use pitch::{note_name, root_pitch};
+pub use pitch::{note_name, root_pitch, segment_pitch};
 pub use spectral::spectral_summary;
 pub(crate) use spectrum::for_each_frame;
 pub use tempo::estimate_tempo;
