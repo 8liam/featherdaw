@@ -86,10 +86,12 @@ impl Chain {
             .find(|link| link.node == node && link.param == param)
     }
 
-    /// A free spot between the input and the output for the next node.
+    /// A free spot between the input and the output for the next node. It
+    /// keeps clear of cables where it can: a node over a cable looks wired to
+    /// it.
     pub fn open_place(&self) -> [f32; 2] {
         let [left, top] = MIDDLE_AT;
-        (0..MAX_CHAIN_NODES)
+        let free: Vec<[f32; 2]> = (0..MAX_CHAIN_NODES)
             .map(|step| {
                 let (column, row) = (step / PLACE_ROWS, step % PLACE_ROWS);
                 [
@@ -97,13 +99,31 @@ impl Chain {
                     top + row as f32 * PLACE_STEP[1],
                 ]
             })
-            .find(|at| {
+            .filter(|at| {
                 self.nodes.iter().all(|node| {
                     (node.at[0] - at[0]).abs() >= PLACE_STEP[0]
                         || (node.at[1] - at[1]).abs() >= PLACE_STEP[1]
                 })
             })
+            .collect();
+        free.iter()
+            .find(|at| !self.crosses_cable(**at))
+            .or(free.first())
+            .copied()
             .unwrap_or(MIDDLE_AT)
+    }
+
+    /// Whether a cable passes within a row of a node placed at `at`, taking
+    /// cables as straight lines.
+    fn crosses_cable(&self, at: [f32; 2]) -> bool {
+        self.cables.iter().any(|cable| {
+            let ends = self.node(cable.ends.from).zip(self.node(cable.ends.to));
+            ends.is_some_and(|(from, to)| {
+                let along = (at[0] - from.at[0]) / (to.at[0] - from.at[0]);
+                let height = from.at[1] + along * (to.at[1] - from.at[1]);
+                along > 0.0 && along < 1.0 && (height - at[1]).abs() < PLACE_STEP[1]
+            })
+        })
     }
 
     /// Whether signals from `from` reach `to`, or they are the same node.

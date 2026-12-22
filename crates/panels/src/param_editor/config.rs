@@ -1,7 +1,7 @@
 //! Parameter editor labels and layout constants.
 
 /// Dialog widths for each layout width hint.
-pub(super) const NARROW_WIDTH: f32 = 460.0;
+pub(super) const NARROW_WIDTH: f32 = 500.0;
 pub(super) const MEDIUM_WIDTH: f32 = 680.0;
 pub(super) const WIDE_WIDTH: f32 = 900.0;
 /// Width of one knob, fader or step display with its name.
