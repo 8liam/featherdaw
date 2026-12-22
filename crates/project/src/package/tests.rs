@@ -11,8 +11,8 @@ use std::path::{Path, PathBuf};
 
 use studio_core::{Channel, ChannelKind, EffectSlot, Project, SampleRef};
 use studio_plugin::builtin::{
-    ATLAS_ID, AtlasPatch, AtlasState, CONVOLVER_ID, FILAMENT_ID, ImpulseSettings, PRISM_ID,
-    PrismWavetables, SAMPLER_ID, WAVETABLE_ID,
+    ATLAS_ID, AtlasPatch, AtlasState, CONVOLVER_ID, FILAMENT_ID, GRAIN_ID, ImpulseSettings,
+    PRISM_ID, PrismWavetables, SAMPLER_ID, WAVETABLE_ID,
 };
 use studio_plugin::{ProcessorConfig, ProcessorId, StateBlob};
 use zip::ZipArchive;
@@ -93,6 +93,17 @@ fn project(root: &Path) -> (Project, PathBuf) {
             StateBlob(picture.to_string_lossy().into_owned().into_bytes()),
         ),
     ));
+    let grains = root.join("lib/grains.wav");
+    write(&grains, b"grains");
+    let grain = project.allocate_channel_id();
+    project.channels.push(Channel::instrument(
+        grain,
+        "Grain Cloud",
+        processor(
+            GRAIN_ID,
+            StateBlob(grains.to_string_lossy().into_owned().into_bytes()),
+        ),
+    ));
     let mut atlas = AtlasState::default();
     atlas.layers[1] = Some(AtlasPatch::File {
         path: sfz,
@@ -164,6 +175,7 @@ fn package_bundles_files_and_reopens_from_its_own_folder() {
             "patches/piano/piano/piano.sfz",
             "patches/piano/piano/samples/c4.wav",
             "patches/piano/shared/pad.wav",
+            "samples/grains.wav",
             "samples/kick (2).wav",
             "samples/kick.wav",
             "samples/ridge.png",
@@ -176,7 +188,7 @@ fn package_bundles_files_and_reopens_from_its_own_folder() {
     // its old path.
     let packaged = packaged_project(&zip, "song.osp");
     let paths = refs(&packaged);
-    assert_eq!(paths.len(), 7, "{paths:?}");
+    assert_eq!(paths.len(), 8, "{paths:?}");
     for path in &paths {
         assert!(path.is_relative() || *path == missing, "{}", path.display());
     }

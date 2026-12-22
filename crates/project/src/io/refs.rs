@@ -7,8 +7,8 @@ use std::path::{Path, PathBuf};
 use studio_core::{ChannelKind, Project};
 use studio_library::packs;
 use studio_plugin::builtin::{
-    ATLAS_ID, AtlasPatch, AtlasState, CONVOLVER_ID, FILAMENT_ID, ImpulseSettings, PADS_ID,
-    PRISM_ID, PadKit, PrismWavetables, SAMPLER_ID, SLICER_ID, SlicerLoop, WAVETABLE_ID,
+    ATLAS_ID, AtlasPatch, AtlasState, CONVOLVER_ID, FILAMENT_ID, GRAIN_ID, ImpulseSettings,
+    PADS_ID, PRISM_ID, PadKit, PrismWavetables, SAMPLER_ID, SLICER_ID, SlicerLoop, WAVETABLE_ID,
 };
 use studio_plugin::{ProcessorConfig, StateBlob};
 
@@ -58,7 +58,7 @@ type Visit<'a> = dyn FnMut(&Path, FileKind) -> Option<PathBuf> + 'a;
 fn map_processor(processor: &mut ProcessorConfig, visit: &mut Visit<'_>) {
     let blob = &processor.state.blob;
     let rewritten = match processor.processor.as_str() {
-        SAMPLER_ID | FILAMENT_ID => map_text(blob, visit),
+        SAMPLER_ID | GRAIN_ID | FILAMENT_ID => map_text(blob, visit),
         PRISM_ID | WAVETABLE_ID => map_wavetables(blob, visit),
         CONVOLVER_ID => map_impulse(blob, visit),
         ATLAS_ID => map_atlas(blob, visit),
