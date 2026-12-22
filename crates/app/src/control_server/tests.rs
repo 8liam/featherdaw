@@ -1606,6 +1606,60 @@ fn stutter_pattern_reaches_the_store(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn chain_edits_reach_the_store_and_read_back(cx: &mut TestAppContext) {
+    use studio_control::{CatalogQuery, ChainOp, ProcessorOwner};
+    use studio_core::ProcessorKey;
+    use studio_plugin::builtin::{COMPRESSOR_ID, WEAVE_ID};
+    use studio_plugin::chain::NodeId;
+
+    init(cx);
+    let (_dir, server, queue) = start();
+    let hello = || {
+        request(
+            1,
+            RequestPayload::Hello {
+                protocol_version: PROTOCOL_VERSION,
+            },
+        )
+    };
+    let add = RequestPayload::Command(Command::AddEffect {
+        track: studio_core::MixerTrackIndex(1),
+        processor: WEAVE_ID.into(),
+        index: None,
+    });
+    let replies = exchange(&server, &queue, vec![hello(), request(2, add)], cx);
+    let Response::EffectAdded { slot } = ok(&replies[1]) else {
+        panic!("expected a slot, got {:?}", replies[1]);
+    };
+    let owner = ProcessorOwner::Effect { slot: *slot };
+    let ops: Vec<ChainOp> = serde_json::from_value(serde_json::json!([
+        {"op": "add", "processor": COMPRESSOR_ID},
+        {"op": "connect", "from": 0, "to": 2},
+        {"op": "connect", "from": 2, "to": 1},
+    ]))
+    .unwrap();
+    let edit = RequestPayload::Command(Command::EditChain { owner, ops });
+    let read = RequestPayload::Catalog(CatalogQuery::Chain { owner });
+    let replies = exchange(
+        &server,
+        &queue,
+        vec![hello(), request(3, edit), request(4, read)],
+        cx,
+    );
+    assert_eq!(ok(&replies[1]), &Response::ChainEdited { added: vec![2] });
+    let Response::Chain(chain) = ok(&replies[2]) else {
+        panic!("expected a chain, got {:?}", replies[2]);
+    };
+    assert_eq!((chain.nodes.len(), chain.cables.len()), (3, 3));
+    cx.update(|cx| {
+        let project = AppState::global(cx).project.read(cx).project();
+        let node = ProcessorKey::from(owner).with_node(NodeId(2));
+        let config = project.processor(node).unwrap();
+        assert_eq!(config.processor.as_str(), COMPRESSOR_ID);
+    });
+}
+
+#[gpui::test]
 fn convolver_impulse_reaches_the_store(cx: &mut TestAppContext) {
     use studio_core::ProcessorKey;
     use studio_plugin::ParamId;

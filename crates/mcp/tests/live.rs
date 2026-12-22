@@ -1267,6 +1267,48 @@ fn convolver_impulse_reaches_the_app_as_a_command() {
 }
 
 #[test]
+fn chain_edits_reach_the_app_as_one_command() {
+    let sandbox = Sandbox::new();
+    let socket = sandbox.config().join(SOCKET_FILE_NAME);
+    let listener = UnixListener::bind(&socket).unwrap();
+    let seen: Seen = Arc::default();
+    let app = fake_app(listener, socket.clone(), Arc::clone(&seen));
+
+    let mut client = Client::spawn(&sandbox);
+    assert_eq!(client.call("connection_status", json!({}))["mode"], "live");
+    let slot = client.call(
+        "add_effect",
+        json!({"track": 1, "processor": "openstudio.weave"}),
+    )["slot"]
+        .as_u64()
+        .unwrap();
+    let owner = json!({"owner": "effect", "slot": slot});
+    let edited = client.call(
+        "edit_chain",
+        json!({"owner": owner, "ops": [
+            {"op": "add", "processor": "openstudio.crusher"},
+            {"op": "connect", "from": 0, "to": 2},
+            {"op": "connect", "from": 2, "to": 1, "gain_db": -6},
+        ]}),
+    );
+    assert_eq!(edited["added"], json!([2]), "{edited}");
+    let chain = &edited["state"]["chain"];
+    assert_eq!(chain["cables"].as_array().unwrap().len(), 3, "{edited}");
+    // Without ops the tool reads, which sends no command.
+    let read = client.call("edit_chain", json!({"owner": owner}));
+    assert_eq!(read["nodes"], chain["nodes"], "{read}");
+    client.call("stop", json!({}));
+    app.join().unwrap();
+
+    let log = seen.lock().unwrap().clone();
+    let edits = log
+        .iter()
+        .filter(|seen| *seen == "command:edit_chain")
+        .count();
+    assert_eq!(edits, 1, "{log:?}");
+}
+
+#[test]
 fn stutter_pattern_reaches_the_app_as_a_command() {
     let sandbox = Sandbox::new();
     let socket = sandbox.config().join(SOCKET_FILE_NAME);

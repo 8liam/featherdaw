@@ -695,6 +695,102 @@ fn set_stutter_pattern_draws_curves_and_checks_them() {
 }
 
 #[test]
+fn edit_chain_builds_a_parallel_chain_with_a_macro() {
+    let sandbox = Sandbox::new();
+    let mut client = Client::spawn(&sandbox);
+    song(&mut client);
+    let dry = render(&mut client, &sandbox, "dry.wav");
+    let slot = add_effect(&mut client, "openstudio.weave");
+    let owner = json!({"owner": "effect", "slot": slot});
+    let unity = render(&mut client, &sandbox, "unity.wav");
+    assert!(
+        difference(&dry, &unity) < 1.0,
+        "a new chain changes nothing"
+    );
+
+    // The dry cable stays, so the crusher runs beside it. Macro 1 runs its
+    // bit depth from the top down.
+    let edited = client.call(
+        "edit_chain",
+        json!({"owner": owner, "ops": [
+            {"op": "add", "processor": "openstudio.crusher"},
+            {"op": "connect", "from": 0, "to": 2},
+            {"op": "connect", "from": 2, "to": 1, "gain_db": -3},
+            {"op": "map", "macro": 1, "node": 2, "param": 0, "min": 1, "max": 0},
+            {"op": "name", "macro": 1, "name": "Grit"},
+        ]}),
+    );
+    assert_eq!(edited["added"], json!([2]), "{edited}");
+    let macros = &edited["state"]["chain"]["macros"];
+    assert_eq!(macros[0]["name"], "Grit", "{edited}");
+    let params = client.call("get_processor_params", json!({"owner": owner}));
+    assert_eq!(params["params"][0]["name"], "M1 Grit", "{params}");
+    let clean = render(&mut client, &sandbox, "clean.wav");
+    set_param(&mut client, slot, 0, 1.0);
+    let crushed = render(&mut client, &sandbox, "crushed.wav");
+    assert!(difference(&clean, &crushed) > 20.0, "the macro is audible");
+
+    // Macros automate from outside like any parameter.
+    client.call(
+        "create_automation",
+        json!({"target": {"target": "processor_param", "owner": owner, "param": 0}}),
+    );
+
+    let errors = [
+        (
+            json!({"owner": owner, "ops": [{"op": "connect", "from": 2, "to": 2}]}),
+            "ops[0]",
+        ),
+        (
+            json!({"owner": owner, "ops": [
+                {"op": "remove", "node": 2},
+                {"op": "add", "processor": "openstudio.nothing"},
+            ]}),
+            "openstudio.nothing",
+        ),
+        (json!({"owner": owner, "ops": [{"op": "solder"}]}), "solder"),
+    ];
+    for (args, expected) in errors {
+        let error = client.try_call("edit_chain", args).unwrap_err();
+        assert!(error.contains(expected), "{error}");
+    }
+    let read = client.call("edit_chain", json!({"owner": owner}));
+    assert_eq!(read["nodes"].as_array().unwrap().len(), 3, "{read}");
+
+    let reverb = add_effect(&mut client, "openstudio.reverb");
+    let error = client
+        .try_call(
+            "edit_chain",
+            json!({"owner": {"owner": "effect", "slot": reverb}}),
+        )
+        .unwrap_err();
+    assert!(error.contains("openstudio.weave"), "{error}");
+}
+
+#[test]
+fn a_factory_chain_loads_as_a_preset() {
+    let sandbox = Sandbox::new();
+    let mut client = Client::spawn(&sandbox);
+    song(&mut client);
+    let dry = render(&mut client, &sandbox, "dry.wav");
+    let slot = add_effect(&mut client, "openstudio.weave");
+    let owner = json!({"owner": "effect", "slot": slot});
+    let listed = client.call("list_presets", json!({"processor": "openstudio.weave"}));
+    let tape = listed["presets"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|preset| preset["name"] == "Attic Tape")
+        .unwrap()
+        .clone();
+    client.call("load_preset", json!({"owner": owner, "preset": tape["id"]}));
+    let read = client.call("edit_chain", json!({"owner": owner}));
+    assert!(read["nodes"].as_array().unwrap().len() > 3, "{read}");
+    let taped = render(&mut client, &sandbox, "tape.wav");
+    assert!(difference(&dry, &taped) > 20.0);
+}
+
+#[test]
 fn routed_notes_switch_reelcut_patterns() {
     // Base note 48, so key 63 plays pattern 16.
     const BASE_NOTE: u32 = 5;
