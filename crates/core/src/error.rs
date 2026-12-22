@@ -21,6 +21,12 @@ pub enum EditError {
     /// The Loop Slicer has no loop loaded.
     #[error("the loop slicer on channel {0:?} has no loop loaded")]
     NoSlices(ChannelId),
+    /// A slice index past the last slice.
+    #[error("slice {0} does not exist; the loop has {1} slices, counted from 0")]
+    NoSuchSlice(usize, usize),
+    /// Every key of a Loop Slicer already plays something.
+    #[error("the loop slicer on channel {0:?} has no key left for another slice pitch")]
+    KeyMapFull(ChannelId),
     /// A Drum Pads pad or layer index is out of range.
     #[error(transparent)]
     Pad(#[from] studio_plugin::builtin::PadError),
