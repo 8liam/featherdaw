@@ -7,6 +7,7 @@ use gpui::component::menu::{PopupMenu, PopupMenuItem};
 use gpui::{App, Context, SharedString, WeakEntity, Window};
 use studio_core::{ChannelField, ChannelIcon, ChannelId, Edit, ProcessorKey, Rgb};
 use studio_state::AppState;
+use studio_state::actions::{ResampleSource, request_resample};
 
 use super::actions::RackCommand;
 use super::config::*;
@@ -241,6 +242,13 @@ pub(super) fn channel_menu(
     .fold(menu.separator(), |menu, item| {
         targeted_item(menu, &rack, id, item)
     });
+    let menu = [(MENU_RESAMPLE, false), (MENU_RESAMPLE_REPLACE, true)]
+        .into_iter()
+        .fold(menu.separator(), |menu, (label, replace)| {
+            menu.item(PopupMenuItem::new(label).on_click(move |_, _, cx| {
+                request_resample(ResampleSource::Channel(id), replace, cx);
+            }))
+        });
     let menu = FILL_SPACINGS
         .into_iter()
         .fold(menu.separator(), |menu, (every, offset)| {

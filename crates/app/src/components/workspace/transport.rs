@@ -286,6 +286,9 @@ impl Workspace {
             .on_action(cx.listener(|this, action: &ConsolidateClips, window, cx| {
                 this.consolidate(action.clips.clone(), window, cx);
             }))
+            .on_action(cx.listener(|this, action: &ResampleToAudio, window, cx| {
+                this.resample(action, window, cx);
+            }))
             .on_action(
                 cx.listener(|_, action: &menus::FromMenu, window: &mut Window, cx| {
                     window.dispatch_action(action.action(), cx);
