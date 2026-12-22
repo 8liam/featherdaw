@@ -14,12 +14,16 @@ pub mod tools {
     /// Name of the comparison tool.
     pub const COMPARE: &str = "compare_to_reference";
 
-    /// The loop every reference tool description ends with.
+    /// Ends the `analyze_reference` description: how the four tools work
+    /// together. The other three point at it with `LOOP_POINTER`.
     pub const LOOP: &str = " Iterate: analyze_reference (check confidences, pass overrides for \
 fields you know better) -> build_from_reference -> compare_to_reference -> apply its \
 suggestions or rebuild with new overrides or seed -> compare_to_reference again. The reference \
 is read only and never placed on the playlist. Style, not copy: tempo, key, chord loop, groove, \
 structure, sounds and mix targets are reused; melodies are new.";
+    /// Ends the other reference tool descriptions.
+    pub const LOOP_POINTER: &str = " analyze_reference describes the loop with \
+build_from_reference and compare_to_reference.";
 
     /// Description of `analyze_reference`.
     pub const ANALYZE_DESCRIPTION: &str = "Analyze a reference song (absolute path to an audio \
