@@ -12,7 +12,7 @@ const MANTISSA_BITS: u32 = 23;
 const EXP2_LIMIT: f32 = 120.0;
 /// Taylor terms of `2^x - 1`, from the first power up.
 const EXP2_TERMS: [f32; 6] = [
-    0.693_147_2,
+    std::f32::consts::LN_2,
     0.240_226_5,
     0.055_504_11,
     0.009_618_129,

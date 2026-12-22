@@ -502,7 +502,9 @@ impl Voice {
         for (copy, phases) in self
             .buffers
             .phase
-            .chunks_exact_mut(MAX_PARTIALS)
+            .as_chunks_mut::<MAX_PARTIALS>()
+            .0
+            .iter_mut()
             .take(patch.unison)
             .enumerate()
         {
