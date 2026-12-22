@@ -181,3 +181,85 @@ fn files_without_swing_load_straight() {
     let loaded: Project = serde_json::from_value(json).unwrap();
     assert_eq!(loaded.swing, 0.0);
 }
+
+fn steps_of(project: &Project, pattern: crate::ids::PatternId) -> Vec<u64> {
+    let channel = project.channels[0].id;
+    project
+        .pattern(pattern)
+        .and_then(|pattern| pattern.lane(channel))
+        .map_or_else(Vec::new, |lane| {
+            let mut starts = lane
+                .notes
+                .iter()
+                .map(|note| note.start.0 / ticks_per_step().0)
+                .collect::<Vec<_>>();
+            starts.sort_unstable();
+            starts
+        })
+}
+
+#[test]
+fn transform_steps_shifts_reverses_and_randomizes_inside_the_loop() {
+    let (mut project, pattern) = project();
+    let channel = project.channels[0].id;
+    let every = FillEvery::new(4).unwrap();
+    let edits = fill_steps(&mut project, pattern, channel, every, 0, 0.8).unwrap();
+    apply_all(&mut project, edits);
+    let edits = transform_steps(
+        &mut project,
+        pattern,
+        channel,
+        StepTransform::Shift(-1),
+        None,
+    )
+    .unwrap();
+    apply_all(&mut project, edits);
+    assert_eq!(steps_of(&project, pattern), vec![3, 7, 11, 15]);
+    let edits =
+        transform_steps(&mut project, pattern, channel, StepTransform::Reverse, None).unwrap();
+    apply_all(&mut project, edits);
+    assert_eq!(steps_of(&project, pattern), vec![0, 4, 8, 12]);
+
+    // Inside a 6-step loop only steps 0 and 4 move; step 8 and 12 stay.
+    project.channels[0].loop_steps = Some(6);
+    let edits =
+        transform_steps(&mut project, pattern, channel, StepTransform::Reverse, None).unwrap();
+    apply_all(&mut project, edits);
+    assert_eq!(steps_of(&project, pattern), vec![1, 5, 8, 12]);
+    project.channels[0].loop_steps = None;
+
+    let random = StepTransform::Randomize {
+        seed: 42,
+        density: 0.5,
+        velocity: 0.8,
+    };
+    let edits = transform_steps(&mut project, pattern, channel, random, None).unwrap();
+    apply_all(&mut project, edits);
+    let first = steps_of(&project, pattern);
+    assert!(!first.is_empty() && first.len() < 16, "{first:?}");
+    let edits = transform_steps(&mut project, pattern, channel, random, None).unwrap();
+    apply_all(&mut project, edits);
+    assert_eq!(
+        steps_of(&project, pattern),
+        first,
+        "a seed gives the same steps"
+    );
+    let full = StepTransform::Randomize {
+        seed: 1,
+        density: 1.0,
+        velocity: 0.8,
+    };
+    let edits = transform_steps(&mut project, pattern, channel, full, None).unwrap();
+    apply_all(&mut project, edits);
+    assert_eq!(steps_of(&project, pattern).len(), 16);
+}
+
+#[test]
+fn channel_steps_clamps_the_loop_to_the_pattern() {
+    let mut channel = crate::project::Channel::sampler(crate::ids::ChannelId(1), "Kick");
+    assert_eq!(channel_steps(&channel, 16), 16);
+    channel.loop_steps = Some(5);
+    assert_eq!(channel_steps(&channel, 16), 5);
+    channel.loop_steps = Some(40);
+    assert_eq!(channel_steps(&channel, 16), 16);
+}

@@ -35,6 +35,7 @@ pub(super) fn pattern(project: &Project, id: PatternId) -> Result<PatternDetail,
                         color: note.expr.color.0,
                         fine_pitch: note.expr.fine_pitch,
                         group: note.expr.group,
+                        accent: note.expr.accent,
                     })
                     .collect(),
             })

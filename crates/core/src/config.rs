@@ -129,6 +129,14 @@ pub const DEFAULT_NOTE_MOD: f32 = 0.5;
 pub const NOTE_FINE_PITCH_MAX: f32 = 120.0;
 /// Fine pitch of a note that plays in tune.
 pub const DEFAULT_NOTE_FINE_PITCH: f32 = 0.0;
+/// Velocity an accented note adds, clamped to 1.
+pub const ACCENT_VELOCITY_BOOST: f32 = 0.25;
+/// Longest channel loop in steps (FL's longest pattern).
+pub const MAX_LOOP_STEPS: u32 = 512;
+/// Longest channel filter group name, in characters.
+pub const MAX_CHANNEL_GROUP_CHARS: usize = 32;
+/// Share of steps a step randomize turns on when none is given.
+pub const DEFAULT_RANDOM_STEP_DENSITY: f32 = 0.5;
 /// Note color groups (FL has 16, one per MIDI channel).
 pub const NOTE_COLOR_GROUPS: u8 = 16;
 /// Version written into project files.
@@ -223,6 +231,14 @@ pub const AUTOMATION_TENSION_EXPONENT: f64 = 8.0;
 pub const AUTOMATION_STAIRS_MIN: u32 = 2;
 /// Steps of a stairs segment at tension 1.0.
 pub const AUTOMATION_STAIRS_MAX: u32 = 16;
+/// Shortest LFO fill cycle, in ticks, so every half cycle spans a tick.
+pub const AUTOMATION_LFO_MIN_PERIOD: f64 = 2.0;
+/// Most cycles one LFO fill draws.
+pub const AUTOMATION_LFO_MAX_CYCLES: f64 = 1024.0;
+/// Slack, as a share of a segment, when finding which stairs or pulse step
+/// a position falls in, so a position read exactly at a step edge lands on
+/// the new step despite rounding.
+pub const AUTOMATION_EDGE_EPSILON: f64 = 1e-9;
 /// Channel pitch automation spans this many semitones each way.
 pub const CHANNEL_PITCH_RANGE: f64 = 12.0;
 /// Tempo at envelope value 0.0. FL uses the same range by default.

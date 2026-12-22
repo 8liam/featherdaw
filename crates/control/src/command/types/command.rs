@@ -570,7 +570,8 @@ pub enum Command {
         target: AutomationTargetSpec,
         /// At least two points, times in ticks from the envelope start, the
         /// last after tick 0; values are knob positions 0 to 1. The clip ends
-        /// at the last point.
+        /// at the last point. Omitted holds the target's value for a bar.
+        #[serde(default)]
         points: Vec<PointSpec>,
         /// Playlist track and song tick for its clip; omitted creates no clip,
         /// and the envelope does nothing until a clip plays it.
@@ -586,8 +587,12 @@ pub enum Command {
         /// Automation id, from project_snapshot or the create_automation result.
         #[schemars(with = "u32")]
         automation: AutomationId,
-        /// At least two points, as for create_automation.
+        /// As for create_automation; omitted keeps them.
+        #[serde(default)]
         points: Vec<PointSpec>,
+        /// Then draw an LFO over a stretch.
+        #[serde(default)]
+        lfo: Option<LfoFillSpec>,
     },
     /// Delete an automation envelope with its clips.
     DeleteAutomation {
@@ -679,6 +684,21 @@ pub enum Command {
         /// replaced, so one drum kit channel can hold several lanes (36
         /// kick, 38 snare). Default: the lane's key, else the sampler's
         /// root key or 60.
+        #[serde(default)]
+        key: Option<u8>,
+    },
+    /// Shift, reverse or randomize a channel's steps in a pattern, within
+    /// the steps the channel plays. Piano roll notes stay.
+    TransformSteps {
+        /// Pattern id.
+        #[schemars(with = "u32")]
+        pattern: PatternId,
+        /// Channel id.
+        #[schemars(with = "u32")]
+        channel: ChannelId,
+        /// What to do.
+        transform: StepOpSpec,
+        /// MIDI key of the steps, 0 to 127; default the lane's key.
         #[serde(default)]
         key: Option<u8>,
     },

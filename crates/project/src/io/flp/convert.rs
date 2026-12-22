@@ -971,6 +971,7 @@ impl Converter<'_> {
                 fine_pitch: (f32::from(note.fine_pitch) - f32::from(NOTE_FINE_PITCH_CENTRE))
                     .clamp(-NOTE_FINE_PITCH_MAX, NOTE_FINE_PITCH_MAX),
                 group: (note.group != 0).then_some(u32::from(note.group)),
+                accent: false,
             },
         }
     }

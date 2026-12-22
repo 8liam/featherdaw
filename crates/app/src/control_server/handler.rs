@@ -12,8 +12,9 @@ use studio_control::{
     SessionCommand, SessionStatus, StemSettings, ThemeSpec, ThemeView, UiView, WireError,
     amplitude_db, apply_batch_probed, apply_probed, check_processors, check_sample_path,
     edit_audio_file, edit_preset, effect_meters_readout, explain, export_midi, export_package,
-    import_flp, list_templates, new_project, query, query_catalog, query_library, render_wav,
-    save_template, save_user_preset, template_project, unpack_package, visualizer_readout,
+    fill_current_points, import_flp, list_templates, new_project, query, query_catalog,
+    query_library, render_wav, save_template, save_user_preset, template_project, unpack_package,
+    visualizer_readout,
 };
 use studio_core::{
     EditError, EngineCommand, PanelKind, PlayMode, ProcessorKey, Project, ThemeChoice, Tick,
@@ -114,9 +115,12 @@ fn show_hint(text: String, cx: &mut App) {
 
 /// Applies a command or batch as one undo step through the project store,
 /// so history, the dirty flag, the engine and the UI all follow.
-fn edit(change: Change, probes: &AudioProbes, cx: &mut App) -> Reply {
+fn edit(mut change: Change, probes: &AudioProbes, cx: &mut App) -> Reply {
     let registry = registry(cx);
     let store = AppState::global(cx).project.clone();
+    for command in change.commands_mut() {
+        fill_current_points(&registry, store.read(cx).project(), command);
+    }
     // Processor checks run against the project before the batch, as in the
     // headless session.
     for command in change.commands() {

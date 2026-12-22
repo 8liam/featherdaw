@@ -14,7 +14,9 @@ use gpui::{
 };
 use studio_core::config::{DEFAULT_NOTE_FINE_PITCH, DEFAULT_NOTE_MOD, DEFAULT_NOTE_RELEASE};
 use studio_core::time::ticks_per_step;
-use studio_core::{ChannelId, Edit, MIDI_KEY_MAX, NOTE_FINE_PITCH_MAX, Note, PatternId, Tick};
+use studio_core::{
+    ChannelId, Edit, Glide, MIDI_KEY_MAX, NOTE_FINE_PITCH_MAX, Note, PatternId, Tick,
+};
 use studio_state::AppState;
 use studio_state::steps::{plain_lane, step_cell, step_shift};
 use studio_ui::{ThemeColors, theme};
@@ -133,12 +135,16 @@ impl GraphLane {
             GraphTarget::ModX => note.expr.mod_x,
             GraphTarget::ModY => note.expr.mod_y,
             GraphTarget::FinePitch => note.expr.fine_pitch / NOTE_FINE_PITCH_MAX,
+            GraphTarget::Slide => f32::from(u8::from(note.expr.glide == Glide::Slide)),
+            GraphTarget::Accent => f32::from(u8::from(note.expr.accent)),
         }
     }
 
     fn reset_value(target: GraphTarget) -> f32 {
         match target {
-            GraphTarget::Note | GraphTarget::Shift => 0.0,
+            GraphTarget::Note | GraphTarget::Shift | GraphTarget::Slide | GraphTarget::Accent => {
+                0.0
+            }
             GraphTarget::Velocity => STEP_VELOCITY,
             GraphTarget::Pan => GRAPH_DEFAULT_PAN,
             GraphTarget::Release => DEFAULT_NOTE_RELEASE,
@@ -169,6 +175,14 @@ impl GraphLane {
             GraphTarget::FinePitch => {
                 note.expr.fine_pitch = value.clamp(-1.0, 1.0) * NOTE_FINE_PITCH_MAX;
             }
+            GraphTarget::Slide => {
+                note.expr.glide = if unit >= GRAPH_TOGGLE_ON {
+                    Glide::Slide
+                } else {
+                    Glide::Off
+                };
+            }
+            GraphTarget::Accent => note.expr.accent = unit >= GRAPH_TOGGLE_ON,
         }
     }
 
@@ -179,6 +193,8 @@ impl GraphLane {
         let from_top = (f32::from(y - bounds.origin.y) / height).clamp(0.0, 1.0);
         if target.bipolar() {
             1.0 - from_top * 2.0
+        } else if target.toggle() {
+            f32::from(u8::from(1.0 - from_top >= GRAPH_TOGGLE_ON))
         } else {
             1.0 - from_top
         }

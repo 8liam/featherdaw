@@ -223,6 +223,100 @@ fn builds_and_renders_a_drum_and_bass_song() {
         json!({"pattern": pattern, "channel": kick_copy, "every": 4, "offset": 4}),
     );
     assert!(late.unwrap_err().contains("invalid_argument"));
+    // Step transforms, channel loops, filter groups and accents.
+    let lane_starts = |client: &mut Client, channel: u64| -> Vec<u64> {
+        let detail = client.call("get_pattern", json!({"pattern": pattern}));
+        detail["lanes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|lane| lane["channel"] == channel)
+            .map_or_else(Vec::new, |lane| {
+                lane["notes"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|note| note["start"].as_u64().unwrap() / STEP_TICKS)
+                    .collect()
+            })
+    };
+    client.call(
+        "clear_notes",
+        json!({"pattern": pattern, "channel": kick_copy}),
+    );
+    client.call(
+        "fill_steps",
+        json!({"pattern": pattern, "channel": kick_copy, "every": 4}),
+    );
+    client.call(
+        "transform_steps",
+        json!({"pattern": pattern, "channel": kick_copy, "transform": {"kind": "shift", "by": 1}}),
+    );
+    let shifted = lane_starts(&mut client, kick_copy);
+    assert_eq!(&shifted[..2], &[1, 5]);
+    client.call(
+        "transform_steps",
+        json!({"pattern": pattern, "channel": kick_copy, "transform": {"kind": "reverse"}}),
+    );
+    let reversed = lane_starts(&mut client, kick_copy);
+    assert_eq!(reversed.last().copied(), Some(steps - 2));
+    let random = json!({"pattern": pattern, "channel": kick_copy,
+        "transform": {"kind": "randomize", "seed": 7, "density": 0.5}});
+    client.call("transform_steps", random.clone());
+    let first_draw = lane_starts(&mut client, kick_copy);
+    client.call("transform_steps", random);
+    assert_eq!(
+        lane_starts(&mut client, kick_copy),
+        first_draw,
+        "a seed repeats"
+    );
+    let dense = client.try_call(
+        "transform_steps",
+        json!({"pattern": pattern, "channel": kick_copy,
+               "transform": {"kind": "randomize", "seed": 1, "density": 2.0}}),
+    );
+    assert!(dense.unwrap_err().contains("density"));
+    client.call(
+        "set_channel",
+        json!({"channel": kick_copy, "setting": {"setting": "loop_steps", "value": 3}}),
+    );
+    client.call(
+        "set_channel",
+        json!({"channel": kick_copy, "setting": {"setting": "group", "value": "Drums"}}),
+    );
+    let snapshot = client.call("project_snapshot", json!({}));
+    let summary = snapshot["channels"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|channel| channel["id"] == kick_copy)
+        .unwrap()
+        .clone();
+    assert_eq!(summary["loop_steps"], 3, "{summary}");
+    assert_eq!(summary["group"], "Drums", "{summary}");
+    client.call(
+        "transform_steps",
+        json!({"pattern": pattern, "channel": kick_copy, "transform": {"kind": "reverse"}}),
+    );
+    let looped = client.try_call(
+        "set_channel",
+        json!({"channel": kick_copy, "setting": {"setting": "loop_steps", "value": 0}}),
+    );
+    assert!(looped.unwrap_err().contains("loop_steps"));
+    client.call(
+        "write_notes",
+        json!({"pattern": pattern, "channel": kick_copy, "mode": "replace_lane",
+               "notes": [{"start": 0, "length": STEP_TICKS, "key": 60, "accent": true}]}),
+    );
+    let detail = client.call("get_pattern", json!({"pattern": pattern}));
+    let accented = detail["lanes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|lane| lane["channel"] == kick_copy)
+        .unwrap()["notes"][0]["accent"]
+        .clone();
+    assert_eq!(accented, true, "{detail}");
     let routed = client.call("assign_free_mixer_track", json!({"channel": kick_copy}));
     assert!(routed["track"].as_u64().unwrap() >= 1);
     client.call("delete_channel", json!({"channel": kick_copy}));
@@ -4738,4 +4832,93 @@ fn user_presets_save_list_star_rename_and_delete() {
         )
         .unwrap_err();
     assert!(!hosted.is_empty());
+}
+
+#[test]
+fn automation_curves_lfo_fills_and_current_values_work_headless() {
+    let sandbox = Sandbox::new();
+    let mut client = Client::spawn(&sandbox);
+    client.call(
+        "set_mixer_track",
+        json!({"track": 1, "setting": {"setting": "volume", "value": 0.5}}),
+    );
+    // No points: a bar flat at the track's own volume.
+    let created = client.call(
+        "create_automation",
+        json!({"target": {"target": "mixer_volume", "track": 1}}),
+    );
+    let automation = created["automation"].as_u64().unwrap();
+    let detail = client.call("get_automation", json!({"automation": automation}));
+    let points = detail["points"].as_array().unwrap().clone();
+    assert_eq!(points.len(), 2, "{detail}");
+    assert_eq!(points[0]["value"], points[1]["value"], "{detail}");
+    let value = points[0]["value"].as_f64().unwrap();
+    assert!(value > 0.0 && value < 1.0, "{detail}");
+
+    // A processor parameter reads its range from the registry.
+    let slot = client.call(
+        "add_effect",
+        json!({"track": 1, "processor": "openstudio.delay"}),
+    )["slot"]
+        .as_u64()
+        .unwrap();
+    let owner = json!({"owner": "effect", "slot": slot});
+    let param = client.call(
+        "create_automation",
+        json!({"target": {"target": "processor_param", "owner": owner, "param": 0}}),
+    );
+    assert!(param["automation"].as_u64().is_some(), "{param}");
+
+    // The new shapes round trip.
+    let shaped = client.call(
+        "set_automation_points",
+        json!({"automation": automation, "points": [
+            {"time": 0, "value": 0.0, "curve": "double", "tension": 0.5},
+            {"time": 96, "value": 1.0, "curve": "pulse"},
+            {"time": 192, "value": 0.0}]}),
+    );
+    assert_eq!(shaped["state"]["automation"]["points"], 3, "{shaped}");
+    let detail = client.call("get_automation", json!({"automation": automation}));
+    assert_eq!(detail["points"][0]["curve"], "double", "{detail}");
+    assert_eq!(detail["points"][1]["curve"], "pulse", "{detail}");
+
+    // An LFO over the current points: a square between 0.1 and 0.9.
+    client.call(
+        "set_automation_points",
+        json!({"automation": automation, "lfo": {
+            "start": 0, "end": 384, "shape": "square", "rate": 1.0, "amplitude": 0.8}}),
+    );
+    let detail = client.call("get_automation", json!({"automation": automation}));
+    let values: Vec<f64> = detail["points"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|point| (point["value"].as_f64().unwrap() * 10.0).round() / 10.0)
+        .collect();
+    // Edges every half beat, holding the last half into the end.
+    assert_eq!(
+        values,
+        [0.9, 0.1, 0.9, 0.1, 0.9, 0.1, 0.9, 0.1, 0.1],
+        "{detail}"
+    );
+    assert!(
+        detail["points"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|point| point["curve"] == "hold"),
+        "{detail}"
+    );
+
+    let error = client
+        .try_call(
+            "set_automation_points",
+            json!({"automation": automation, "lfo": {"start": 0, "end": 384, "rate": 0.0}}),
+        )
+        .unwrap_err();
+    assert!(error.contains("lfo rate"), "{error}");
+    let error = client
+        .try_call("set_automation_points", json!({"automation": automation}))
+        .unwrap_err();
+    assert!(error.contains("invalid_argument"), "{error}");
 }

@@ -120,6 +120,15 @@ pub(crate) fn validate(project: &mut Project) -> Result<(), ProjectError> {
         if let ChannelKind::Instrument { processor } = &mut channel.kind {
             processor.state.normalize();
         }
+        channel.loop_steps = channel
+            .loop_steps
+            .map(|steps| steps.clamp(1, studio_core::MAX_LOOP_STEPS));
+        if let Some(group) = &mut channel.group {
+            *group = group
+                .chars()
+                .take(studio_core::MAX_CHANNEL_GROUP_CHARS)
+                .collect();
+        }
         if !(0.0..=CHANNEL_VOLUME_MAX).contains(&channel.volume)
             || !(-1.0..=1.0).contains(&channel.pan)
             || matches!(channel.kind, ChannelKind::Sampler { root_key, .. } if root_key > MIDI_KEY_MAX)
