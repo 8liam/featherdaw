@@ -1,5 +1,6 @@
 //! Reading a chain.
 
+use super::config::{MAX_CHAIN_NODES, MIDDLE_AT, PLACE_ROWS, PLACE_STEP};
 use super::types::{Chain, ChainNode, MacroCurve, MacroLink, NodeId, NodeKind, Port};
 use crate::param::{ParamDescriptor, ParamId};
 use crate::state::ProcessorConfig;
@@ -83,6 +84,26 @@ impl Chain {
         self.links
             .iter()
             .find(|link| link.node == node && link.param == param)
+    }
+
+    /// A free spot between the input and the output for the next node.
+    pub fn open_place(&self) -> [f32; 2] {
+        let [left, top] = MIDDLE_AT;
+        (0..MAX_CHAIN_NODES)
+            .map(|step| {
+                let (column, row) = (step / PLACE_ROWS, step % PLACE_ROWS);
+                [
+                    left + column as f32 * PLACE_STEP[0],
+                    top + row as f32 * PLACE_STEP[1],
+                ]
+            })
+            .find(|at| {
+                self.nodes.iter().all(|node| {
+                    (node.at[0] - at[0]).abs() >= PLACE_STEP[0]
+                        || (node.at[1] - at[1]).abs() >= PLACE_STEP[1]
+                })
+            })
+            .unwrap_or(MIDDLE_AT)
     }
 
     /// Whether signals from `from` reach `to`, or they are the same node.

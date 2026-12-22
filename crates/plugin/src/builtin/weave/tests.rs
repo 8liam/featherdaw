@@ -5,7 +5,7 @@ use crate::builtin::{COMPRESSOR_ID, SYNTH_ID, TRANSIENT_ID};
 use crate::chain::{CableEnds, Chain, MacroCurve, MacroLink, NodeId, NodeKind, Port};
 use crate::param::ParamId;
 use crate::preset::{Preset, build_factory_preset, factory_entries};
-use crate::processor::{EventKind, NoteEvent, ProcessSetup};
+use crate::processor::{EventKind, ExpressionKind, NoteEvent, NoteExpressionEvent, ProcessSetup};
 use crate::registry::{Controller, ProcessorInstance, Registry};
 use crate::state::{ProcessorConfig, ProcessorId, ProcessorState};
 
@@ -394,6 +394,31 @@ fn a_keys_node_filters_and_transposes() {
     // A3 sounds an octave up, at 440 Hz.
     let heard = peak_frequency(&play(57)[FRAMES..], 440.0, 50);
     assert!((heard - 440.0).abs() < 2.0, "{heard}");
+}
+
+#[test]
+fn a_keys_node_moves_note_expressions_with_their_note() {
+    let keys = super::graph::Keys {
+        low: 40,
+        high: 50,
+        transpose: -12,
+    };
+    let bend = |key| {
+        EventKind::NoteExpression(NoteExpressionEvent {
+            key,
+            channel: 3,
+            note_id: None,
+            kind: ExpressionKind::Bend,
+            value: 1.5,
+        })
+    };
+    assert_eq!(keys.pass(bend(45)), Some(bend(33)));
+    assert_eq!(keys.pass(bend(51)), None);
+    let wheel = EventKind::PitchBend {
+        channel: 0,
+        value: 0.5,
+    };
+    assert_eq!(keys.pass(wheel), Some(wheel));
 }
 
 #[test]

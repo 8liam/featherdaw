@@ -9,8 +9,8 @@ use crate::chain::{CableEnds, MacroLink, NodeId};
 use crate::config::{CHANNELS, MIDI_KEY_MAX};
 use crate::param::{ParamDescriptor, ParamId};
 use crate::processor::{
-    Event, EventKind, EventList, NoteEvent, NoteGlide, ProcessBlock, ProcessSetup, Processor,
-    TransportInfo,
+    Event, EventKind, EventList, NoteEvent, NoteExpressionEvent, NoteGlide, ProcessBlock,
+    ProcessSetup, Processor, TransportInfo,
 };
 
 /// Where a cable gets its signal.
@@ -157,8 +157,18 @@ impl Keys {
         match kind {
             EventKind::NoteOn(on) => note(on).map(EventKind::NoteOn),
             EventKind::NoteOff(off) => note(off).map(EventKind::NoteOff),
+            EventKind::NoteExpression(change) => {
+                if !(self.low..=self.high).contains(&change.key) {
+                    return None;
+                }
+                let key = self.key(change.key)?;
+                Some(EventKind::NoteExpression(NoteExpressionEvent {
+                    key,
+                    ..change
+                }))
+            }
             EventKind::Param { .. } => None,
-            other => Some(other),
+            EventKind::AllNotesOff | EventKind::PitchBend { .. } => Some(kind),
         }
     }
 }
