@@ -6,6 +6,7 @@ mod config;
 pub(crate) mod input;
 pub(crate) mod midi;
 pub(crate) mod monitor;
+pub(crate) mod mpe;
 mod types;
 
 #[cfg(test)]

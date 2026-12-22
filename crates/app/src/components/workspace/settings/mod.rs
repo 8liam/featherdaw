@@ -17,7 +17,7 @@ use gpui::component::{
     tab::TabBar,
 };
 use gpui::{AppContext as _, Context, ParentElement as _, Styled as _, Window, div, px};
-use studio_core::{TIME_SIGNATURE_NUMERATOR_MAX, TimeSignature};
+use studio_core::{MPE_MEMBERS_MAX, MpeMode, TIME_SIGNATURE_NUMERATOR_MAX, TimeSignature};
 use studio_state::{AppState, SettingsTab};
 
 use self::config::*;
@@ -106,6 +106,7 @@ fn fields(window: &mut Window, cx: &mut Context<Workspace>) -> Fields {
     let project = AppState::global(cx).project.read(cx).project();
     let tempo = project.tempo.0.to_string();
     let signature: TimeSignature = project.time_signature;
+    let mpe = project.mpe;
     let meta = project.meta.clone();
     let numerators: Vec<u32> = (1..=u32::from(TIME_SIGNATURE_NUMERATOR_MAX)).collect();
     let autosave_minutes = studio_utils::paths::config_dir()
@@ -137,6 +138,27 @@ fn fields(window: &mut Window, cx: &mut Context<Workspace>) -> Fields {
             denominator: devices::numeric_choice(
                 &DENOMINATORS,
                 u32::from(signature.denominator),
+                window,
+                cx,
+            ),
+            mpe_mode: devices::make_choice(
+                MpeMode::ALL.map(|mode| mpe_label(mode).into()).to_vec(),
+                MpeMode::ALL
+                    .iter()
+                    .position(|mode| *mode == mpe.mode)
+                    .unwrap_or(0),
+                window,
+                cx,
+            ),
+            mpe_members: devices::numeric_choice(
+                &(1..=u32::from(MPE_MEMBERS_MAX)).collect::<Vec<_>>(),
+                u32::from(mpe.members),
+                window,
+                cx,
+            ),
+            mpe_bend_range: devices::numeric_choice(
+                &MPE_BEND_RANGES,
+                u32::from(mpe.bend_range),
                 window,
                 cx,
             ),

@@ -274,7 +274,7 @@ impl ChannelRack {
                 let notes = copied
                     .iter()
                     .filter(|note| note.start.0 < max)
-                    .copied()
+                    .cloned()
                     .collect::<Vec<_>>();
                 pending.push((channel, root, notes));
             }
@@ -317,7 +317,7 @@ impl ChannelRack {
                     .iter()
                     .filter_map(|note| {
                         let step = i64::from(step_cell(note)?);
-                        let mut note = *note;
+                        let mut note = note.clone();
                         note.start = step_to_tick((step + delta).rem_euclid(length) as u64)
                             .saturating_add(Tick(step_shift(&note)));
                         clamp_note(&mut note);

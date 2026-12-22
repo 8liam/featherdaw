@@ -2,7 +2,7 @@
 
 use std::f64::consts::{PI, TAU};
 
-use crate::builtin::instrument::blep;
+use crate::builtin::instrument::{VoiceExpression, blep, ratio};
 use crate::{NoteEvent, NoteGlide};
 
 use super::config::{A4_HZ, A4_KEY, SEMITONES_PER_OCTAVE};
@@ -99,6 +99,7 @@ impl FilterCoefficients {
 #[derive(Debug, Clone, Copy, Default)]
 pub(super) struct Voice {
     pub(super) note: Option<NoteEvent>,
+    pub(super) expression: VoiceExpression,
     /// Lower is older, for stealing.
     pub(super) age: u64,
     velocity: f64,
@@ -128,6 +129,7 @@ impl Voice {
     /// click. A portamento note starts at its `from` key and glides.
     pub(super) fn start(&mut self, note: NoteEvent, age: u64, sample_rate: f64) {
         self.note = Some(note);
+        self.expression = VoiceExpression::default();
         self.age = age;
         self.velocity = f64::from(note.velocity.clamp(0.0, 1.0));
         self.step = step_for(note.pitch(), sample_rate);
@@ -211,12 +213,13 @@ impl Voice {
         filter: &FilterCoefficients,
         bend: f64,
     ) {
+        let bend = bend * ratio(self.expression.bend());
         for sample in out.iter_mut() {
             if self.is_idle() {
                 return;
             }
             let step = self.step * bend * self.next_glide();
-            let level = self.envelope.next(times) * self.velocity;
+            let level = self.envelope.next(times) * self.velocity * self.expression.next_gain();
             let input = self.oscillator(wave, step);
             self.phase = (self.phase + step).fract();
             let drive = input - self.low;

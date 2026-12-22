@@ -50,19 +50,30 @@ pub(crate) fn resized<F: Fn(PatternId) -> Tick>(
     match edge {
         ResizeEdge::End => {
             let end = shifted(item.end(), delta).max(item.start().saturating_add(min));
-            item.with_time(item.start(), end.saturating_sub(item.start()))
+            let start = item.start();
+            item.with_time(start, end.saturating_sub(start))
         }
         ResizeEdge::Start => {
             let start = shifted(item.start(), delta)
                 .min(item.end().saturating_sub(min))
-                .max(earliest_start(item, scale));
-            let moved = item.with_time(start, item.end().saturating_sub(start));
-            match moved {
+                .max(earliest_start(&item, scale));
+            let (from, end) = (item.start(), item.end());
+            match item.with_time(start, end.saturating_sub(start)) {
                 Item::Clip { mut clip, row } => {
-                    clip.source = trimmed(clip.source, item.start(), start, scale);
+                    clip.source = trimmed(clip.source, from, start, scale);
                     Item::Clip { clip, row }
                 }
-                note => note,
+                Item::Note(mut note) => {
+                    // The expression stays where it was in the pattern.
+                    note.expr.curves = note.expr.curves.and_then(|curves| {
+                        if start >= from {
+                            curves.slice(start.saturating_sub(from), note.length)
+                        } else {
+                            curves.delayed(from.saturating_sub(start))
+                        }
+                    });
+                    Item::Note(note)
+                }
             }
         }
     }
@@ -72,7 +83,7 @@ fn shifted(tick: Tick, delta: i128) -> Tick {
     Tick((i128::from(tick.0) + delta).clamp(0, i128::from(u64::MAX)) as u64)
 }
 
-fn earliest_start<F>(item: Item, scale: &ContentScale<F>) -> Tick {
+fn earliest_start<F>(item: &Item, scale: &ContentScale<F>) -> Tick {
     let Item::Clip { clip, .. } = item else {
         return Tick::ZERO;
     };
@@ -165,13 +176,13 @@ mod tests {
         }
     }
 
-    fn drag(item: Item, edge: ResizeEdge, delta: i128) -> (u64, u64, ClipSource) {
+    fn drag(item: &Item, edge: ResizeEdge, delta: i128) -> (u64, u64, ClipSource) {
         let scale = ContentScale {
             frames_per_tick: 10.0,
             tempo: Bpm(120.0),
             pattern_length: |_| BAR,
         };
-        match resized(item, edge, delta, Tick(24), &scale) {
+        match resized(item.clone(), edge, delta, Tick(24), &scale) {
             Item::Clip { clip, .. } => (clip.start.0, clip.length.0, clip.source),
             Item::Note(_) => unreachable!("clips stay clips"),
         }
@@ -203,16 +214,19 @@ mod tests {
     #[test]
     fn the_end_grows_and_stops_at_the_shortest_length() {
         let item = clip(pattern(0));
-        assert_eq!(drag(item, ResizeEdge::End, 384), (768, 768, pattern(0)));
-        assert_eq!(drag(item, ResizeEdge::End, -9_000), (768, 24, pattern(0)));
+        assert_eq!(drag(&item, ResizeEdge::End, 384), (768, 768, pattern(0)));
+        assert_eq!(drag(&item, ResizeEdge::End, -9_000), (768, 24, pattern(0)));
     }
 
     #[test]
     fn the_start_keeps_pattern_content_in_place_and_wraps_the_loop() {
         let item = clip(pattern(0));
-        assert_eq!(drag(item, ResizeEdge::Start, 96), (864, 288, pattern(96)));
-        assert_eq!(drag(item, ResizeEdge::Start, -96), (672, 480, pattern(288)));
-        assert_eq!(drag(item, ResizeEdge::Start, 9_000).1, 24);
+        assert_eq!(drag(&item, ResizeEdge::Start, 96), (864, 288, pattern(96)));
+        assert_eq!(
+            drag(&item, ResizeEdge::Start, -96),
+            (672, 480, pattern(288))
+        );
+        assert_eq!(drag(&item, ResizeEdge::Start, 9_000).1, 24);
     }
 
     #[test]
@@ -223,11 +237,11 @@ mod tests {
             audio: Default::default(),
         };
         assert_eq!(
-            drag(clip(audio(500)), ResizeEdge::Start, -96),
+            drag(&clip(audio(500)), ResizeEdge::Start, -96),
             (718, 434, audio(0))
         );
         assert_eq!(
-            drag(clip(audio(0)), ResizeEdge::Start, 96),
+            drag(&clip(audio(0)), ResizeEdge::Start, 96),
             (864, 288, audio(960))
         );
         let automation = |offset| ClipSource::Automation {
@@ -235,7 +249,7 @@ mod tests {
             offset: Tick(offset),
         };
         assert_eq!(
-            drag(clip(automation(48)), ResizeEdge::Start, -96),
+            drag(&clip(automation(48)), ResizeEdge::Start, -96),
             (720, 432, automation(0))
         );
     }

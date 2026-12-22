@@ -80,7 +80,7 @@ pub(super) fn remove(
         lane.notes.retain(|note| {
             let keep = !doomed.contains(&note.id);
             if !keep {
-                removed.push(*note);
+                removed.push(note.clone());
             }
             keep
         });

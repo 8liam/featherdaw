@@ -26,7 +26,7 @@ use super::step_grid::StepGrid;
 use super::types::{ChannelRack, GraphTarget, apply, batch, root_key};
 
 /// One plain step the graph editor can change.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 struct GraphStep {
     step: u32,
     note: Note,
@@ -104,7 +104,12 @@ impl GraphLane {
         let lane = if plain_lane(notes) {
             notes
                 .iter()
-                .filter_map(|note| step_cell(note).map(|step| GraphStep { step, note: *note }))
+                .filter_map(|note| {
+                    step_cell(note).map(|step| GraphStep {
+                        step,
+                        note: note.clone(),
+                    })
+                })
                 .collect()
         } else {
             Rc::from([])
@@ -270,7 +275,7 @@ impl GraphLane {
             .iter()
             .filter_map(|graph| {
                 let value = *pending.get(&graph.step)?;
-                let mut note = graph.note;
+                let mut note = graph.note.clone();
                 Self::write(self.target, &mut note, value, self.root);
                 (note != graph.note).then_some(note)
             })

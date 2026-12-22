@@ -22,7 +22,7 @@ pub(crate) fn group(lane: &[Item], selected: &[Note]) -> Vec<Note> {
     selected
         .iter()
         .map(|note| {
-            let mut grouped = *note;
+            let mut grouped = note.clone();
             grouped.expr.group = Some(next);
             grouped
         })
@@ -35,7 +35,7 @@ pub(crate) fn ungroup(selected: &[Note]) -> Vec<Note> {
         .iter()
         .filter(|note| note.expr.group.is_some())
         .map(|note| {
-            let mut loose = *note;
+            let mut loose = note.clone();
             loose.expr.group = None;
             loose
         })

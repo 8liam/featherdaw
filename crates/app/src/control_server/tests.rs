@@ -430,6 +430,14 @@ fn rack_commands_change_the_live_project(cx: &mut TestAppContext) {
                     setting: studio_control::ChannelSetting::Group(Some("Drums".into())),
                 }),
             ),
+            request(
+                10,
+                RequestPayload::Command(Command::SetMpe {
+                    mode: Some(studio_control::MpeModeSpec::Lower),
+                    members: None,
+                    bend_range: Some(24),
+                }),
+            ),
         ],
         cx,
     );
@@ -446,6 +454,8 @@ fn rack_commands_change_the_live_project(cx: &mut TestAppContext) {
     cx.update(|cx| {
         let project = AppState::global(cx).project.read(cx).project();
         assert_eq!(project.swing, 0.5);
+        assert_eq!(project.mpe.mode, studio_core::MpeMode::Lower);
+        assert_eq!((project.mpe.members, project.mpe.bend_range), (15, 24));
         let step = studio_core::time::ticks_per_step().0;
         let lane = project.patterns[0].lane(source).unwrap();
         assert_eq!(

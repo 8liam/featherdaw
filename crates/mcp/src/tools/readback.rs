@@ -126,7 +126,10 @@ fn state(
 ) -> Result<Option<Value>, ToolError> {
     let value = match (command, response) {
         (
-            Command::SetTempo { .. } | Command::SetTimeSignature { .. } | Command::SetSwing { .. },
+            Command::SetTempo { .. }
+            | Command::SetTimeSignature { .. }
+            | Command::SetSwing { .. }
+            | Command::SetMpe { .. },
             _,
         ) => match studio.request(RequestPayload::Query(Query::Info))? {
             Response::Info(info) => to_value(&info)?,
