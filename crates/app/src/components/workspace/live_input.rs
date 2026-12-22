@@ -152,7 +152,7 @@ impl Workspace {
         }
     }
 
-    fn midi_event(&mut self, event: Event, cx: &mut Context<Self>) {
+    pub(super) fn midi_event(&mut self, event: Event, cx: &mut Context<Self>) {
         let pedal = Pedal(event.port, event.channel);
         let received_at = Some(event.received_at);
         let settings = AppState::global(cx).project.read(cx).project().mpe;

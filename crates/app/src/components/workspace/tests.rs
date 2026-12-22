@@ -24,6 +24,7 @@ use crate::utils::LaunchOptions;
 
 mod controls;
 mod frame_bench;
+mod mpe;
 mod samples;
 mod scenario;
 

@@ -269,6 +269,9 @@ fn project(fields: &Fields) -> impl IntoElement {
         .child(row(TEMPO, Input::new(&project.tempo)))
         .child(choice(NUMERATOR, &project.numerator))
         .child(choice(DENOMINATOR, &project.denominator))
+        .child(choice(MPE_MODE, &project.mpe_mode))
+        .child(choice(MPE_MEMBERS, &project.mpe_members))
+        .child(choice(MPE_BEND_RANGE, &project.mpe_bend_range))
         .child(row(PPQ, studio_core::PPQ.to_string()))
 }
 

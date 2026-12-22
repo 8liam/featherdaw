@@ -87,6 +87,65 @@ fn notes_record_with_or_without_quantization_and_undo(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn recorded_expression_plays_back_as_it_was_played(cx: &mut TestAppContext) {
+    let project = cx.new(ProjectStore::new);
+    project.update(cx, |store, cx| {
+        let channel = store.project().channels[0].id;
+        let mut take = take(store, Snap::None, PlayMode::Pattern);
+        let source = |member, key| Source::Midi(super::super::live_input::Pedal(0, member), key);
+        let (low, high) = (source(1, 60), source(2, 64));
+        take.sync(position(0, 10));
+        take.down(low, channel, 60, 0.7, None);
+        take.down(high, channel, 64, 0.7, None);
+        take.express(high, ExpressionKind::Pressure, 0.25, None);
+        // The low note slides up two semitones in 40 ticks, then holds.
+        for step in 0..=40 {
+            take.sync(position(0, 30 + step));
+            take.express(low, ExpressionKind::Bend, step as f32 / 20.0, None);
+        }
+        take.sync(position(0, 110));
+        take.up(low, None);
+        take.up(high, None);
+        // Nothing holds this note any more.
+        take.express(low, ExpressionKind::Bend, 9.0, None);
+        let mut edits = Vec::new();
+        take.note_edits(store, &mut edits);
+        for edit in edits {
+            store.apply(edit, cx).unwrap();
+        }
+
+        let song = studio_project::compile_song(
+            store.project(),
+            &SamplePool::new(),
+            &ProcessorSlots::default(),
+        );
+        let played = |key: u8, kind: ExpressionKind, at: f64| {
+            let note = song.patterns[0]
+                .notes
+                .iter()
+                .find(|note| note.key == key)
+                .unwrap();
+            assert_eq!((note.start, note.length), (Tick(10), Tick(100)));
+            let curves = &song.curves[note.curve.unwrap() as usize].curves;
+            studio_core::curve_value(curves.points(kind), at)
+        };
+        for (at, bend) in [
+            (0.0, 0.0),
+            (20.0, 0.0),
+            (40.0, 1.0),
+            (60.0, 2.0),
+            (99.0, 2.0),
+        ] {
+            let value = played(60, ExpressionKind::Bend, at).unwrap();
+            assert!((value - bend).abs() < 0.06, "{value} at {at}, not {bend}");
+        }
+        assert_eq!(played(60, ExpressionKind::Pressure, 50.0), None);
+        assert_eq!(played(64, ExpressionKind::Bend, 50.0), None);
+        assert_eq!(played(64, ExpressionKind::Pressure, 50.0), Some(0.25));
+    });
+}
+
+#[gpui::test]
 fn song_take_uses_record_start_and_extends_current_pattern(cx: &mut TestAppContext) {
     let project = cx.new(ProjectStore::new);
     project.update(cx, |store, cx| {
