@@ -92,6 +92,7 @@ mod vocoder;
 mod waveshaper;
 mod wavetable;
 mod wavetable_file;
+mod weave;
 mod xenology;
 
 use std::sync::Arc;
@@ -188,6 +189,7 @@ pub use wavetable::WAVETABLE_ID;
 pub use wavetable_file::{
     PrismWavetables, check_wavetable, imports_wavetables, set_wavetable, wavetable_name,
 };
+pub use weave::{ChainController, WEAVE_ID, WEAVE_SYNTH_ID, chain_of, is_chain_host};
 pub use xenology::XENOLOGY_ID;
 
 /// One factory per built-in processor, in menu order.
@@ -258,6 +260,8 @@ pub fn factories() -> Vec<Arc<dyn ProcessorFactory>> {
         Arc::new(wavetable::factory()),
         Arc::new(drawbar::factory()),
         Arc::new(bellwood::factory()),
+        Arc::new(weave::effect_factory()),
+        Arc::new(weave::synth_factory()),
     ]
 }
 
@@ -337,6 +341,10 @@ pub fn layout_spec(processor: &str) -> Option<LayoutSpec> {
 /// The editor layout of any processor: a built-in's own, or parameters
 /// grouped by name. Every parameter appears once.
 pub fn editor_layout(processor: &str, params: &[ParamDescriptor]) -> ParamLayout {
-    let spec = layout_spec(processor).unwrap_or_else(|| auto_layout(params));
+    let spec = match processor {
+        // Its macros are named by the user.
+        WEAVE_ID | WEAVE_SYNTH_ID => weave::layout(params),
+        _ => layout_spec(processor).unwrap_or_else(|| auto_layout(params)),
+    };
     resolve(&spec, params).0
 }

@@ -41,6 +41,7 @@ mod underground;
 mod vocal_pack;
 mod vocoder;
 mod wavetable;
+mod weave;
 mod xenology;
 
 pub use config::PRESET_VERSION;

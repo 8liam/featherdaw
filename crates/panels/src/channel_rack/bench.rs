@@ -26,6 +26,7 @@ fn plugin_channel(id: ChannelId, blob: usize) -> Channel {
                 state: ProcessorState {
                     params: Vec::new(),
                     blob: StateBlob(vec![7; blob]),
+                    chain: None,
                 },
                 sandbox: None,
             },

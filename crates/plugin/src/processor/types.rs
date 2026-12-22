@@ -222,6 +222,19 @@ pub trait Processor: Send {
         0
     }
 
+    /// Whether the latency moved for another reason than a parameter change
+    /// since the last call. The host asks after `process`.
+    fn take_latency_change(&mut self) -> bool {
+        false
+    }
+
+    /// The notes an instrument sends on, after `process`: a host that
+    /// forwards the channel's notes to a mixer track forwards these instead.
+    /// `None` sends the notes the instrument received.
+    fn note_output(&self) -> Option<&[Event]> {
+        None
+    }
+
     /// Whether the processor has a sidechain input bus. The host fills
     /// `ProcessBlock::sidechain` only for processors that return true.
     fn sidechain_input(&self) -> bool {

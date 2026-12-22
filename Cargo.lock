@@ -7907,6 +7907,7 @@ version = "0.1.0-alpha.9"
 dependencies = [
  "assert_no_alloc",
  "realfft",
+ "rtrb",
  "serde",
  "serde_json",
  "studio-library",

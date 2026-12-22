@@ -278,6 +278,7 @@ fn the_editor_curves_read_and_write_the_selected_pattern() {
         .create(&ProcessorState {
             params: Vec::new(),
             blob: StateBlob(blob.clone()),
+            chain: None,
         })
         .expect("an edited bank loads");
     let mut controller = created.controller;
@@ -326,6 +327,7 @@ fn silent_rig(params: &[(u32, f64)]) -> Rig {
     let mut state = ProcessorState {
         params: Vec::new(),
         blob: bank.to_blob(),
+        chain: None,
     };
     for (id, value) in params {
         state.set_param(ParamId(*id), Some(*value));
