@@ -15,6 +15,7 @@ pub struct Fader {
     pub(crate) default_value: f32,
     pub(crate) step: f32,
     pub(crate) tab_stop: bool,
+    pub(crate) page_wheel: bool,
     pub(crate) label: Option<SharedString>,
     pub(crate) value_text: Option<ValueText>,
     pub(crate) height: Option<Pixels>,
@@ -34,6 +35,7 @@ impl Fader {
             default_value: 0.0,
             step: 0.0,
             tab_stop: true,
+            page_wheel: false,
             label: None,
             value_text: None,
             height: None,
@@ -80,6 +82,14 @@ impl Fader {
     /// Name a screen reader speaks.
     pub fn label(mut self, label: impl Into<SharedString>) -> Self {
         self.label = Some(label.into());
+        self
+    }
+
+    /// Leaves the wheel to the page the control sits on. It then changes the
+    /// value only while the control has the focus, or with Ctrl, Alt or
+    /// Command held.
+    pub fn on_scrolled_page(mut self) -> Self {
+        self.page_wheel = true;
         self
     }
 
