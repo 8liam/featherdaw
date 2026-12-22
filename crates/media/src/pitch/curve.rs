@@ -147,6 +147,7 @@ impl PitchDoc {
                 end: note.out_end,
                 key: self.target(note).round().clamp(0.0, KEY_MAX) as u8,
                 velocity: (level / loudest).sqrt().clamp(VELOCITY_MIN, 1.0),
+                bend: Vec::new(),
             })
             .collect()
     }

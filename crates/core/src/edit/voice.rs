@@ -3,7 +3,7 @@
 use std::path::Path;
 
 use studio_plugin::builtin::SYNTH_ID;
-use studio_plugin::{ProcessorConfig, ProcessorId, ProcessorState};
+use studio_plugin::{ExpressionKind, ProcessorConfig, ProcessorId, ProcessorState};
 
 use super::build::unique_name;
 use super::types::{ChannelField, Edit};
@@ -11,13 +11,13 @@ use crate::config::{KEYS_PER_OCTAVE, MIDI_KEY_MAX};
 use crate::error::EditError;
 use crate::ids::{ChannelId, ClipId, PatternId, SampleId};
 use crate::project::{
-    Channel, ChannelKind, Clip, ClipSource, Note, NoteExpression, Pattern, PitchEdit, PitchSheet,
-    Project, SampleRef,
+    Channel, ChannelKind, Clip, ClipSource, CurvePoint, Note, NoteCurves, NoteExpression, Pattern,
+    PitchEdit, PitchSheet, Project, SampleRef, curve_from_samples,
 };
 use crate::time::{Tick, frames_per_tick};
 
 /// A note heard in an audio file, in frames from the start of the file.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct HeardNote {
     /// First frame.
     pub start: usize,
@@ -27,6 +27,18 @@ pub struct HeardNote {
     pub key: u8,
     /// 0 to 1.
     pub velocity: f32,
+    /// How the pitch moves around `key`, in time order; empty for a steady
+    /// note.
+    pub bend: Vec<HeardBend>,
+}
+
+/// One point of a heard note's pitch.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct HeardBend {
+    /// Frame from the start of the file.
+    pub frame: usize,
+    /// Semitones from the note's key.
+    pub semitones: f32,
 }
 
 /// The channel an audio clip plays and the file behind it.
@@ -163,16 +175,21 @@ pub fn swap_clip_file(
 
 /// `heard` on the timeline of a file: ticks from its first frame at the
 /// project tempo, or from the start of `clip` as the clip plays it, with
-/// its offset, stretch and pitch. Notes the clip does not play are left out.
-fn place_notes(
+/// its offset, stretch and pitch. Notes the clip does not play are left out,
+/// and a clip that plays backwards is refused. Only ids are allocated.
+pub fn place_heard_notes(
     project: &mut Project,
-    clip: Option<&Clip>,
+    clip: Option<ClipId>,
     sample_rate: u32,
     heard: &[HeardNote],
-) -> Vec<Note> {
+) -> Result<Vec<Note>, EditError> {
+    let clip = clip
+        .map(|id| project.clip(id).ok_or(EditError::ClipNotFound(id)))
+        .transpose()?;
     let mut scale = 1.0 / frames_per_tick(sample_rate, project.tempo);
     let (mut offset, mut end, mut keys) = (0.0, f64::INFINITY, 0.0);
     if let Some(Clip {
+        id,
         length,
         source:
             ClipSource::Audio {
@@ -183,13 +200,16 @@ fn place_notes(
         ..
     }) = clip
     {
+        if audio.reverse {
+            return Err(EditError::ReversedClip(*id));
+        }
         scale *= audio.time_ratio(project.tempo);
         offset = *offset_frames as f64;
         end = length.0 as f64;
         keys = audio.speed(project.tempo).log2() * f64::from(KEYS_PER_OCTAVE);
     }
     let tick = |frame: usize| ((frame as f64 - offset) * scale).clamp(0.0, end).round() as u64;
-    heard
+    Ok(heard
         .iter()
         .filter_map(|note| {
             let (start, end) = (tick(note.start), tick(note.end));
@@ -197,6 +217,14 @@ fn place_notes(
             if start >= end || !(0.0..=f64::from(MIDI_KEY_MAX)).contains(&key) {
                 return None;
             }
+            let bend: Vec<CurvePoint> = note
+                .bend
+                .iter()
+                .map(|point| CurvePoint {
+                    at: Tick(tick(point.frame).clamp(start, end) - start),
+                    value: point.semitones,
+                })
+                .collect();
             Some(Note {
                 id: project.allocate_note_id(),
                 start: Tick(start),
@@ -205,10 +233,17 @@ fn place_notes(
                 velocity: note.velocity.clamp(0.0, 1.0),
                 pan: 0.0,
                 muted: false,
-                expr: NoteExpression::default(),
+                expr: NoteExpression {
+                    curves: NoteCurves {
+                        bend: curve_from_samples(ExpressionKind::Bend, &bend),
+                        ..NoteCurves::default()
+                    }
+                    .shared(),
+                    ..NoteExpression::default()
+                },
             })
         })
-        .collect()
+        .collect())
 }
 
 /// A pattern built from notes heard in audio.
@@ -236,16 +271,7 @@ pub fn heard_pattern(
     heard: &[HeardNote],
     channel: Option<ChannelId>,
 ) -> Result<HeardPattern, EditError> {
-    let clip = match clip {
-        Some(id) => {
-            let clip = *project.clip(id).ok_or(EditError::ClipNotFound(id))?;
-            if matches!(clip.source, ClipSource::Audio { audio, .. } if audio.reverse) {
-                return Err(EditError::ReversedClip(id));
-            }
-            Some(clip)
-        }
-        None => None,
-    };
+    let notes = place_heard_notes(project, clip, sample_rate, heard)?;
     let mut edits = Vec::new();
     let channel = match channel {
         Some(id) => {
@@ -278,7 +304,6 @@ pub fn heard_pattern(
         },
         index,
     });
-    let notes = place_notes(project, clip.as_ref(), sample_rate, heard);
     let count = notes.len();
     edits.push(Edit::AddNotes {
         pattern,
@@ -413,6 +438,16 @@ mod tests {
             end,
             key: 60,
             velocity: 0.5,
+            bend: vec![
+                HeardBend {
+                    frame: start,
+                    semitones: 0.0,
+                },
+                HeardBend {
+                    frame: end,
+                    semitones: 1.0,
+                },
+            ],
         };
         // 250 frames per tick at 120 BPM, twice as slow and half a second in.
         let heard = [
@@ -433,6 +468,9 @@ mod tests {
             .map(|note| (note.start.0, note.length.0, note.key))
             .collect();
         assert_eq!(found, [(0, 96, 62), (192, 192, 62)]);
+        let curves = lane.unwrap().notes[1].expr.curves.clone().unwrap();
+        let last = curves.bend.last().unwrap();
+        assert_eq!((last.at, last.value), (Tick(192), 1.0));
 
         // Without the clip, ticks count from the file's start.
         let channel = built.channel;
