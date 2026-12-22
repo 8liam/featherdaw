@@ -1,9 +1,11 @@
 //! Step sequencer and piano roll commands.
 
+use std::sync::Arc;
+
 use studio_core::time::{step_to_tick, ticks_per_step};
 use studio_core::{
-    ChannelId, ChannelKind, DEFAULT_ROOT_KEY, Edit, Note, NoteExpression, NoteId, PatternId,
-    Project, Tick,
+    ChannelId, ChannelKind, CurvePoint, DEFAULT_ROOT_KEY, Edit, Note, NoteCurves, NoteExpression,
+    NoteId, PatternId, Project, Tick,
 };
 
 use super::types::Built;
@@ -135,8 +137,29 @@ fn expression(spec: &NoteSpec) -> Result<NoteExpression, Invalid> {
         fine_pitch: validate::fine_pitch(spec.fine_pitch.unwrap_or(base.fine_pitch))?,
         group: spec.group,
         accent: spec.accent,
-        curves: None,
+        curves: curves(spec)?,
     })
+}
+
+fn curves(spec: &NoteSpec) -> Result<Option<Arc<NoteCurves>>, Invalid> {
+    let points = |points: &[(u64, f32)]| {
+        points
+            .iter()
+            .map(|&(at, value)| CurvePoint {
+                at: Tick(at),
+                value,
+            })
+            .collect()
+    };
+    let curves = NoteCurves {
+        bend: points(&spec.bend),
+        pressure: points(&spec.pressure),
+        timbre: points(&spec.timbre),
+    };
+    if !curves.is_valid() {
+        return Err(Invalid::NoteCurves);
+    }
+    Ok(curves.shared())
 }
 
 pub(super) fn write(

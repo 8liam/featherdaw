@@ -397,7 +397,7 @@ pub enum EffectSetting {
 }
 
 /// A note to write.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct NoteSpec {
     /// Start in ticks from the pattern start (not the song start).
@@ -439,6 +439,19 @@ pub struct NoteSpec {
     /// Accent: plays 0.25 louder.
     #[serde(default)]
     pub accent: bool,
+    /// Pitch curve while the note sounds: [ticks after its start,
+    /// semitones -96 to 96] points in time order, joined by lines.
+    #[serde(default)]
+    #[schemars(with = "Vec<[f32; 2]>")]
+    pub bend: Vec<(u64, f32)>,
+    /// Pressure curve like bend, 0 to 1.
+    #[serde(default)]
+    #[schemars(with = "Vec<[f32; 2]>")]
+    pub pressure: Vec<(u64, f32)>,
+    /// Brightness curve like bend, 0 to 1; 0.5 is neutral.
+    #[serde(default)]
+    #[schemars(with = "Vec<[f32; 2]>")]
+    pub timbre: Vec<(u64, f32)>,
 }
 
 /// What transform_steps does.

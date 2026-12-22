@@ -281,9 +281,12 @@ fn live_mode_talks_to_the_app_and_falls_back_when_it_quits() {
     let tempo = client.call("set_tempo", json!({"bpm": 140.0}));
     assert_eq!(tempo["state"]["tempo_bpm"], 140.0, "readback: {tempo}");
     client.call("set_swing", json!({"amount": 0.25}));
+    client.call("set_mpe", json!({"mode": "upper", "members": 7}));
     let info = client.call("project_info", json!({}));
     assert_eq!(info["tempo_bpm"], 140.0);
     assert_eq!(info["swing"], 0.25);
+    assert_eq!(info["mpe"]["mode"], "upper");
+    assert_eq!(info["mpe"]["members"], 7);
     let copy = client.call("clone_channel", json!({"channel": 1}))["channel"]
         .as_u64()
         .unwrap();
@@ -350,7 +353,7 @@ fn live_mode_talks_to_the_app_and_falls_back_when_it_quits() {
         "write_notes",
         json!({"pattern": pattern, "channel": channel,
                "notes": [{"start": 0, "length": 96, "key": 60, "glide": "slide", "release": 0.25,
-                          "fine_pitch": 20.0, "group": 1}]}),
+                          "fine_pitch": 20.0, "group": 1, "bend": [[0, -1.5]]}]}),
     );
     client.call(
         "transpose_pattern",
@@ -361,6 +364,7 @@ fn live_mode_talks_to_the_app_and_falls_back_when_it_quits() {
     assert_eq!(detail["lanes"][0]["notes"][0]["release"], 0.25);
     assert_eq!(detail["lanes"][0]["notes"][0]["fine_pitch"], 20.0);
     assert_eq!(detail["lanes"][0]["notes"][0]["group"], 1);
+    assert_eq!(detail["lanes"][0]["notes"][0]["bend"], json!([[0, -1.5]]));
     client.call(
         "set_edit_patterns_in",
         json!({"editor": "channel_rack", "scroll_to_position": false}),
@@ -660,6 +664,7 @@ fn live_mode_talks_to_the_app_and_falls_back_when_it_quits() {
     for expected in [
         "command:set_tempo",
         "command:set_swing",
+        "command:set_mpe",
         "command:clone_channel",
         "command:move_channel",
         "command:assign_free_mixer_track",

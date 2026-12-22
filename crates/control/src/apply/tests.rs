@@ -12,7 +12,7 @@ use crate::config::MAX_BATCH_COMMANDS;
 use crate::error::{ControlError, Invalid};
 use crate::model::{
     AutomationTargetSpec, EncoderModeSpec, GlideSpec, LinkActionSpec, LinkCurveSpec,
-    LinkSourceSpec, LinkTargetSpec, ProcessorOwner,
+    LinkSourceSpec, LinkTargetSpec, MpeModeSpec, ProcessorOwner,
 };
 use crate::query::{Query, query};
 use crate::test_support::*;
@@ -820,6 +820,8 @@ fn write_notes_sets_expression_and_get_pattern_reports_it() {
         mod_y: Some(0.7),
         glide: Some(GlideSpec::Slide),
         color: Some(5),
+        bend: vec![(0, 0.0), (48, -2.5)],
+        timbre: vec![(12, 0.75)],
         ..Default::default()
     };
     let plain = NoteSpec {
@@ -846,6 +848,10 @@ fn write_notes_sets_expression_and_get_pattern_reports_it() {
         (0.2, 0.3, 0.7)
     );
     assert_eq!((notes[0].glide, notes[0].color), (GlideSpec::Slide, 5));
+    assert_eq!(notes[0].bend, [(0, 0.0), (48, -2.5)]);
+    assert!(notes[0].pressure.is_empty());
+    assert_eq!(notes[0].timbre, [(12, 0.75)]);
+    assert!(notes[1].bend.is_empty());
     assert_eq!(notes[1].glide, GlideSpec::Off);
     assert_eq!(notes[1].release, studio_core::DEFAULT_NOTE_RELEASE);
 }
@@ -863,25 +869,33 @@ fn write_notes_rejects_bad_expression() {
     for spec in [
         NoteSpec {
             release: Some(1.5),
-            ..base
+            ..base.clone()
         },
         NoteSpec {
             mod_x: Some(-0.1),
-            ..base
+            ..base.clone()
         },
         NoteSpec {
             mod_y: Some(f32::NAN),
-            ..base
+            ..base.clone()
+        },
+        NoteSpec {
+            bend: vec![(0, 97.0)],
+            ..base.clone()
+        },
+        NoteSpec {
+            timbre: vec![(24, 0.1), (24, 0.2)],
+            ..base.clone()
         },
         NoteSpec {
             color: Some(studio_core::NOTE_COLOR_GROUPS),
-            ..base
+            ..base.clone()
         },
     ] {
         let command = Command::WriteNotes {
             pattern,
             channel,
-            notes: vec![spec],
+            notes: vec![spec.clone()],
             mode: WriteMode::Add,
         };
         assert!(apply(&mut project, command).is_err(), "{spec:?}");
@@ -1372,6 +1386,31 @@ fn rack_commands_clone_move_fill_route_and_swing() {
         apply(&mut project, Command::SetSwing { amount: 2.0 }),
         Err(ControlError::Invalid(Invalid::Swing(_)))
     ));
+}
+
+#[test]
+fn set_mpe_changes_only_the_given_fields() {
+    let mut project = Project::new_default();
+    let set = |mode, members, bend_range| Command::SetMpe {
+        mode,
+        members,
+        bend_range,
+    };
+    run(&mut project, set(Some(MpeModeSpec::Lower), Some(7), None));
+    run(&mut project, set(None, None, Some(24)));
+    let Response::Info(info) = query(&project, Query::Info).unwrap() else {
+        panic!("expected info");
+    };
+    assert_eq!(
+        (info.mpe.mode, info.mpe.members, info.mpe.bend_range),
+        (MpeModeSpec::Lower, 7, 24)
+    );
+    for bad in [set(None, Some(16), None), set(None, None, Some(0))] {
+        assert!(matches!(
+            apply(&mut project, bad),
+            Err(ControlError::Invalid(Invalid::Mpe))
+        ));
+    }
 }
 
 #[test]
@@ -2103,16 +2142,7 @@ fn midi_file(dir: &std::path::Path) -> std::path::PathBuf {
                     start: Tick(96),
                     length: Tick(96),
                     key,
-                    velocity: None,
-                    pan: None,
-                    release: None,
-                    mod_x: None,
-                    mod_y: None,
-                    glide: None,
-                    color: None,
-                    fine_pitch: None,
-                    group: None,
-                    accent: false,
+                    ..Default::default()
                 }],
                 mode: WriteMode::Add,
             },
