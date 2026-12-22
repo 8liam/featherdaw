@@ -22,10 +22,10 @@ use serde_json::json;
 use studio_control::config::MAX_BATCH_COMMANDS;
 use studio_control::protocol_config::{PROTOCOL_VERSION, SOCKET_FILE_NAME};
 use studio_control::{
-    CrashedPluginView, EngineHealth, GhostNotesView, Library, LiveCommand, PanelSpec, PlayModeSpec,
-    PluginsView, ProcessorOwner, PunchModeSpec, PunchSpec, RecordFilterView, RequestPayload,
-    Response, ResponseEnvelope, Session, SessionStatus, SpectrumBandView, ThemeSpec, ThemeView,
-    UiView, decode_request, encode_line,
+    CrashedPluginView, EngineHealth, GainMeterView, GhostNotesView, Library, LiveCommand,
+    PanelSpec, PlayModeSpec, PluginsView, ProcessorOwner, PunchModeSpec, PunchSpec,
+    RecordFilterView, RequestPayload, Response, ResponseEnvelope, Session, SessionStatus,
+    SpectrumBandView, ThemeSpec, ThemeView, UiView, decode_request, encode_line,
 };
 use studio_core::{ChannelId, PatternId, Tick};
 use studio_plugin::Registry;
@@ -106,6 +106,10 @@ impl FakeUi {
                     reduction_db: 4.0,
                     correlation: 0.9,
                     width: 0.1,
+                    gains: vec![GainMeterView {
+                        label: "Duck".to_owned(),
+                        db: -4.0,
+                    }],
                 };
             }
             LiveCommand::OpenAudioEditor { path } => {
@@ -2451,6 +2455,8 @@ fn audio_editor_and_visualizer_tools_reach_the_app() {
     let meters = client.call("read_effect_meters", json!({"slot": compressor}));
     assert_eq!(meters["reduction_db"], 4.0, "{meters}");
     assert_eq!(meters["output_db"][0], -3.0, "{meters}");
+    assert_eq!(meters["gains"][0]["label"], "Duck", "{meters}");
+    assert_eq!(meters["gains"][0]["db"], -4.0, "{meters}");
     client.call("stop", json!({}));
     app.join().unwrap();
 

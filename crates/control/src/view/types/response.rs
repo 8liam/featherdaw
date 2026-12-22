@@ -245,6 +245,9 @@ pub enum Response {
         correlation: f32,
         /// Share of the output that is side rather than mid, 0 to 1.
         width: f32,
+        /// Gain meters the effect names itself, as its editor draws them.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        gains: Vec<GainMeterView>,
     },
     /// An audio file was edited and written, and placed when asked.
     AudioFileEdited {

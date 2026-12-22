@@ -203,6 +203,15 @@ pub struct ParamView {
     pub choices: Vec<String>,
 }
 
+/// One gain meter an effect names itself.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct GainMeterView {
+    /// Name under the meter.
+    pub label: String,
+    /// Gain in dB: below zero is reduction, above zero is boost.
+    pub db: f32,
+}
+
 /// One spectrum band of a visualizer readout.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct SpectrumBandView {

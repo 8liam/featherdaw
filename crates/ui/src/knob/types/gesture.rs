@@ -3,17 +3,19 @@
 use std::{cell::Cell, rc::Rc};
 
 use gpui::{
-    App, DispatchPhase, ElementId, Entity, InteractiveElement as _, MouseButton, MouseMoveEvent,
-    MouseUpEvent, Pixels, Stateful, StatefulInteractiveElement as _, Styled as _, Window,
+    App, DispatchPhase, ElementId, Entity, FocusHandle, InteractiveElement as _, Modifiers,
+    MouseButton, MouseMoveEvent, MouseUpEvent, Pixels, Stateful, StatefulInteractiveElement as _,
+    Styled as _, Window,
 };
 
 use super::ValueHandler;
 use crate::control::{ValueKeys, slider};
-use crate::knob::config::{DETENT, DRAG_GAIN, FINE_GAIN, WHEEL_STEP};
+use crate::knob::config::{DETENT, DRAG_GAIN, FINE_GAIN, TAB_INDEX, WHEEL_STEP};
 
 pub(crate) struct ValueGesture {
     active: Option<Drag>,
     pub(crate) menu_open: Rc<Cell<bool>>,
+    focus: FocusHandle,
 }
 
 struct Drag {
@@ -25,9 +27,10 @@ struct Drag {
 
 impl ValueGesture {
     pub(crate) fn state(id: ElementId, window: &mut Window, cx: &mut App) -> Entity<Self> {
-        window.use_keyed_state(id, cx, |_, _| Self {
+        window.use_keyed_state(id, cx, |_, cx| Self {
             active: None,
             menu_open: Rc::default(),
+            focus: cx.focus_handle().tab_index(TAB_INDEX).tab_stop(true),
         })
     }
 
@@ -44,6 +47,8 @@ pub(crate) struct ValueControl {
     /// Distance between two settings of a value that only takes some, or zero.
     pub(crate) step: f32,
     pub(crate) tab_stop: bool,
+    /// The wheel belongs to the page around the control.
+    pub(crate) page_wheel: bool,
     pub(crate) change: Option<ValueHandler>,
     pub(crate) commit: Option<ValueHandler>,
 }
@@ -57,6 +62,12 @@ impl ValueControl {
         if let Some(commit) = &self.commit {
             commit(value, window, cx);
         }
+    }
+
+    /// Whether a wheel turn over the control changes its value.
+    fn takes_wheel(&self, modifiers: Modifiers, window: &Window, cx: &App) -> bool {
+        let held = modifiers.control || modifiers.alt || modifiers.platform;
+        !self.page_wheel || held || self.state.read(cx).focus.is_focused(window)
     }
 
     fn keys(&self) -> ValueKeys {
@@ -75,6 +86,11 @@ impl ValueControl {
     }
 
     pub(crate) fn bind(self, element: Stateful<gpui::Div>, cx: &App) -> Stateful<gpui::Div> {
+        let element = if self.tab_stop {
+            element.track_focus(&self.state.read(cx).focus)
+        } else {
+            element
+        };
         let element = slider(element, self.keys(), self.tab_stop, cx)
             .aria_numeric_value(self.value.into())
             .aria_min_numeric_value(0.0)
@@ -110,7 +126,9 @@ impl ValueControl {
                 window.refresh();
             })
             .on_scroll(move |event, window, cx| {
-                if self.state.read(cx).active.is_some() {
+                if self.state.read(cx).active.is_some()
+                    || !self.takes_wheel(event.modifiers, window, cx)
+                {
                     return;
                 }
                 let direction = f32::from(event.delta.pixel_delta(gpui::px(1.0)).y).signum();

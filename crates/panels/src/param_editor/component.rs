@@ -13,7 +13,7 @@ use studio_state::{AppState, ProjectEvent};
 use studio_ui::ThemeColors;
 
 use super::config::*;
-use super::layout_view::{dialog_width, is_live};
+use super::layout_view::{dialog_width, is_live, page_height};
 use super::live::LiveParams;
 use super::prism::{self, PrismState};
 use super::types::ParamEditor;
@@ -220,13 +220,28 @@ impl Render for ParamEditor {
         let Some(page) = layout.tabs.get(tab).cloned() else {
             return column.into_any_element();
         };
+        // Every tab gets the height of the tallest, so the dialog and its tab
+        // strip stay where they are when the page changes.
+        let height = layout
+            .tabs
+            .iter()
+            .map(|tab| page_height(tab, width))
+            .fold(0.0, f32::max);
         self.keep_refreshing(is_live(&page), cx);
-        let height = (f32::from(window.viewport_size().height) - BODY_MARGIN)
-            .clamp(BODY_MIN_HEIGHT, BODY_MAX_HEIGHT);
         let body = self.layout_body(
             &config, &params, titles, tab, &page, width, height, colors, cx,
         );
-        column.child(body).into_any_element()
+        // The page takes the room the rows over it leave in the window, and
+        // scrolls when that is less than its height.
+        let room = f32::from(window.viewport_size().height) - DIALOG_CHROME;
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(GAP))
+            .max_h(px(room))
+            .child(column.flex_shrink_0())
+            .child(body)
+            .into_any_element()
     }
 }
 

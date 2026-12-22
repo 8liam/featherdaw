@@ -86,9 +86,10 @@ const LIVE: &[VariantSpec] = &[
          it: decaying input and output peaks per channel in dBFS, the gain reduction in dB (0 or \
          more; compressor, limiter, gate, maximizer, multiband and other dynamics), the output \
          correlation (1 mono, -1 out of phase) and width (side share, 0 to 1). Every built-in \
-         effect has meters except the Visualizer, Spectrum Analyzer, Tuner, Pitch Corrector, \
-         Ducker, Grit and Slackline (use read_visualizer for the first two). Play first; \
-         silence reads -160.",
+         effect has meters except the Visualizer, Spectrum Analyzer, Tuner and Pitch Corrector \
+         (use read_visualizer for the first two). Ducker and Grit also list the gain meters of \
+         their editors in gains: {label, db}, below zero is reduction. Play first; silence \
+         reads -160.",
         Effect::Read,
     ),
     (

@@ -319,6 +319,20 @@ impl PitchEditor {
                 cx,
             ))
             .child(gap())
+            // Before the knobs of the selected notes, which come and go, so a
+            // selection moves none of these.
+            .child(self.tool(LISTEN, !self.busy, |this, cx| this.listen(cx), cx))
+            .child(self.tool(TO_NOTES, sung, |this, cx| this.export_pattern(cx), cx))
+            .child(
+                self.tool(
+                    RENDER,
+                    edited && !self.busy,
+                    |this, cx| this.render_to_project(cx),
+                    cx,
+                )
+                .debug_selector(|| RENDER.0.into()),
+            )
+            .child(gap())
             .child(self.tool(
                 SPLIT,
                 single.is_some(),
@@ -336,15 +350,6 @@ impl PitchEditor {
                     .into_iter()
                     .flatten(),
             )
-            .child(gap())
-            .child(self.tool(LISTEN, !self.busy, |this, cx| this.listen(cx), cx))
-            .child(self.tool(TO_NOTES, sung, |this, cx| this.export_pattern(cx), cx))
-            .child(self.tool(
-                RENDER,
-                edited && !self.busy,
-                |this, cx| this.render_to_project(cx),
-                cx,
-            ))
             .into_any_element()
     }
 }

@@ -125,8 +125,7 @@ pub(in crate::builtin) fn layout() -> LayoutSpec {
         SectionSpec::new("Mix").row([wave(mix)]),
         SectionSpec::new("Filter")
             .prefix("Filter ")
-            .row([curve(response)])
-            .params(["Filter Type"])
+            .row([curve(response), param("Filter Type")])
             .params([
                 "Cutoff",
                 "Resonance",

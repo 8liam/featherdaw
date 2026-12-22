@@ -3198,3 +3198,32 @@ fn plugin_sandbox_is_set_undone_and_refused_for_built_ins() {
         crate::error::ControlError::Invalid(crate::error::Invalid::NotHosted(_))
     ));
 }
+
+#[test]
+fn a_sampler_or_grain_instrument_takes_a_new_file() {
+    use studio_plugin::builtin::{GRAIN_ID, SAMPLER_ID, sample_file};
+    let dir = tempfile::tempdir().unwrap();
+    let wav = dir.path().join("Snare.wav");
+    std::fs::write(&wav, []).unwrap();
+    for id in [SAMPLER_ID, GRAIN_ID] {
+        let mut project = Project::new_default();
+        let channel = add_kit_channel(&mut project, id);
+        let set = |project: &mut Project, path: &std::path::Path| {
+            let setting = ChannelSetting::Sample(path.to_path_buf());
+            apply(project, Command::SetChannel { channel, setting })
+        };
+        set(&mut project, &wav).unwrap();
+        let config = project
+            .processor(studio_core::ProcessorKey::Channel(channel))
+            .unwrap();
+        assert_eq!(sample_file(&config.state.blob).as_ref(), Some(&wav), "{id}");
+        assert!(set(&mut project, &dir.path().join("none.wav")).is_err());
+    }
+    let mut project = Project::new_default();
+    let channel = add_kit_channel(&mut project, studio_plugin::builtin::DRUMS_ID);
+    let setting = ChannelSetting::Sample(wav);
+    assert!(matches!(
+        apply(&mut project, Command::SetChannel { channel, setting }),
+        Err(ControlError::Invalid(Invalid::NotASampler))
+    ));
+}

@@ -1,6 +1,6 @@
 //! The multiband dynamics editor: the bands over the live spectrum with a
 //! handle at each crossover and the meters, global settings, then one
-//! section per band with its curve.
+//! section per band with its curve, the last two bands on a second page.
 
 use super::config::{
     BAND_GAIN, BAND_NAMES, BAND_PARAMS, BAND_STRIDE, BANDS, CROSSOVER_BASE, DEPTH, EXTRA_NAMES,
@@ -15,6 +15,10 @@ use crate::layout::{
     transfer, transfer_curve,
 };
 use crate::param::ParamId;
+
+/// Bands on the first page. The rest go on their own, so no page is taller
+/// than a laptop's window.
+const MAIN_BANDS: usize = 3;
 
 /// Bands in use: the Bands parameter, within the engine's limits.
 fn band_count(value: ValueOf<'_>) -> usize {
@@ -97,6 +101,8 @@ pub(in crate::builtin) fn layout() -> LayoutSpec {
         SectionSpec::new("Detector").params(["Lookahead", "Sidechain"]),
         SectionSpec::new("Limiter").params(["Ceiling", "Limiter Release"]),
     ];
-    sections.extend((0..MAX_BANDS).map(band));
-    LayoutSpec::new(LayoutWidth::Wide).tab("Main", sections)
+    sections.extend((0..MAIN_BANDS).map(band));
+    LayoutSpec::new(LayoutWidth::Wide)
+        .tab("Main", sections)
+        .tab("Bands 4 and 5", (MAIN_BANDS..MAX_BANDS).map(band).collect())
 }

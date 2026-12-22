@@ -90,15 +90,20 @@ fn cell(
                 .truncate(),
         )
         .when(!value.is_empty(), |cell| {
+            // A value such as "6.00 kHz" is wider than its cell. It runs
+            // evenly past both sides, into the gaps, and is never cut.
+            let selector = label.to_owned();
             cell.child(
-                div()
-                    .w_full()
-                    .text_center()
-                    .text_xs()
-                    .line_height(px(LINE))
-                    .truncate()
-                    .text_color(palette.text)
-                    .child(value),
+                div().w_full().flex().justify_center().child(
+                    div()
+                        .debug_selector(move || format!("{VALUE_ID}-{selector}"))
+                        .flex_shrink_0()
+                        .whitespace_nowrap()
+                        .text_xs()
+                        .line_height(px(LINE))
+                        .text_color(palette.text)
+                        .child(value),
+                ),
             )
         })
         .into_any_element()

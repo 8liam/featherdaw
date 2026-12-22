@@ -7,6 +7,7 @@
 
 use super::config::{
     CENTER_TRIM, CHANGE_COST, KEY_MAX, MERGE_SECONDS, OCTAVE, OCTAVE_ERROR, OCTAVE_FIT, PULL_MAX,
+    RELEASE_FADE, RELEASE_SECONDS,
 };
 use super::detect::{median, runs};
 use super::types::{PitchNote, PitchTrack};
@@ -17,10 +18,12 @@ pub(super) fn segment(track: &mut PitchTrack) -> Vec<PitchNote> {
     let hops_per_second = f64::from(track.sample_rate) / track.hop as f64;
     let change = (CHANGE_COST * hops_per_second) as f32;
     let shortest = (MERGE_SECONDS * hops_per_second).round() as usize;
+    let release = (RELEASE_SECONDS * hops_per_second).round() as usize;
     let mut notes = Vec::new();
     for run in runs(&track.pitch) {
         let sung: Vec<f32> = track.pitch[run.clone()].iter().flatten().copied().collect();
-        for part in merge_short(steps(&sung, change), shortest) {
+        let parts = merge_short(steps(&sung, change), shortest);
+        for part in join_release(parts, &sung, &track.level[run.clone()], release) {
             let hops = run.start + part.start..run.start + part.end;
             let center = center(&sung[part]);
             for pitch in track.pitch[hops.clone()].iter_mut().flatten() {
@@ -113,6 +116,29 @@ fn merge_short(
         };
         let joined = parts[first].start..parts[first + 1].end;
         parts.splice(first..=first + 1, [joined]);
+    }
+    parts
+}
+
+/// Joins the steps a voice makes while it fades out to the note they end.
+/// `pitch` and `level` hold those of each frame.
+fn join_release(
+    mut parts: Vec<std::ops::Range<usize>>,
+    pitch: &[f32],
+    level: &[f32],
+    longest: usize,
+) -> Vec<std::ops::Range<usize>> {
+    while let [.., before, last] = parts.as_mut_slice() {
+        let heard = &level[last.clone()];
+        let quarter = heard.len().div_ceil(4);
+        let (first, end) = (&heard[..quarter], &heard[heard.len() - quarter..]);
+        let sags = center(&pitch[last.clone()]) < center(&pitch[before.clone()]);
+        let fades = median(end) < median(first) * RELEASE_FADE;
+        if heard.len() > longest || !sags || !fades {
+            break;
+        }
+        before.end = last.end;
+        parts.pop();
     }
     parts
 }
