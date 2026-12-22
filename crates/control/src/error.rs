@@ -140,7 +140,9 @@ pub enum Invalid {
     #[error("effect slot {0} is not a Visualizer or Spectrum Analyzer")]
     NotVisualizer(u64),
     /// The effect slot holds no effect with live meters.
-    #[error("effect slot {0} has no live meters: use a built-in effect")]
+    #[error(
+        "effect slot {0} has no level meters; hosted plugins and some built-in effects have none"
+    )]
     NoMeters(u64),
     /// Readout band count outside 1..=max.
     #[error("bands {0} is outside 1..={max}", max = 128)]
