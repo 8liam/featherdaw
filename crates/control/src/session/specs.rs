@@ -116,5 +116,5 @@ fn render_dir(dir: Option<&PathBuf>, project_path: Option<&Path>) -> Result<Path
     project_path
         .and_then(Path::parent)
         .map(|parent| parent.join(CONSOLIDATE_DIR))
-        .ok_or(ControlError::NoPath)
+        .ok_or(ControlError::NoRenderDir)
 }

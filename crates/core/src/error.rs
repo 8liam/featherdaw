@@ -10,25 +10,25 @@ use crate::project::ProcessorKey;
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum EditError {
     /// No channel has this id.
-    #[error("channel {0:?} not found")]
+    #[error("channel {} not found", .0.0)]
     ChannelNotFound(ChannelId),
     /// No pattern has this id.
-    #[error("pattern {0:?} not found")]
+    #[error("pattern {} not found", .0.0)]
     PatternNotFound(PatternId),
     /// The channel is not played by the named instrument.
-    #[error("channel {0:?} is not played by the {1} instrument")]
+    #[error("channel {} is not played by the {} instrument", .0.0, .1)]
     WrongInstrument(ChannelId, &'static str),
     /// The Loop Slicer has no loop loaded.
-    #[error("the loop slicer on channel {0:?} has no loop loaded")]
+    #[error("the loop slicer on channel {} has no loop loaded", .0.0)]
     NoSlices(ChannelId),
     /// A Drum Pads pad or layer index is out of range.
     #[error(transparent)]
     Pad(#[from] studio_plugin::builtin::PadError),
     /// No playlist track has this id.
-    #[error("playlist track {0:?} not found")]
+    #[error("playlist track {} not found", .0.0)]
     TrackNotFound(PlaylistTrackId),
     /// No clip has this id.
-    #[error("clip {0:?} not found")]
+    #[error("clip {} not found", .0.0)]
     ClipNotFound(ClipId),
     /// The clip is not an audio clip.
     #[error("clip {0:?} is not an audio clip")]
@@ -37,29 +37,29 @@ pub enum EditError {
     #[error("channel {0:?} plays no audio file")]
     NoSample(ChannelId),
     /// The lane holds no note with this id.
-    #[error("note {0:?} not found")]
+    #[error("note {} not found", .0.0)]
     NoteNotFound(NoteId),
     /// No automation envelope has this id.
-    #[error("automation {0:?} not found")]
+    #[error("automation {} not found", .0.0)]
     AutomationNotFound(AutomationId),
     /// No internal controller has this id.
-    #[error("controller {0:?} not found")]
+    #[error("controller {} not found", .0.0)]
     ControllerNotFound(ControllerId),
     /// A controller setting is out of range, not a number or does not
     /// apply to the controller's kind.
     #[error("invalid controller setting")]
     InvalidController,
     /// No time marker has this id.
-    #[error("marker {0:?} not found")]
+    #[error("marker {} not found", .0.0)]
     MarkerNotFound(MarkerId),
     /// A loop region ends at or before its start.
     #[error("the time selection must end after it starts")]
     EmptyLoopRegion,
     /// The project holds no sample with this id.
-    #[error("sample {0:?} not found")]
+    #[error("sample {} not found", .0.0)]
     SampleNotFound(SampleId),
     /// No effect slot has this id.
-    #[error("effect slot {0:?} not found")]
+    #[error("effect slot {} not found", .0.0)]
     EffectNotFound(EffectSlotId),
     /// The channel or slot has no processor, for example a sampler channel.
     #[error("{0:?} has no processor")]

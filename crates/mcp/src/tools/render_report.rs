@@ -1,23 +1,23 @@
 //! Loudness and peak per song section, for the master and every mixer
 //! track. Built from `pattern_stats` (section bounds in seconds) and
-//! `render_stems` (one file per track), so it works the same live and
-//! headless.
+//! `render_stems` (one file per track) or `render_wav` for the master
+//! alone, so it works the same live and headless.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use studio_analysis::features::{integrated_loudness_channels, peak_dbfs};
 use studio_control::{
-    AudioFormatSpec, BitDepthSpec, ChannelSource, PatternStatsView, Query, RangeSpec,
+    AudioFormatSpec, BitDepthSpec, ChannelSource, PatternStatsView, Query, RangeSpec, RenderSpec,
     RequestPayload, Response, SectionStats, SessionCommand, Snapshot, StemSpec, TailSpec,
 };
 use studio_core::{ChannelId, MixerTrackIndex, SampleBuffer};
 
 use super::registry::{Effect, ToolRegistry, ToolResult};
 use crate::backend::Studio;
-use crate::config::{RENDER_REPORT_DIR_PREFIX, RENDER_REPORT_STEM_NAME};
+use crate::config::{RENDER_EXTENSION, RENDER_REPORT_DIR_PREFIX, RENDER_REPORT_STEM_NAME};
 use crate::error::ToolError;
 
 /// Arguments of `render_report`.
@@ -195,6 +195,10 @@ fn render_report(studio: &mut Studio, args: RenderReportArgs) -> ToolResult {
         .prefix(RENDER_REPORT_DIR_PREFIX)
         .tempdir()
         .map_err(|error| ToolError::Unexpected(error.to_string()))?;
+    if !args.tracks.unwrap_or(true) {
+        let (master, skipped) = master_file(studio, dir.path(), args.sample_rate)?;
+        return report(&master, &[], sections, &project, &skipped);
+    }
     let spec = StemSpec {
         dir: dir.path().to_path_buf(),
         name: Some(RENDER_REPORT_STEM_NAME.to_owned()),
@@ -210,31 +214,75 @@ fn render_report(studio: &mut Studio, args: RenderReportArgs) -> ToolResult {
         pattern: None,
     };
     let payload = RequestPayload::Session(SessionCommand::RenderStems(spec));
-    let report = match studio.request(payload)? {
+    let stems = match studio.request(payload)? {
         Response::StemsRendered(report) => report,
         other => return Err(ToolError::Unexpected(format!("{other:?}"))),
     };
-    let with_tracks = args.tracks.unwrap_or(true);
-    let mut files = Vec::new();
-    for stem in &report.stems {
-        let master = stem.track.0 == 0;
-        if master || with_tracks {
-            files.push(Decoded {
+    let files = stems
+        .stems
+        .iter()
+        .map(|stem| {
+            Ok(Decoded {
                 track: stem.track.0,
                 name: stem.name.clone(),
-                buffer: decode(&stem.path, report.sample_rate)?,
-            });
-        }
-    }
+                buffer: decode(&stem.path, stems.sample_rate)?,
+            })
+        })
+        .collect::<Result<Vec<_>, ToolError>>()?;
     let (masters, tracks): (Vec<Decoded>, Vec<Decoded>) =
         files.into_iter().partition(|file| file.track == 0);
     let master = masters
         .first()
         .ok_or_else(|| ToolError::Unexpected("render_stems wrote no master file".into()))?;
+    report(master, &tracks, sections, &project, &stems.skipped_samples)
+}
+
+/// Renders the master alone, which costs one pass instead of one per track.
+fn master_file(
+    studio: &mut Studio,
+    dir: &Path,
+    sample_rate: Option<u32>,
+) -> Result<(Decoded, Vec<PathBuf>), ToolError> {
+    let spec = RenderSpec {
+        path: dir
+            .join(RENDER_REPORT_STEM_NAME)
+            .with_extension(RENDER_EXTENSION),
+        sample_rate,
+        format: Some(AudioFormatSpec::Wav),
+        bit_depth: Some(BitDepthSpec::Float32),
+        tail: Some(TailSpec::Cut),
+        range: Some(RangeSpec::Song),
+        mp3_kbps: None,
+        ogg_quality: None,
+        dither: None,
+        level: None,
+        pattern: None,
+    };
+    match studio.request(RequestPayload::Session(SessionCommand::Render(spec)))? {
+        Response::Rendered(file) => Ok((
+            Decoded {
+                track: MixerTrackIndex::MASTER.0,
+                name: String::new(),
+                buffer: decode(&file.path, file.sample_rate)?,
+            },
+            file.skipped_samples,
+        )),
+        other => Err(ToolError::Unexpected(format!("{other:?}"))),
+    }
+}
+
+/// Measures the rendered files over every section.
+fn report(
+    master: &Decoded,
+    tracks: &[Decoded],
+    sections: Vec<SectionStats>,
+    project: &Snapshot,
+    skipped_samples: &[PathBuf],
+) -> ToolResult {
     let measured: Vec<SectionLevel> = sections
         .into_iter()
         .map(|section| {
-            let playing = playing_tracks(&section, &project);
+            let playing = playing_tracks(&section, project);
             SectionLevel {
                 master: master.level(section.start_secs, section.end_secs),
                 tracks: tracks
@@ -262,10 +310,10 @@ fn render_report(studio: &mut Studio, args: RenderReportArgs) -> ToolResult {
         })
         .collect();
     Ok(json!({
-        "sample_rate": report.sample_rate,
+        "sample_rate": master.buffer.sample_rate,
         "whole_song": master.level(0.0, f64::INFINITY),
         "sections": measured,
-        "skipped_samples": report.skipped_samples,
+        "skipped_samples": skipped_samples,
     }))
 }
 

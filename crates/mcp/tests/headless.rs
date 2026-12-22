@@ -5185,3 +5185,38 @@ fn automation_curves_lfo_fills_and_current_values_work_headless() {
         .unwrap_err();
     assert!(error.contains("invalid_argument"), "{error}");
 }
+
+#[test]
+fn stats_follow_channel_loops() {
+    let sandbox = Sandbox::new();
+    let mut client = Client::spawn(&sandbox);
+    common::checks::stats_follow_channel_loops(&mut client, &sandbox);
+}
+
+#[test]
+fn errors_say_where_and_how() {
+    let sandbox = Sandbox::new();
+    let mut client = Client::spawn(&sandbox);
+    common::checks::errors_say_where_and_how(&mut client, &sandbox);
+}
+
+#[test]
+fn bounce_without_a_file_asks_for_dir() {
+    let sandbox = Sandbox::new();
+    let mut client = Client::spawn(&sandbox);
+    common::checks::bounce_without_a_file_asks_for_dir(&mut client);
+}
+
+#[test]
+fn new_items_read_back_by_name() {
+    let sandbox = Sandbox::new();
+    let mut client = Client::spawn(&sandbox);
+    common::checks::new_items_read_back_by_name(&mut client);
+}
+
+#[test]
+fn flat_second_is_not_the_tonic() {
+    let sandbox = Sandbox::new();
+    let mut client = Client::spawn(&sandbox);
+    common::checks::flat_second_is_not_the_tonic(&mut client);
+}

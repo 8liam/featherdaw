@@ -740,3 +740,155 @@ pub fn note_tools_edit_a_lane(client: &mut Client) {
     );
     assert!(refused.unwrap_err().contains("strength 150"));
 }
+
+/// Adds a sampler channel for a new tone and returns its id.
+fn tone_channel(client: &mut Client, sandbox: &Sandbox, name: &str) -> u64 {
+    let tone = sandbox.write_tone(name, 220.0, 0.5, 0.0);
+    sandbox.write_library_config();
+    client.call("add_sampler_channel", json!({"sample": tone}))["channel"]
+        .as_u64()
+        .unwrap()
+}
+
+/// `pattern_stats` counts what a channel with `loop_steps` plays: its first
+/// steps again and again, not the silent ones after them.
+pub fn stats_follow_channel_loops(client: &mut Client, sandbox: &Sandbox) {
+    let hat = tone_channel(client, sandbox, "Hat Loop.wav");
+    let pattern = client.call(
+        "create_pattern",
+        json!({"name": "Poly", "length_steps": 16}),
+    )["pattern"]
+        .as_u64()
+        .unwrap();
+    // Steps 0 and 4 to 15; only steps 0 to 2 play, five times and a bit.
+    let steps: Vec<bool> = (0..16).map(|step| step == 0 || step > 3).collect();
+    client.call(
+        "set_steps",
+        json!({"pattern": pattern, "channel": hat, "steps": steps}),
+    );
+    client.call(
+        "set_channel",
+        json!({"channel": hat, "setting": {"setting": "loop_steps", "value": 3}}),
+    );
+    let track = client.call("project_snapshot", json!({}))["tracks"][0]["id"].clone();
+    client.call(
+        "place_pattern_clips",
+        json!({"clips": [{"track": track, "pattern": pattern, "start": 0, "length": 768}]}),
+    );
+    let stats = client.call("pattern_stats", json!({"pattern": pattern}));
+    let lane = &stats["patterns"][0]["lanes"][0];
+    // Steps 0, 3, 6, 9, 12 and 15.
+    assert_eq!(lane["hits"], 6, "{stats}");
+    assert_eq!(lane["common_steps"][1]["step"], 3, "{stats}");
+    assert_eq!(stats["sections"][0]["hits_per_bar"], 6.0, "{stats}");
+}
+
+/// Errors name the bad value's place, plain ids and the way out.
+pub fn errors_say_where_and_how(client: &mut Client, sandbox: &Sandbox) {
+    let channel = tone_channel(client, sandbox, "Error Tone.wav");
+    // Live planning tools read the saved file.
+    client.call("save_project", json!({"path": sandbox.path("errors.osp")}));
+    let mut fails = |tool: &str, args: Value, parts: &[&str]| {
+        let error = client.try_call(tool, args).unwrap_err();
+        for part in parts {
+            assert!(error.contains(part), "{tool}: no {part:?} in {error}");
+        }
+        assert!(!error.contains("Id("), "{tool}: {error}");
+        error
+    };
+    let owner = json!({"owner": "channel", "channel": channel});
+    let plain = format!("channel {channel} plays its sample without a processor");
+    for (tool, args) in [
+        (
+            "randomize_processor",
+            json!({"owner": owner, "amount": "subtle"}),
+        ),
+        ("save_preset", json!({"owner": owner, "name": "Nope"})),
+        (
+            "load_preset",
+            json!({"owner": owner, "preset": "Instruments/Synth/Pluck Lead"}),
+        ),
+    ] {
+        fails(tool, args, &[&plain, "set_processor_param"]);
+    }
+    fails(
+        "dump_slices",
+        json!({"channel": channel, "pattern": 5}),
+        &[&format!(
+            "channel {channel} is not played by the openstudio.slicer"
+        )],
+    );
+    fails(
+        "set_time_marker",
+        json!({"marker": 9999, "name": "x"}),
+        &["marker 9999 not found"],
+    );
+    fails(
+        "transform_notes",
+        json!({"channel": channel, "pattern": 5, "tool": {"kind": "quantize", "grid": 0}}),
+        &["grid 0 is below the smallest, 2 ticks"],
+    );
+    fails(
+        "create_automation",
+        json!({"target": {"target": "send_level", "track": 2, "to": 9}}),
+        &["track 2 has no send to track 9", "set_mixer_send"],
+    );
+    fails(
+        "write_notes",
+        json!({"channel": channel, "pattern": 5, "notes": [
+            {"start": 0, "length": 24, "key": 60}, {"start": 1.5, "length": 24, "key": 60}]}),
+        &["(at notes[1].start)", "input schema"],
+    );
+    // The arguments fit the schema, so it is not to blame.
+    let semantic = fails(
+        "fit_audio_clip_to_tempo",
+        json!({"clip": 9999}),
+        &["clip 9999 not found"],
+    );
+    assert!(!semantic.contains("input schema"), "{semantic}");
+}
+
+/// Bouncing with no project file asks for `dir`, the argument it has.
+pub fn bounce_without_a_file_asks_for_dir(client: &mut Client) {
+    let track = client.call("project_snapshot", json!({}))["tracks"][0]["id"].clone();
+    let error = client
+        .try_call(
+            "bounce_pattern",
+            json!({"pattern": 5, "track": track, "start": 0}),
+        )
+        .unwrap_err();
+    assert!(error.contains("pass dir"), "{error}");
+}
+
+/// A built-in instrument added without a name gets its display name, not
+/// its id, and a re-pointed clip is read back.
+pub fn new_items_read_back_by_name(client: &mut Client) {
+    let added = client.call(
+        "add_instrument_channel",
+        json!({"processor": "openstudio.wavetable"}),
+    );
+    assert_eq!(added["state"]["name"], "Wavetable", "{added}");
+    let track = client.call("project_snapshot", json!({}))["tracks"][0]["id"].clone();
+    let clip = client.call(
+        "place_pattern_clips",
+        json!({"clips": [{"track": track, "pattern": 5, "start": 0}]}),
+    )["clips"][0]
+        .clone();
+    let moved = client.call(
+        "set_clip_source",
+        json!({"clip": clip, "source": {"type": "pattern", "pattern": 5, "offset": 96}}),
+    );
+    assert_eq!(
+        moved["state"]["clips"][0]["source"]["offset"], 96,
+        "{moved}"
+    );
+}
+
+/// `bII` is the flat second in every mode, not the tonic.
+pub fn flat_second_is_not_the_tonic(client: &mut Client) {
+    let chords = client.call(
+        "chord_progression",
+        json!({"key": {"root": "C", "scale": "phrygian"}, "numerals": "i-bII"}),
+    );
+    assert_eq!(chords["chord_names"], json!(["Cm", "C#"]), "{chords}");
+}

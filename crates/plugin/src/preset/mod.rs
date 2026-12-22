@@ -45,8 +45,8 @@ mod xenology;
 
 pub use config::PRESET_VERSION;
 pub use factory::{
-    FactoryPreset, build_factory_preset, builtin_params, factory_entries, factory_presets,
-    find_factory_preset,
+    FactoryPreset, build_factory_preset, builtin_name, builtin_params, factory_entries,
+    factory_presets, find_factory_preset,
 };
 pub use format::clean_tags;
 pub use palette::*;

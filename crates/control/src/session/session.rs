@@ -185,11 +185,10 @@ impl Session {
             SessionCommand::ListTemplates => Ok(list_templates(&self.templates_dir()?)),
             SessionCommand::SavePreset { owner, name, tags } => {
                 let key = ProcessorKey::from(owner);
-                let config = self
-                    .project
-                    .processor(key)
-                    .cloned()
-                    .ok_or(EditError::NoProcessor(key))?;
+                let config =
+                    self.project.processor(key).cloned().ok_or_else(|| {
+                        explain(&self.project, EditError::NoProcessor(key).into())
+                    })?;
                 save_user_preset(config, &name, &tags)
             }
             SessionCommand::EditPreset { preset, change } => edit_preset(&preset, &change),

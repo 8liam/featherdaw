@@ -648,6 +648,12 @@ pub fn check_verse_and_drop(client: &mut Client, pad_track: u64, lead_track: u64
     assert_eq!(track(verse, lead_track)["playing"], false, "{report}");
     assert_eq!(track(drop, lead_track)["playing"], true, "{report}");
     assert!(report["whole_song"]["peak_dbfs"].as_f64().unwrap() > -20.0);
+
+    // The master alone measures the same, without the track levels.
+    let master = client.call("render_report", json!({"tracks": false}));
+    assert_eq!(master["whole_song"], report["whole_song"], "{master}");
+    assert_eq!(master["sections"][1]["master"], sections[1]["master"]);
+    assert_eq!(master["sections"][1]["tracks"], json!([]), "{master}");
 }
 
 /// `render_wav` and `render_report` measure the same song to the same
