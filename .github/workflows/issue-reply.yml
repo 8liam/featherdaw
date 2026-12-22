@@ -1,0 +1,28 @@
+name: Issue reply
+
+# Takes "needs info" off once the reporter answers, so the stale workflow does
+# not close an issue that is waiting for a maintainer.
+on:
+  issue_comment:
+    types: [created]
+
+permissions: {}
+
+jobs:
+  answered:
+    name: Remove the needs info label
+    if: >
+      !github.event.issue.pull_request &&
+      github.event.comment.user.id == github.event.issue.user.id &&
+      contains(github.event.issue.labels.*.name, 'needs info')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE: ${{ github.event.issue.number }}
+        run: |
+          gh issue edit "$ISSUE" --repo "$GITHUB_REPOSITORY" \
+            --remove-label "needs info" --add-label "needs triage"

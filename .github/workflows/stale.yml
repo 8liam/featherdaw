@@ -1,0 +1,76 @@
+name: Stale
+
+# Closes issues and pull requests that nobody is moving forward. Any comment or
+# commit restarts the clock. CONTRIBUTING.md documents these limits.
+on:
+  schedule:
+    - cron: "17 6 * * *"
+  workflow_dispatch:
+    inputs:
+      dry-run:
+        description: Log what would happen without changing anything
+        type: boolean
+        default: true
+
+permissions: {}
+
+concurrency:
+  group: stale
+
+jobs:
+  stale:
+    name: Close stale issues and pull requests
+    if: github.repository == '8liam/featherdaw'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      issues: write
+      pull-requests: write
+    steps:
+      - name: Issues waiting for the reporter
+        uses: actions/stale@4391f3da665fdf50b6810c1a66712fb9ba21aa93 # v11.0.0
+        with:
+          debug-only: ${{ inputs.dry-run == true }}
+          only-issue-labels: needs info
+          days-before-issue-stale: 14
+          days-before-issue-close: 7
+          days-before-pr-stale: -1
+          days-before-pr-close: -1
+          stale-issue-label: stale
+          labels-to-remove-when-unstale: needs info
+          close-issue-reason: not_planned
+          stale-issue-message: >
+            This issue needs more details before anyone can work on it, and
+            there has been no reply for 14 days. It closes in 7 days. Reply
+            with the missing details to keep it open.
+          close-issue-message: >
+            Closed because the missing details did not arrive. Comment with
+            them and a maintainer can reopen it.
+
+      - name: Everything else
+        uses: actions/stale@4391f3da665fdf50b6810c1a66712fb9ba21aa93 # v11.0.0
+        with:
+          debug-only: ${{ inputs.dry-run == true }}
+          exempt-issue-labels: needs info
+          days-before-issue-stale: 60
+          days-before-issue-close: 14
+          days-before-pr-stale: 30
+          days-before-pr-close: 14
+          stale-issue-label: stale
+          stale-pr-label: stale
+          close-issue-reason: not_planned
+          operations-per-run: 100
+          stale-issue-message: >
+            Nothing has happened here for 60 days, so this issue closes in 14
+            days. If it still applies to the newest release, say so in a
+            comment and it stays open.
+          close-issue-message: >
+            Closed because nobody has moved this forward. If it still applies
+            to the newest release, comment and a maintainer can reopen it.
+          stale-pr-message: >
+            Nothing has happened here for 30 days, so this pull request closes
+            in 14 days. Push a commit or leave a comment to keep it open. If
+            you are waiting for a review, say so.
+          close-pr-message: >
+            Closed because it has gone quiet. Your branch is untouched, so you
+            can reopen this when you have time to continue.
