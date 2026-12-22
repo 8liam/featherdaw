@@ -2,13 +2,29 @@
 
 use crate::config::{FLAT, MAX_CHORDS, SHARP};
 use crate::error::ComposeError;
-use crate::theory::Key;
+use crate::theory::{Key, ScaleKind};
 
 use super::config::{NUMERAL_LETTERS, NUMERALS, SEPARATORS, SUFFIXES};
 use super::types::{Chord, ProgressionStep};
 
-/// The chord for one numeral. The root is the key's degree, moved by any
-/// leading `b` or `#`; the quality comes from letter case and suffix.
+/// Semitones above the tonic of a scale degree moved by `shift`.
+///
+/// Without an accidental this is the key's own degree. Accidentals also name
+/// the major scale's degree, as `bII` and `bVI` do in minor keys: a flat
+/// lowers the higher of the two and a sharp raises the lower, so `bVI` and
+/// `VI` agree in C minor and `#VII` is its leading tone.
+fn degree_semitones(degree: usize, shift: i32, key: Key) -> Option<i32> {
+    let own = i32::from(*key.scale.degrees().get(degree)?);
+    let major = i32::from(*ScaleKind::Major.degrees().get(degree)?);
+    Some(match shift {
+        0 => own,
+        1.. => own.min(major) + shift,
+        _ => own.max(major) + shift,
+    })
+}
+
+/// The chord for one numeral. The root is the degree `degree_semitones`
+/// finds; the quality comes from letter case and suffix.
 pub fn parse_numeral(numeral: &str, key: Key) -> Result<Chord, ComposeError> {
     let invalid = || ComposeError::InvalidNumeral(numeral.to_owned());
     let body = numeral.trim_start_matches([FLAT, SHARP]);
@@ -34,11 +50,8 @@ pub fn parse_numeral(numeral: &str, key: Key) -> Result<Chord, ComposeError> {
         .find(|(text, ..)| *text == suffix)
         .and_then(|(_, major, minor)| if upper { *major } else { *minor })
         .ok_or_else(invalid)?;
-    let step = key.scale.degrees().get(degree).ok_or_else(invalid)?;
-    Ok(Chord::new(
-        key.root.transposed(i32::from(*step) + shift),
-        quality,
-    ))
+    let semitones = degree_semitones(degree, shift, key).ok_or_else(invalid)?;
+    Ok(Chord::new(key.root.transposed(semitones), quality))
 }
 
 /// Chords of numerals separated by `-`, `,`, `|` or spaces.
