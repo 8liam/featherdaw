@@ -367,6 +367,14 @@ pub enum Command {
         /// (tape style: a longer clip also plays lower).
         #[serde(default)]
         stretch_mode: Option<StretchModeSpec>,
+        /// Tempo the sample was recorded at. Kept with the clip whether or
+        /// not it follows the song tempo.
+        #[serde(default)]
+        source_bpm: Option<f64>,
+        /// Follow the song tempo from the source tempo (true), or play at
+        /// the original speed (false). Applied after `stretch`.
+        #[serde(default)]
+        follow_tempo: Option<bool>,
     },
     /// Set an audio clip's gain, as FL's clip channel volume.
     SetAudioClipGain {

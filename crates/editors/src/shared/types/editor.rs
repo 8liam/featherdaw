@@ -25,7 +25,7 @@ use crate::playlist::preview::PreviewCache;
 use crate::playlist::ruler::RulerMode;
 use crate::{piano_roll, playlist};
 mod arrangement;
-mod audio_menu;
+pub(super) mod audio_menu;
 mod controls;
 pub(crate) mod edits;
 mod envelope;

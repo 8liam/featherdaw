@@ -11,13 +11,14 @@ use std::sync::{Arc, Weak};
 
 use gpui::{Bounds, Path, PathBuilder, Pixels, SharedString, point, px};
 use studio_core::{
-    AutomationId, AutomationPoint, ChannelId, ClipId, PeakLevel, Tick, WaveformPeaks, value_at,
+    AutomationId, AutomationPoint, ChannelId, ClipId, PeakLevel, Tick, WaveformPeaks, clip_gain,
+    value_at,
 };
 use studio_state::{ChangeScope, ProjectEvent};
 
 use super::config::{
-    ENVELOPE_STEP, ENVELOPE_WIDTH, MAX_CACHED_CLIPS, MAX_ENVELOPE_SAMPLES, MAX_WAVE_COLUMNS,
-    MAX_WAVE_LANES,
+    ENVELOPE_STEP, ENVELOPE_WIDTH, LANE_CENTER, MAX_CACHED_CLIPS, MAX_ENVELOPE_SAMPLES,
+    MAX_WAVE_COLUMNS, MAX_WAVE_LANES,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -67,6 +68,16 @@ pub(crate) struct WaveShape {
     pub(crate) peaks: usize,
     pub(crate) frames: (usize, usize),
     pub(crate) width: u32,
+    pub(crate) look: WaveLook,
+}
+
+/// Clip settings that change how its waveform is drawn.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct WaveLook {
+    /// Gain in millibels.
+    pub(crate) gain_millibels: i16,
+    /// Drawn from the last frame to the first.
+    pub(crate) reverse: bool,
 }
 
 /// Lowest and highest mark of one pixel column per lane, as shares of the
@@ -166,6 +177,7 @@ impl ClipCache {
         peaks: &Arc<WaveformPeaks>,
         frames: Range<usize>,
         width: f32,
+        look: WaveLook,
     ) -> Option<Rc<WaveColumns>> {
         if width > MAX_WAVE_COLUMNS as f32 {
             return None;
@@ -174,6 +186,7 @@ impl ClipCache {
             peaks: Arc::as_ptr(peaks) as usize,
             frames: (frames.start, frames.end),
             width: width.to_bits(),
+            look,
         };
         let mut waves = self.waves.borrow_mut();
         if let Some(entry) = waves.get(&id)
@@ -182,7 +195,7 @@ impl ClipCache {
             return Some(entry.columns.clone());
         }
         bounded(&mut waves);
-        let columns = Rc::new(wave_columns(peaks, frames, width));
+        let columns = Rc::new(wave_columns(peaks, frames, width).with(look));
         waves.insert(
             id,
             Wave {
@@ -270,6 +283,29 @@ fn envelope_path(
         }
     }
     path.build().ok()
+}
+
+impl WaveColumns {
+    /// The columns scaled by the gain, clipped at full scale, and turned
+    /// around when the clip plays backwards.
+    pub(crate) fn with(mut self, look: WaveLook) -> Self {
+        if look.gain_millibels != 0 {
+            let gain = clip_gain(look.gain_millibels);
+            let scaled = |mark: f32| ((mark - LANE_CENTER) * gain + LANE_CENTER).clamp(0.0, 1.0);
+            for (high, low) in &mut self.marks {
+                (*high, *low) = (scaled(*high), scaled(*low));
+            }
+        }
+        if look.reverse {
+            // Turning the whole list around also swaps the lanes of each
+            // column, so they are put back.
+            self.marks.reverse();
+            for column in self.marks.chunks_mut(self.lanes.max(1)) {
+                column.reverse();
+            }
+        }
+        self
+    }
 }
 
 /// The coarsest level whose bins fit inside one pixel, or the finest level.
@@ -383,6 +419,30 @@ mod tests {
     }
 
     #[test]
+    fn a_wave_look_scales_and_turns_the_columns() {
+        let look = |gain_millibels, reverse| WaveLook {
+            gain_millibels,
+            reverse,
+        };
+        let turned = wave_columns(&peaks(), 0..400, 4.0).with(look(0, true));
+        assert_eq!(
+            turned.marks,
+            [(0.375, 0.625), (0.0, 1.0), (0.25, 0.75), (0.5, 0.5)]
+        );
+        let lanes = WaveColumns {
+            lanes: 2,
+            marks: vec![(0.1, 0.9), (0.2, 0.8), (0.3, 0.7), (0.4, 0.6)],
+        };
+        assert_eq!(
+            lanes.with(look(0, true)).marks,
+            [(0.3, 0.7), (0.4, 0.6), (0.1, 0.9), (0.2, 0.8)]
+        );
+        // Twenty decibels up is ten times the size, clipped at the lane edge.
+        let loud = wave_columns(&peaks(), 0..400, 4.0).with(look(2_000, false));
+        assert_eq!(loud.marks, [(0.5, 0.5), (0.0, 1.0), (0.0, 1.0), (0.0, 1.0)]);
+    }
+
+    #[test]
     fn titles_rebuild_only_after_their_scope_changes() {
         let cache = ClipCache::default();
         let channel = ChannelId(1);
@@ -439,19 +499,33 @@ mod tests {
         let cache = ClipCache::default();
         let id = ClipId(3);
         let peaks = peaks();
-        let first = cache.waveform(id, &peaks, 0..400, 4.0).unwrap();
-        let again = cache.waveform(id, &peaks, 0..400, 4.0).unwrap();
+        let first = cache
+            .waveform(id, &peaks, 0..400, 4.0, WaveLook::default())
+            .unwrap();
+        let again = cache
+            .waveform(id, &peaks, 0..400, 4.0, WaveLook::default())
+            .unwrap();
         assert!(Rc::ptr_eq(&first, &again));
-        let zoomed = cache.waveform(id, &peaks, 0..400, 8.0).unwrap();
+        let zoomed = cache
+            .waveform(id, &peaks, 0..400, 8.0, WaveLook::default())
+            .unwrap();
         assert_eq!(zoomed.marks.len(), 8);
         let reloaded = Arc::new((*peaks).clone());
-        let remeasured = cache.waveform(id, &reloaded, 0..400, 8.0).unwrap();
+        let remeasured = cache
+            .waveform(id, &reloaded, 0..400, 8.0, WaveLook::default())
+            .unwrap();
         assert!(!Rc::ptr_eq(&zoomed, &remeasured));
         cache.invalidate(ProjectEvent::Changed(ChangeScope::Samples));
         assert!(cache.waves.borrow().is_empty());
         assert!(
             cache
-                .waveform(id, &peaks, 0..400, (MAX_WAVE_COLUMNS + 1) as f32)
+                .waveform(
+                    id,
+                    &peaks,
+                    0..400,
+                    (MAX_WAVE_COLUMNS + 1) as f32,
+                    WaveLook::default()
+                )
                 .is_none()
         );
     }

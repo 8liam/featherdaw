@@ -1,16 +1,18 @@
-//! Decode and peak benchmarks.
+//! Decode, peak and time stretch benchmarks.
 
 use std::error::Error;
 use std::path::Path;
 
 use criterion::Criterion;
 use studio_core::SampleBuffer;
-use studio_media::{PeakCache, compute_peaks, decode_file};
+use studio_media::{PeakCache, compute_peaks, decode_file, time_stretch};
 
 const SOURCE_RATE: u32 = 44_100;
 const TARGET_RATE: u32 = 48_000;
 const DECODE_SECONDS: u32 = 10;
 const PEAK_SECONDS: usize = 300;
+const STRETCH_SECONDS: usize = 8;
+const STRETCH_RATIO: f64 = 1.25;
 
 fn write_wav(path: &Path) -> Result<(), hound::Error> {
     let spec = hound::WavSpec {
@@ -26,8 +28,8 @@ fn write_wav(path: &Path) -> Result<(), hound::Error> {
     writer.finalize()
 }
 
-fn long_buffer() -> SampleBuffer {
-    let frames = TARGET_RATE as usize * PEAK_SECONDS;
+fn stereo_buffer(seconds: usize) -> SampleBuffer {
+    let frames = TARGET_RATE as usize * seconds;
     SampleBuffer {
         sample_rate: TARGET_RATE,
         channels: 2,
@@ -49,7 +51,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         b.iter(|| decode_file(&wav, TARGET_RATE))
     });
 
-    let buffer = long_buffer();
+    let buffer = stereo_buffer(PEAK_SECONDS);
     criterion.bench_function("peaks_5min_stereo", |b| b.iter(|| compute_peaks(&buffer)));
 
     // Uses FEATHERDAW_CACHE_DIR; the key is the temp file, so each run adds one entry.
@@ -57,6 +59,10 @@ fn main() -> Result<(), Box<dyn Error>> {
     cache.get_or_compute(&wav, &buffer)?;
     criterion.bench_function("peaks_cached_load_5min", |b| {
         b.iter(|| cache.get_or_compute(&wav, &buffer))
+    });
+    let clip = stereo_buffer(STRETCH_SECONDS);
+    criterion.bench_function("stretch_8s_stereo", |b| {
+        b.iter(|| time_stretch(&clip, STRETCH_RATIO))
     });
     criterion.final_summary();
     Ok(())

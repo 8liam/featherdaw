@@ -212,6 +212,7 @@ fn old_clip_json_without_settings_loads_with_defaults() {
             stretch: ClipStretch::Ratio { ppm: 1_500_000 },
             reverse: true,
             varispeed: true,
+            source_bpm_milli: 174_000,
             ..AudioClipParams::default()
         },
     };
@@ -368,4 +369,46 @@ fn every_curve_has_its_gain_at_known_fade_positions() {
         assert!((at_out - gain).abs() < 1e-6, "{curve:?} out: {at_out}");
         assert_eq!(fades_gain(fades(curve), 200.0, 400.0), 1.0);
     }
+}
+
+#[test]
+fn fades_are_exact_at_both_ends_for_every_curve() {
+    for curve in CURVES {
+        let fades = ClipFades {
+            fade_in: Tick(48),
+            fade_out: Tick(96),
+            fade_in_curve: curve,
+            fade_out_curve: curve,
+        };
+        assert_eq!(fades_gain(fades, 0.0, 384.0), 0.0, "{curve:?} start");
+        assert_eq!(fades_gain(fades, 48.0, 384.0), 1.0, "{curve:?} full");
+        assert_eq!(fades_gain(fades, 288.0, 384.0), 1.0, "{curve:?} hold");
+        assert_eq!(fades_gain(fades, 384.0, 384.0), 0.0, "{curve:?} end");
+        assert_eq!(fade_gain(curve, 1.0), 1.0, "{curve:?}");
+    }
+}
+
+#[test]
+fn following_the_tempo_remembers_the_source_tempo() {
+    let mut audio = AudioClipParams::default();
+    assert!(!audio.set_follow_tempo(true), "no tempo known");
+    assert!(audio.is_default());
+    audio.set_source_bpm(Bpm(174.0));
+    assert!(!audio.follows_tempo());
+    assert_eq!(audio.time_ratio(Bpm(87.0)), 1.0);
+    assert!(audio.set_follow_tempo(true));
+    assert_eq!(audio.time_ratio(Bpm(87.0)), 2.0);
+    // Correcting the tempo of a following clip restretches it.
+    audio.set_source_bpm(Bpm(87.0));
+    assert_eq!(audio.time_ratio(Bpm(87.0)), 1.0);
+    assert!(audio.set_follow_tempo(false));
+    assert_eq!(audio.stretch, ClipStretch::Off);
+    assert_eq!(audio.source_bpm(), Some(Bpm(87.0)));
+    // A clip saved before the source tempo had its own field keeps it too.
+    let mut old = AudioClipParams {
+        stretch: ClipStretch::from_source_tempo(Bpm(100.0)),
+        ..AudioClipParams::default()
+    };
+    old.set_stretch(ClipStretch::from_ratio(2.0));
+    assert_eq!(old.source_bpm(), Some(Bpm(100.0)));
 }

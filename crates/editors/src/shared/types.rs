@@ -238,6 +238,8 @@ pub(super) enum Mode {
         item: Item,
         edge: crate::playlist::fades::FadeEdge,
     },
+    /// Dragging an audio clip's gain handle.
+    Gain(Item),
 }
 
 #[derive(Default)]

@@ -75,3 +75,52 @@ fn empty_audio_stays_empty() {
     };
     assert_eq!(time_stretch(&empty, 2.0).frames, 0);
 }
+
+#[test]
+fn a_loop_fits_the_target_tempo_within_one_sample() {
+    // Four bars of 4/4: 16 beats.
+    let beats = 16.0;
+    for (source_bpm, target_bpm) in [(174.0, 140.0), (120.0, 128.0), (87.0, 174.0)] {
+        let length = |bpm: f64| beats * 60.0 / bpm * f64::from(RATE);
+        let source = sine(220.0, (length(source_bpm) / f64::from(RATE)) as f32, 1);
+        let stretched = time_stretch(&source, source_bpm / target_bpm);
+        let error = (stretched.frames as f64 - length(target_bpm)).abs();
+        assert!(error <= 1.0, "{source_bpm} to {target_bpm}: off by {error}");
+    }
+}
+
+#[test]
+fn both_ends_of_a_stretch_keep_their_level() {
+    let frames = RATE as usize / 2;
+    let steady = SampleBuffer {
+        sample_rate: RATE,
+        channels: 1,
+        frames,
+        data: vec![0.5; frames].into_boxed_slice(),
+    };
+    for ratio in [0.5, 0.8, 1.25, 2.0, 4.0] {
+        let stretched = time_stretch(&steady, ratio);
+        let worst = stretched
+            .data
+            .iter()
+            .map(|sample| (sample - 0.5).abs())
+            .fold(0.0, f32::max);
+        assert!(worst < 1e-4, "ratio {ratio}: off by {worst}");
+    }
+}
+
+#[test]
+fn stretching_adds_no_clicks() {
+    let source = sine(220.0, 1.0, 1);
+    // The steepest a 220 Hz sine at half level moves in one frame.
+    let steepest = 0.5 * TAU * 220.0 / RATE as f32;
+    for ratio in [0.7, 1.2, 1.9] {
+        let stretched = time_stretch(&source, ratio);
+        let jump = stretched
+            .data
+            .windows(2)
+            .map(|pair| (pair[1] - pair[0]).abs())
+            .fold(0.0, f32::max);
+        assert!(jump < steepest * 1.5, "ratio {ratio}: jump {jump}");
+    }
+}

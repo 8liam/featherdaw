@@ -433,6 +433,12 @@ fn live_mode_talks_to_the_app_and_falls_back_when_it_quits() {
         json!({"clip": audio, "varispeed": true, "reverse": true}),
     );
     assert_eq!(tape["clip"]["audio"]["varispeed"], true, "{tape}");
+    let following = client.call(
+        "set_audio_clip_stretch",
+        json!({"clip": audio, "source_bpm": 100.0, "follow_tempo": true}),
+    );
+    let settings = &following["clip"]["audio"];
+    assert_eq!(settings["stretch"]["source_bpm"], 100.0, "{following}");
     assert_eq!(tape["clip"]["audio"]["reverse"], true);
     let resampled = client.call(
         "set_audio_clip_stretch",

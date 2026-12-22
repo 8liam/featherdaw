@@ -13,6 +13,7 @@ use super::{Editor, Item, Kind, Layout};
 use crate::piano_roll::config::{
     GHOST_ALPHA, NOTE_LABEL_MIN_WIDTH, SCALE_OUT_ALPHA, SCALE_ROOT_ALPHA,
 };
+use crate::playlist::gain as playlist_gain;
 use crate::playlist::ruler::{RulerMode, format_time, time_marks, time_step};
 use crate::shared::{
     config::*,
@@ -635,6 +636,10 @@ impl Editor {
                             crate::playlist::fades::paint(
                                 &clip, fades, bounds, body, visible, ink, window,
                             );
+                            playlist_gain::paint(&clip, bounds, visible, ink, window);
+                            if let Some((text, place)) = playlist_gain::label(&clip, visible) {
+                                labels.push(Label::new(text, place, ink));
+                            }
                         }
                     }
                 }

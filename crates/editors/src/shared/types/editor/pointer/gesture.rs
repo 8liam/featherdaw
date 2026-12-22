@@ -195,6 +195,14 @@ impl Editor {
                     self.preview.hidden.insert(item.id());
                 }
             }
+            Mode::Gain(item) => {
+                if let Item::Clip { clip, row } = *item {
+                    let up = f32::from(origin.y - position.y);
+                    let clip = crate::playlist::gain::dragged(clip, up);
+                    self.preview.items = vec![Item::Clip { clip, row }];
+                    self.preview.hidden.insert(item.id());
+                }
+            }
         }
         gesture.last = position;
         self.gesture = Some(gesture);
@@ -410,23 +418,28 @@ impl Editor {
             }
             Mode::RulerSelect { .. } => self.set_loop_region(loop_region, cx),
             Mode::Slip(original) => {
-                let items: Vec<_> = items.into_iter().filter(|item| *item != original).collect();
-                self.apply_items(
-                    crate::playlist::config::SLIP,
-                    vec![(Change::Replace, items)],
-                    cx,
-                );
+                self.replace_changed(crate::playlist::config::SLIP, original, items, cx);
             }
             Mode::Fade { item: original, .. } => {
-                let items: Vec<_> = items.into_iter().filter(|item| *item != original).collect();
-                self.apply_items(
-                    crate::playlist::config::FADE,
-                    vec![(Change::Replace, items)],
-                    cx,
-                );
+                self.replace_changed(crate::playlist::config::FADE, original, items, cx);
+            }
+            Mode::Gain(original) => {
+                self.replace_changed(crate::playlist::config::GAIN, original, items, cx);
             }
         }
         self.redraw(cx);
+    }
+
+    /// Replaces the items that differ from `original` as one undo step.
+    pub(super) fn replace_changed(
+        &mut self,
+        label: &'static str,
+        original: Item,
+        items: Vec<Item>,
+        cx: &mut Context<Self>,
+    ) {
+        let items: Vec<_> = items.into_iter().filter(|item| *item != original).collect();
+        self.apply_items(label, vec![(Change::Replace, items)], cx);
     }
 
     fn draw_label(&self) -> &'static str {
