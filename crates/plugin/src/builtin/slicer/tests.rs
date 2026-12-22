@@ -52,6 +52,7 @@ fn note(key: u8) -> NoteEvent {
         channel: 0,
         note_id: None,
         glide: Default::default(),
+        fine_pitch: 0.0,
     }
 }
 
@@ -144,8 +145,28 @@ fn cut_itself_fades_the_last_slice_out() {
 }
 
 #[test]
-fn stays_finite_and_within_budget_with_every_voice() {
+fn stays_finite_with_every_voice() {
     let mut slicer = slicer();
+    slicer.set_param(ParamId(CUT as u32), 0.0);
+    for slice in 0..4 {
+        slicer.set_param(ParamId(BANK.id(slice, PITCH) as u32), -24.0);
+    }
+    let events: Vec<Event> = (0..16)
+        .map(|index| on(index * 64, 60 + (index % 4) as u8))
+        .collect();
+    let seconds = 2;
+    let [left, right] = render(&mut slicer, RATE as usize * seconds, &events);
+    assert!(left.iter().chain(&right).all(|sample| sample.is_finite()));
+    assert!(left.iter().any(|sample| *sample != 0.0));
+}
+
+#[test]
+#[ignore = "wall-clock CPU budget, unreliable on a loaded machine: run with `cargo test -p studio-plugin --release -- --ignored`"]
+fn renders_every_voice_within_budget() {
+    let mut slicer = slicer();
+    for slice in 0..4 {
+        set(&mut slicer, shape_id(slice, STRETCH), 4.0);
+    }
     slicer.set_param(ParamId(CUT as u32), 0.0);
     for slice in 0..4 {
         slicer.set_param(ParamId(BANK.id(slice, PITCH) as u32), -24.0);
@@ -241,7 +262,9 @@ fn old_projects_render_as_before() {
         SLICE * 3,
         &[on(0, 60), on(3_000, 61), on(7_000, 62)],
     );
-    assert_eq!(hash(&output), 0x826b_62e5_b2fc_8ad1);
+    // Recorded with the 1.5 ms fade into each slice's end. Without that fade
+    // the output still hashes to 0x826b_62e5_b2fc_8ad1, as before chop mode.
+    assert_eq!(hash(&output), 0xaa072a3cc8241931);
 }
 
 /// A slicer playing one slice of `frames` from `wave`, attack at its least.
@@ -380,4 +403,260 @@ fn chop_voices_stay_finite_and_ids_keep_their_names() {
     assert_eq!(name(CHOP), "Chop Mode");
     assert_eq!(name(chop_id(0, FINE)), "Slice 1 Fine");
     assert_eq!(name(chop_id(MAX_SLICES - 1, FORMANT)), "Slice 64 Formant");
+}
+
+#[test]
+fn fine_pitch_plays_a_slice_half_a_semitone_up() {
+    use crate::builtin::probe::{assert_half_semitone_up, detuned};
+    let length = RATE as usize;
+    let sample = || Sample {
+        rate: f64::from(RATE),
+        frames: (0..length)
+            .map(|frame| {
+                let value = (std::f64::consts::TAU * 440.0 * frame as f64 / f64::from(RATE)).sin();
+                [value as f32 * 0.5; 2]
+            })
+            .collect(),
+    };
+    let layout = SlicerLoop::new(Path::new("/loops/sine.wav"), RATE, length as u64, &[0]);
+    let play = |cents: f32| {
+        let mut slicer = Slicer::new(Some(sample()), Some(&layout), descriptors());
+        slicer.prepare(&SETUP);
+        let event = Event {
+            offset: 0,
+            kind: EventKind::NoteOn(detuned(60, cents)),
+        };
+        let [left, _] = render(&mut slicer, length / 2, &[event]);
+        left[length / 8..].to_vec()
+    };
+    assert_half_semitone_up(&play(0.0), &play(50.0), 440.0);
+}
+
+/// Largest step between neighbouring samples of `output`.
+fn largest_step(output: &[f32]) -> f32 {
+    output
+        .windows(2)
+        .map(|pair| (pair[1] - pair[0]).abs())
+        .fold(0.0, f32::max)
+}
+
+#[test]
+fn slices_start_on_the_notes_own_frame() {
+    // A slowly rising source, so any shift of a frame shows.
+    let frames = 4 * SLICE;
+    let wave = |frame: usize| 0.1 + 0.4 * frame as f32 / frames as f32;
+    for (slice, offset) in [(0_usize, 0_u32), (1, 1), (2, 255), (3, 1_777)] {
+        for stretch in [1.0, 2.0] {
+            let mut slicer = one_slice(frames, wave);
+            slicer.regions = (0..4)
+                .map(|index| (index * SLICE, (index + 1) * SLICE))
+                .collect();
+            slicer.keys = key_table(None, 4);
+            set(&mut slicer, shape_id(slice, STRETCH), stretch);
+            let [left, _] = render(&mut slicer, SLICE, &[on(offset, 60 + slice as u8)]);
+            let offset = offset as usize;
+            assert!(left[..offset].iter().all(|sample| *sample == 0.0));
+            assert!(left[offset] > 0.0, "slice {slice} is late");
+            // Past the attack the output is the source, frame for frame.
+            for at in [100, 500, 900] {
+                let expected = f64::from(wave(slice * SLICE + at)) * 0.85;
+                let got = level(left[offset + at]);
+                assert!(
+                    (got - expected).abs() < 1e-6,
+                    "slice {slice}, frame {at}: {got} vs {expected}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn slice_ends_and_cuts_do_not_click() {
+    // Constant levels: the slice edges are the only steps there are, and the
+    // shortest fade, 1 ms, moves by at most 1/48 of the level a frame.
+    let limit = 0.45 / 48.0;
+    for (reverse, stretch, pitch) in [
+        (0.0, 1.0, 0.0),
+        (1.0, 1.0, 0.0),
+        (0.0, 1.7, 0.0),
+        (1.0, 0.6, 5.0),
+        (0.0, 1.0, -7.0),
+    ] {
+        let mut slicer = slicer();
+        for slice in 0..4 {
+            set(&mut slicer, BANK.id(slice, REVERSE), reverse);
+            set(&mut slicer, BANK.id(slice, PITCH), pitch);
+            set(&mut slicer, shape_id(slice, STRETCH), stretch);
+        }
+        let whole = render(&mut slicer, 3 * SLICE, &[on(10, 63)]);
+        let cut = render(&mut slicer, 3 * SLICE, &[on(10, 63), on(2_000, 62)]);
+        for output in [&whole[0], &cut[0]] {
+            let step = largest_step(output);
+            assert!(
+                step < limit,
+                "reverse {reverse}, stretch {stretch}, pitch {pitch}: step {step}"
+            );
+            assert_eq!(output[3 * SLICE - 1], 0.0);
+        }
+    }
+}
+
+#[test]
+fn a_slices_own_attack_and_release_replace_the_loops() {
+    let mut slicer = slicer();
+    set(&mut slicer, shape_id(0, SLICE_ATTACK), 50.0);
+    let [left, _] = render(&mut slicer, SLICE, &[on(0, 60)]);
+    // Halfway through a 50 ms attack.
+    assert!((level(left[1_200]) - 0.05 * 0.85).abs() < 1e-3);
+    let [left, _] = render(&mut slicer, SLICE, &[on(0, 61)]);
+    assert!((level(left[1_200]) - 0.2 * 0.85).abs() < 1e-3);
+
+    set(&mut slicer, shape_id(1, SLICE_RELEASE), 5.0);
+    let off = Event {
+        offset: 1_000,
+        kind: EventKind::NoteOff(note(61)),
+    };
+    let [left, _] = render(&mut slicer, SLICE, &[on(0, 61), off]);
+    assert!(left[1_100] > 0.0);
+    assert!(left[1_250..].iter().all(|sample| *sample == 0.0));
+}
+
+#[test]
+fn cut_groups_choke_their_own_slices_only() {
+    let play = |groups: [f64; 2], cut_itself: f64| {
+        let mut slicer = slicer();
+        set(&mut slicer, CUT, cut_itself);
+        set(&mut slicer, shape_id(3, CUT_GROUP), groups[0]);
+        set(&mut slicer, shape_id(0, CUT_GROUP), groups[1]);
+        let [left, _] = render(&mut slicer, SLICE, &[on(0, 63), on(1_000, 60)]);
+        level(left[2_000]) / 0.85
+    };
+    // Slice 4 is at 0.4 and slice 1 at 0.1: 0.1 when choked, 0.5 when not.
+    for (groups, cut_itself, expected) in [
+        ([2.0, 2.0], 0.0, 0.1),
+        ([2.0, 2.0], 1.0, 0.1),
+        ([2.0, 3.0], 1.0, 0.5),
+        ([2.0, 0.0], 1.0, 0.5),
+        ([0.0, 2.0], 1.0, 0.5),
+        ([0.0, 0.0], 0.0, 0.5),
+        ([0.0, 0.0], 1.0, 0.1),
+    ] {
+        let got = play(groups, cut_itself);
+        assert!(
+            (got - expected).abs() < 1e-3,
+            "groups {groups:?}, cut itself {cut_itself}: {got}"
+        );
+    }
+}
+
+#[test]
+fn stretch_changes_the_length_and_keeps_the_pitch() {
+    let frames = RATE as usize / 2;
+    for (stretch, reverse) in [(0.5, 0.0), (1.5, 0.0), (2.0, 1.0)] {
+        let mut slicer = one_slice(frames, tone(440.0, 0.3));
+        set(&mut slicer, shape_id(0, STRETCH), stretch);
+        set(&mut slicer, BANK.id(0, REVERSE), reverse);
+        let length = (frames as f64 * stretch) as usize;
+        let [left, _] = render(&mut slicer, length + 1_000, &[on(0, 60)]);
+        assert!(rms(&left[length - 500..length - 100]) > 0.1);
+        assert!(left[length + 1..].iter().all(|sample| *sample == 0.0));
+        let body = &left[2_000..length - 2_000];
+        let peak = peak_frequency(body, 440.0, 100);
+        assert!((peak / 440.0 - 1.0).abs() < 0.005, "x{stretch}: {peak} Hz");
+        // The grains join in phase: the level holds across every hop.
+        let level = rms(body);
+        for window in body.as_chunks::<480>().0 {
+            let ratio = rms(window) / level;
+            assert!((0.9..1.1).contains(&ratio), "x{stretch}: {ratio}");
+        }
+    }
+}
+
+#[test]
+fn settings_stay_with_their_audio_when_markers_change() {
+    // Moving one marker, splitting slice 2, removing slice 2, recutting.
+    assert_eq!(slice_sources(&[0, 10, 20], &[0, 12, 20]), [0, 1, 2]);
+    assert_eq!(slice_sources(&[0, 10, 20], &[0, 10, 15, 20]), [0, 1, 1, 2]);
+    assert_eq!(slice_sources(&[0, 10, 20], &[0, 20]), [0, 2]);
+    assert_eq!(slice_sources(&[5, 10], &[0, 7, 30]), [0, 0, 1]);
+
+    let mut state = ProcessorState::default();
+    let id = |id: usize| ParamId(id as u32);
+    state.set_param(id(LEVEL), Some(0.5));
+    state.set_param(id(BANK.id(1, PITCH)), Some(3.0));
+    state.set_param(id(chop_id(2, FINE)), Some(20.0));
+    state.set_param(id(shape_id(2, STRETCH)), Some(2.0));
+    move_slice_params(&mut state, &[0, 2]);
+    assert_eq!(state.param(id(LEVEL)), Some(0.5));
+    assert_eq!(state.param(id(BANK.id(1, PITCH))), None);
+    assert_eq!(state.param(id(chop_id(1, FINE))), Some(20.0));
+    assert_eq!(state.param(id(shape_id(1, STRETCH))), Some(2.0));
+    assert_eq!(state.param(id(shape_id(2, STRETCH))), None);
+}
+
+#[test]
+fn newer_banks_come_after_every_older_id() {
+    let all = descriptors();
+    assert_eq!(all.len(), FADE_BASE + MAX_SLICES);
+    assert_eq!(FADE_BASE, 646);
+    assert_eq!(all[fade_id(0, FADE_OUT)].name, "Slice 1 Fade Out");
+    assert_eq!(all[390].name, "Slice 1 Attack");
+    assert_eq!(all[shape_id(63, STRETCH)].name, "Slice 64 Stretch");
+}
+
+#[test]
+fn a_slice_can_end_early_and_fade_out() {
+    let (sample, layout) = steps();
+    let half = (SLICE / 2) as u64;
+    let layout = layout.with_spans(&[(0, half), (SLICE as u64, 2 * SLICE as u64)]);
+    let mut slicer = Slicer::new(Some(sample), Some(&layout), descriptors());
+    slicer.prepare(&SETUP);
+    let [left, _] = render(&mut slicer, SLICE, &[on(0, 60)]);
+    assert!(left[SLICE / 2 - 200] > 0.0);
+    assert!(left[SLICE / 2 + 10..].iter().all(|sample| *sample == 0.0));
+
+    // 25 ms is a quarter of the second slice.
+    set(&mut slicer, fade_id(1, FADE_OUT), 25.0);
+    let [left, _] = render(&mut slicer, SLICE, &[on(0, 61)]);
+    let full = level(left[SLICE / 2]);
+    let faded = level(left[SLICE - SLICE / 8]);
+    assert!((faded / full - 0.5).abs() < 0.01, "{faded} of {full}");
+}
+
+#[test]
+fn a_key_map_repitches_and_moves_with_the_base_key() {
+    let mut slicer = one_slice(RATE as usize, tone(440.0, 0.5));
+    let mut layout = SlicerLoop::new(Path::new("/tone.wav"), RATE, u64::from(RATE), &[0]);
+    let up = layout.map_key(60, 0, 700).unwrap();
+    assert_eq!(up, 61);
+    assert_eq!(layout.map_key(60, 0, 700), Some(up), "mapped once");
+    slicer.keys = key_table(Some(&layout), 1);
+    let [left, _] = render(&mut slicer, 24_000, &[on(0, up)]);
+    let found = peak_frequency(&left[4_000..20_000], 659.3, 300);
+    assert!((found - 659.3).abs() < 3.0, "{found}");
+    set(&mut slicer, SLICER_BASE_KEY.0 as usize, 48.0);
+    slicer.reset();
+    let [left, _] = render(&mut slicer, 4_000, &[on(0, 49)]);
+    assert!(rms(&left[1_000..]) > 0.01);
+}
+
+#[test]
+fn ends_and_keys_survive_a_moved_marker() {
+    let whole = SlicerLoop::new(Path::new("/voice.wav"), RATE, 1_000, &[0]);
+    let mut cut = whole.with_spans(&[(100, 180), (200, 300), (400, 500)]);
+    cut.map_key(60, 1, 100);
+    let moved = cut.with_starts(&[100, 220, 400]);
+    assert_eq!(moved.ends, [180, 300, 500]);
+    assert_eq!(moved.keys, cut.keys);
+    let split = cut.with_starts(&[100, 150, 200, 400]);
+    assert_eq!(split.ends, [150, 200, 300, 500]);
+    assert!(split.keys.is_empty());
+    // Old blobs have neither field and read as before.
+    let old = SlicerLoop::from_blob(&StateBlob(
+        br#"{"path":"/a.wav","sample_rate":48000,"frames":10,"starts":[0,5]}"#.to_vec(),
+    ))
+    .unwrap();
+    assert_eq!((old.slice_end(0), old.slice_end(1)), (5, 10));
+    assert_eq!(old.key_of(60, 1, 0), Some(61));
+    assert_eq!(old.key_of(60, 2, 0), None);
 }

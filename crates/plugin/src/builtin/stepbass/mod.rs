@@ -16,6 +16,7 @@ pub(super) use layout::layout;
 
 use std::f64::consts::PI;
 
+use super::dsp::DcBlocker;
 use super::factory::BuiltinFactory;
 use super::instrument::*;
 use super::segments::{self, Segmented};
@@ -44,7 +45,9 @@ struct Step {
 struct StepBass {
     rate: f64,
     params: [f64; PARAM_COUNT],
-    held: [u8; HELD_KEYS],
+    /// Held keys, oldest first, each with the pitch it plays at (its key
+    /// plus its fine pitch).
+    held: [(u8, f64); HELD_KEYS],
     held_len: usize,
     /// The block's transport and the frame within the block being rendered.
     transport: TransportInfo,
@@ -69,6 +72,8 @@ struct StepBass {
     feedback: f64,
     /// Pitch bend in semitones.
     bend: f64,
+    /// Removes the offset the saturating ladder leaves on a saw.
+    dc: DcBlocker,
     /// Absolute frame of each note start, for the timing tests.
     #[cfg(test)]
     onsets: Vec<usize>,
@@ -81,7 +86,7 @@ impl StepBass {
         Self {
             rate: DEFAULT_RATE,
             params: defaults(&SPECS),
-            held: [0; HELD_KEYS],
+            held: [(0, 0.0); HELD_KEYS],
             held_len: 0,
             transport: TransportInfo::default(),
             cursor: 0,
@@ -101,6 +106,7 @@ impl StepBass {
             ladder: [0.0; 4],
             feedback: 0.0,
             bend: 0.0,
+            dc: dc_blocker(DEFAULT_RATE),
             #[cfg(test)]
             onsets: Vec::with_capacity(64),
             #[cfg(test)]
@@ -122,24 +128,24 @@ impl StepBass {
         }
     }
 
-    fn last_key(&self) -> Option<u8> {
+    fn last_key(&self) -> Option<(u8, f64)> {
         self.held_len.checked_sub(1).map(|last| self.held[last])
     }
 
-    fn press(&mut self, key: u8) {
+    fn press(&mut self, key: u8, pitch: f64) {
         self.remove(key);
         if self.held_len == HELD_KEYS {
             self.held.copy_within(1.., 0);
             self.held_len -= 1;
         }
-        self.held[self.held_len] = key;
+        self.held[self.held_len] = (key, pitch);
         self.held_len += 1;
     }
 
     fn remove(&mut self, key: u8) {
         if let Some(at) = self.held[..self.held_len]
             .iter()
-            .position(|&held| held == key)
+            .position(|&(held, _)| held == key)
         {
             self.held.copy_within(at + 1..self.held_len, at);
             self.held_len -= 1;
@@ -167,7 +173,7 @@ impl StepBass {
 
     fn note_on(&mut self, note: NoteEvent) {
         let legato = self.held_len > 0;
-        self.press(note.key);
+        self.press(note.key, note.pitch());
         if self.sequencing() {
             if !legato {
                 self.last_step = None;
@@ -175,15 +181,11 @@ impl StepBass {
             }
             return;
         }
-        self.trigger(
-            f64::from(note.key),
-            note.velocity >= ACCENT_VELOCITY,
-            legato,
-        );
+        self.trigger(note.pitch(), note.velocity >= ACCENT_VELOCITY, legato);
     }
 
     fn note_off(&mut self, note: NoteEvent) {
-        let was = self.last_key();
+        let was = self.last_key().map(|(key, _)| key);
         self.remove(note.key);
         match self.last_key() {
             None => {
@@ -191,17 +193,25 @@ impl StepBass {
                 self.last_step = None;
                 self.current = None;
             }
-            Some(key) if !self.sequencing() && was == Some(note.key) => {
-                self.trigger(f64::from(key), false, true);
+            Some((_, pitch)) if !self.sequencing() && was == Some(note.key) => {
+                self.trigger(pitch, false, true);
             }
             Some(_) => {}
         }
     }
 
+    /// Forgets every held key and closes the gate.
+    fn release_all(&mut self) {
+        self.held_len = 0;
+        self.gate = false;
+        self.last_step = None;
+        self.current = None;
+    }
+
     /// Advances the sequencer by one frame, starting or ending notes on the
     /// step grid.
     fn sequence(&mut self) {
-        let Some(root) = self.last_key() else {
+        let Some((_, root)) = self.last_key() else {
             return;
         };
         let per_frame = self.tempo / SECONDS_PER_MINUTE / self.rate;
@@ -223,7 +233,7 @@ impl StepBass {
                 .current
                 .is_some_and(|previous| previous.on && previous.slide);
             if step.on {
-                self.trigger(f64::from(root) + step.note, step.accent, tied);
+                self.trigger(root + step.note, step.accent, tied);
             } else {
                 self.gate = false;
             }
@@ -241,7 +251,8 @@ impl StepBass {
         }
     }
 
-    /// One frame of the voice.
+    /// One frame of the voice before the amp envelope, which `render`
+    /// applies after the output stage; zero once the envelope has closed.
     fn voice(&mut self) -> f64 {
         if self.sliding {
             let time = self.params[SLIDE] * 0.001 * self.rate;
@@ -257,6 +268,7 @@ impl StepBass {
         if self.amp == 0.0 {
             self.ladder = [0.0; 4];
             self.feedback = 0.0;
+            self.dc.reset();
             return 0.0;
         }
         let step = (hz(self.pitch + self.bend) / self.rate).min(0.45);
@@ -290,8 +302,14 @@ impl StepBass {
         }
         self.feedback = signal;
         let compensation = 1.0 + 0.25 * resonance;
-        signal * compensation * self.amp * (1.0 + self.accent * ACCENT_LEVEL) * OUTPUT_GAIN
+        signal * compensation * (1.0 + self.accent * ACCENT_LEVEL) * OUTPUT_GAIN
     }
+}
+
+fn dc_blocker(rate: f64) -> DcBlocker {
+    let mut dc = DcBlocker::new();
+    dc.set_rate(rate);
+    dc
 }
 
 impl Segmented for StepBass {
@@ -299,13 +317,9 @@ impl Segmented for StepBass {
         match *event {
             EventKind::NoteOn(note) => self.note_on(note),
             EventKind::NoteOff(note) => self.note_off(note),
-            EventKind::AllNotesOff => {
-                self.held_len = 0;
-                self.gate = false;
-                self.last_step = None;
-                self.current = None;
-            }
+            EventKind::AllNotesOff => self.release_all(),
             EventKind::Param { id, value } => self.set_param(id, value),
+            EventKind::NoteExpression(_) => {}
             EventKind::PitchBend { value, .. } => self.bend = bend_semitones(value),
         }
     }
@@ -316,7 +330,13 @@ impl Segmented for StepBass {
             if self.sequencing() {
                 self.sequence();
             }
-            *left = output(self.voice() * level);
+            let voice = self.voice();
+            // The saturating ladder and output stage turn the asymmetric
+            // saw into an offset; the blocker removes it before the amp
+            // envelope, so a released note still ends in exact silence.
+            // Removing the offset can push a clipped wave past full scale.
+            let shaped = self.dc.process(output(voice * level)).clamp(-1.0, 1.0);
+            *left = shaped * self.amp as f32;
             *right = *left;
             self.cursor += 1;
             #[cfg(test)]
@@ -330,6 +350,7 @@ impl Segmented for StepBass {
 impl Processor for StepBass {
     fn prepare(&mut self, setup: &ProcessSetup) {
         self.rate = f64::from(setup.sample_rate.max(1));
+        self.dc = dc_blocker(self.rate);
     }
 
     fn reset(&mut self) {
@@ -338,9 +359,16 @@ impl Processor for StepBass {
         *self = Self::new();
         self.params = params;
         self.rate = rate;
+        self.dc = dc_blocker(rate);
     }
 
     fn process(&mut self, block: &mut ProcessBlock<'_>) {
+        // Keys held when the transport stops were the song's, or live keys
+        // the host releases on stop. Should a note off go missing, the
+        // pattern must not keep looping on its own while stopped.
+        if self.transport.playing && !block.transport.playing {
+            self.release_all();
+        }
         self.transport = block.transport;
         if block.transport.tempo > 0.0 {
             self.tempo = block.transport.tempo;

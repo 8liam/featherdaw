@@ -9,8 +9,8 @@ pub const DB_PER_AMPLITUDE_DECADE: f32 = 20.0;
 pub const CONFIG_DIR_ENV: &str = "FEATHERDAW_CONFIG_DIR";
 /// Environment variable that overrides the cache directory.
 pub const CACHE_DIR_ENV: &str = "FEATHERDAW_CACHE_DIR";
-/// Name prefix, followed by the process id, of the config directory tests use.
-#[cfg(feature = "test-support")]
+/// Name prefix, followed by random characters, of the config directory tests use.
+#[cfg(any(test, feature = "test-support"))]
 pub const TEST_CONFIG_DIR_PREFIX: &str = "featherdaw-test-config-";
 /// Folder created inside the platform config and cache directories.
 pub const APP_DIR_NAME: &str = "featherdaw";

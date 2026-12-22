@@ -5,7 +5,6 @@
 
 use std::error::Error;
 use std::sync::Arc;
-use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 use studio_core::{
@@ -75,6 +74,8 @@ fn drums(rate: u32, gain: f32) -> RenderSong {
                     release: studio_core::DEFAULT_NOTE_RELEASE,
                     pan: 0.0,
                     glide: Default::default(),
+                    fine_pitch: 0.0,
+                    curve: None,
                 })
         })
         .collect();
@@ -118,10 +119,13 @@ fn drums(rate: u32, gain: f32) -> RenderSong {
         .chain(std::iter::repeat_n(strip, 3))
         .collect(),
         song_length: Tick::ZERO,
+        loop_region: None,
+        markers: Vec::new(),
         automation: Vec::new(),
         tempo_map: Default::default(),
         clip_buffers: Vec::new(),
         controllers: Vec::new(),
+        curves: Vec::new(),
     }
 }
 
@@ -151,7 +155,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     ))))?;
     handle.send(EngineCommand::Play)?;
 
-    let device_error = handle.device_error_flag();
+    let signals = handle.signals();
     let started = Instant::now();
     let mut worst_load = 0.0_f32;
     while started.elapsed() < play_for {
@@ -162,13 +166,13 @@ fn main() -> Result<(), Box<dyn Error>> {
     let state = handle.latest_state();
     println!(
         "playhead {} ticks, master peak {:.3}, cpu load {:.2}% (worst {:.2}%), xruns {}, \
-         device error {}",
+         device fault {:?}",
         state.playhead.0,
         state.meters[0].left,
         state.cpu_load * 100.0,
         worst_load * 100.0,
         state.xruns,
-        device_error.load(Ordering::Acquire),
+        signals.take_fault(),
     );
     handle.send(EngineCommand::Stop)?;
     std::thread::sleep(POLL);

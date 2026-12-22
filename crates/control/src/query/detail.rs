@@ -1,6 +1,8 @@
 //! Detailed views of one pattern, mixer track or automation envelope.
 
-use studio_core::{AutomationId, EditError, MixerTrackIndex, PatternId, Project};
+use studio_core::{
+    AutomationId, EditError, ExpressionKind, MixerTrackIndex, Note, PatternId, Project,
+};
 
 use super::snapshot::effect_summary;
 use crate::error::ControlError;
@@ -33,10 +35,27 @@ pub(super) fn pattern(project: &Project, id: PatternId) -> Result<PatternDetail,
                         mod_y: note.expr.mod_y,
                         glide: note.expr.glide.into(),
                         color: note.expr.color.0,
+                        fine_pitch: note.expr.fine_pitch,
+                        group: note.expr.group,
+                        accent: note.expr.accent,
+                        bend: curve(note, ExpressionKind::Bend),
+                        pressure: curve(note, ExpressionKind::Pressure),
+                        timbre: curve(note, ExpressionKind::Timbre),
                     })
                     .collect(),
             })
             .collect(),
+    })
+}
+
+/// One curve of `note` as (ticks after the start, value) points.
+fn curve(note: &Note, kind: ExpressionKind) -> Vec<(u64, f32)> {
+    note.expr.curves.as_ref().map_or_else(Vec::new, |curves| {
+        curves
+            .points(kind)
+            .iter()
+            .map(|point| (point.at.0, point.value))
+            .collect()
     })
 }
 
@@ -115,11 +134,27 @@ pub(super) fn automation(
 }
 
 /// Whether the item an automation or controller target names still exists.
+/// Whether a controller link's target is still in the project.
+pub(super) fn link_target_exists(project: &Project, target: studio_core::LinkTarget) -> bool {
+    use studio_core::{LinkAction, LinkTarget};
+    match target {
+        LinkTarget::Value(target) => target_exists(project, target),
+        LinkTarget::Action(LinkAction::MixerSend { track, to }) => {
+            project.mixer_track(track).is_some() && project.mixer_track(to).is_some()
+        }
+        LinkTarget::Action(LinkAction::Transport(_)) => true,
+    }
+}
+
 pub(super) fn target_exists(project: &Project, target: studio_core::AutomationTarget) -> bool {
     use studio_core::AutomationTarget;
     match target {
         AutomationTarget::Channel { channel, .. } => project.channel(channel).is_some(),
         AutomationTarget::MixerTrack { track, .. } => project.mixer_track(track).is_some(),
+        AutomationTarget::SendLevel { track, to } => project
+            .mixer_track(track)
+            .is_some_and(|strip| strip.sends.iter().any(|send| send.to == to)),
+        AutomationTarget::EffectSlot { slot, .. } => project.effect(slot).is_some(),
         AutomationTarget::Processor { owner, .. } => project.processor(owner).is_some(),
         AutomationTarget::Tempo => true,
     }

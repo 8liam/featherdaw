@@ -56,6 +56,13 @@ pub(crate) const STEREO: u64 = 0x3;
 /// Event types.
 pub(crate) const NOTE_ON: u16 = 0;
 pub(crate) const NOTE_OFF: u16 = 1;
+pub(crate) const POLY_PRESSURE: u16 = 3;
+pub(crate) const NOTE_EXPRESSION_VALUE: u16 = 4;
+/// Predefined note expression ids (`kTuningTypeID`, `kBrightnessTypeID`).
+pub(crate) const EXPRESSION_TUNING: u32 = 2;
+pub(crate) const EXPRESSION_BRIGHTNESS: u32 = 5;
+/// Semitones a tuning expression spans, from 0.0 to 1.0 with 0.5 in tune.
+pub(crate) const EXPRESSION_TUNING_SPAN: f64 = 240.0;
 /// Media types and bus directions.
 pub(crate) const MEDIA_AUDIO: i32 = 0;
 pub(crate) const MEDIA_EVENT: i32 = 1;

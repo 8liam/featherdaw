@@ -1,21 +1,24 @@
 //! Command sending and state access.
 
+use std::collections::HashMap;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
 use gpui::{Context, Entity, EventEmitter, Task};
 use studio_core::{
     AutomationTarget, EngineCommand, EngineControl, EngineState, PlayMode, ProcessorKey, SamplePool,
 };
+use studio_engine::{StreamFault, StreamSignals};
+use studio_plugin::chain::CableEnds;
+use studio_plugin::config::MIN_SAMPLE_RATE;
 use studio_plugin::{ParamId, ProcessSetup, Registry};
-use studio_project::ProcessorHost;
+use studio_project::{PendingStretch, ProcessorHost};
 
 use super::config::{
-    ACTIVE_POLL_INTERVAL, DEFAULT_SAMPLE_RATE, DEVICE_ERROR_MESSAGE, DROP_WARNING_INTERVAL,
-    IDLE_POLL_INTERVAL, MAX_BLOCK_FRAMES, NO_MONITOR_ROUTES,
+    ACTIVE_POLL_INTERVAL, DEFAULT_SAMPLE_RATE, DROP_WARNING_INTERVAL, IDLE_POLL_INTERVAL,
+    MAX_BLOCK_FRAMES, NO_MONITOR_ROUTES, STALL_TIMEOUT,
 };
-use super::types::{AutomationCapture, EngineBridge, EngineHealth};
+use super::types::{AutomationCapture, EngineBridge, EngineHealth, Resume, ResumePoint, Stretch};
 use crate::app_state::AppState;
 use crate::project_store::ProjectStore;
 use crate::types::{ChangeScope, EngineEvent, ProjectEvent};
@@ -23,9 +26,10 @@ use crate::workspace_state::WorkspaceState;
 
 impl EventEmitter<EngineEvent> for EngineBridge {}
 
+/// A device that reports a nonsense rate still gets processors that run.
 fn setup(sample_rate: u32) -> ProcessSetup {
     ProcessSetup {
-        sample_rate,
+        sample_rate: sample_rate.max(MIN_SAMPLE_RATE),
         max_block_frames: MAX_BLOCK_FRAMES,
     }
 }
@@ -44,6 +48,10 @@ impl EngineBridge {
                 ProjectEvent::Changed(ChangeScope::Info) | ProjectEvent::Saved => {}
                 // Compiled on the next tick, once for any number of edits.
                 ProjectEvent::Changed(_) | ProjectEvent::Loaded => {
+                    if matches!(event, ProjectEvent::Loaded) {
+                        // Keys mean other instruments now.
+                        bridge.loading.clear();
+                    }
                     bridge.mark_song_dirty();
                     // Without an engine nothing ticks, but editors still need
                     // the instances' parameter lists.
@@ -60,10 +68,11 @@ impl EngineBridge {
             }),
         ];
         let poll = engine.is_some().then(|| Self::poll(cx));
-        let processors = ProcessorHost::new(
+        let mut processors = ProcessorHost::new(
             Arc::new(Registry::with_builtins()),
             setup(DEFAULT_SAMPLE_RATE),
         );
+        processors.defer_analysis();
         let mut bridge = Self {
             engine,
             state: EngineState::default(),
@@ -72,15 +81,25 @@ impl EngineBridge {
             project: project.clone(),
             workspace: workspace.clone(),
             song_dirty: true,
+            crashed: Vec::new(),
             sent_mode: None,
             sent_pattern: None,
-            device_error: None,
+            signals: None,
+            attached_at: Instant::now(),
+            stalled: false,
+            resume: None,
+            earlier_xruns: 0,
+            missing_device: None,
             device_name: None,
             last_callback: None,
             dropped: 0,
             last_drop_warning: None,
             automation_capture: None,
+            last_tweaked: None,
             sent_monitor_routes: NO_MONITOR_ROUTES,
+            stretching: None,
+            analyses: Vec::new(),
+            loading: HashMap::new(),
             _poll: poll,
             _subscriptions: subscriptions,
         };
@@ -103,6 +122,15 @@ impl EngineBridge {
         let Some(engine) = self.engine.as_mut() else {
             return;
         };
+        match &command {
+            EngineCommand::Stop | EngineCommand::Pause => self.resume = None,
+            EngineCommand::SetPosition(position) => {
+                if let Some(resume) = &mut self.resume {
+                    resume.point.position = *position;
+                }
+            }
+            _ => {}
+        }
         // Previews arrive while stopped, so memory must not wait for a tick.
         engine.collect_garbage();
         self.try_send(command);
@@ -110,16 +138,26 @@ impl EngineBridge {
 
     /// Starts playback with the current project and transport settings.
     pub fn play(&mut self, cx: &mut Context<Self>) {
-        if self.engine.is_some() && self.sync_song_and_transport(cx) {
+        if self.engine.is_some() && self.sync_song_and_transport(Stretch::Inline, cx) {
             self.send(EngineCommand::Play);
         }
     }
 
     /// Enters recording after the current song and transport settings are queued.
-    pub fn start_recording(&mut self, count_in: bool, cx: &mut Context<Self>) -> bool {
+    /// `count_in_bars` of 0 starts at once; `loop_song` keeps song
+    /// playback looping over the time selection while it records.
+    pub fn start_recording(
+        &mut self,
+        count_in_bars: u8,
+        loop_song: bool,
+        cx: &mut Context<Self>,
+    ) -> bool {
         self.engine.is_some()
-            && self.sync_song_and_transport(cx)
-            && self.try_send(EngineCommand::StartRecording { count_in })
+            && self.sync_song_and_transport(Stretch::Inline, cx)
+            && self.try_send(EngineCommand::StartRecording {
+                count_in_bars,
+                loop_song,
+            })
     }
 
     /// The most recent callback state, without emitting UI events.
@@ -162,13 +200,72 @@ impl EngineBridge {
         cx.notify();
     }
 
+    /// Starts an instance again from its last state, such as a crashed
+    /// sandboxed plugin. Returns whether there is one.
+    pub fn reload_processor(&mut self, key: ProcessorKey, cx: &mut Context<Self>) -> bool {
+        if !self.processors.reload(key) {
+            return false;
+        }
+        self.song_dirty = true;
+        if self.engine.is_none() {
+            self.sync_processors(cx);
+        }
+        self.check_crashes(cx);
+        cx.notify();
+        true
+    }
+
+    /// Looks for sandboxed plugins that crashed or came back since the last
+    /// call and tells the views. Returns whether one crashed.
+    pub fn check_crashes(&mut self, cx: &mut Context<Self>) -> bool {
+        let mut crashed = Vec::new();
+        let mut new = false;
+        for (key, reason) in self.processors.crashes() {
+            if !self.crashed.contains(&key) {
+                tracing::warn!(?key, %reason, "a sandboxed plugin crashed");
+                new = true;
+            }
+            crashed.push(key);
+        }
+        if new || crashed.len() != self.crashed.len() {
+            cx.emit(EngineEvent::CrashesChanged);
+            cx.notify();
+        }
+        self.crashed = crashed;
+        new
+    }
+
+    /// Sets whether plugins without a sandbox setting of their own run in a
+    /// helper process. Those plugins move there, or back, with their state.
+    pub fn set_sandbox_default(&mut self, on: bool, cx: &mut Context<Self>) {
+        let mut registry = Registry::clone(self.processors.registry());
+        if registry.sandbox_default() != on {
+            registry.set_sandbox_default(on);
+            self.set_registry(Arc::new(registry), cx);
+        }
+    }
+
     /// Live parameter change during a knob drag. Record an `Edit` when the
-    /// gesture ends, so undo gets one step.
+    /// gesture ends, so undo gets one step. A plugin inside a chain is not
+    /// automated itself, so its moves are not kept for automation.
     pub fn set_processor_param(&mut self, key: ProcessorKey, param: ParamId, value: f64) {
+        if let Some(node) = key.node() {
+            if let Some(chain) = self.processors.chain_mut(key) {
+                chain.set_node_param(node, param, value);
+            }
+            return;
+        }
         if let Some(slot) = self.processors.slots().get(key) {
             self.send(EngineCommand::SetProcessorParam { slot, param, value });
         }
         self.touch_automation(AutomationTarget::Processor { owner: key, param }, value);
+    }
+
+    /// Live gain of a cable in a chain during a drag.
+    pub fn set_cable_gain(&mut self, key: ProcessorKey, ends: CableEnds, gain_db: f32) {
+        if let Some(chain) = self.processors.chain_mut(key) {
+            chain.set_cable_gain(ends, gain_db);
+        }
     }
 
     /// Starts keeping control moves made during song playback, for
@@ -182,9 +279,21 @@ impl EngineBridge {
         self.automation_capture.take().unwrap_or_default()
     }
 
-    /// Notes a live control move. It is kept only while automation is
-    /// being captured and the song is playing.
+    /// Notes a live control move made by the user: it becomes the last
+    /// tweaked control, and is recorded as `capture_automation` does.
     pub fn touch_automation(&mut self, target: AutomationTarget, plain: f64) {
+        self.last_tweaked = Some(studio_core::LinkTarget::Value(target));
+        self.capture_automation(target, plain);
+    }
+
+    /// The control the user moved last.
+    pub fn last_tweaked(&self) -> Option<studio_core::LinkTarget> {
+        self.last_tweaked
+    }
+
+    /// Notes a control move. It is kept only while automation is being
+    /// captured and the song is playing.
+    pub fn capture_automation(&mut self, target: AutomationTarget, plain: f64) {
         let time = self.state.playhead;
         let playing = self.state.playing && self.state.mode == PlayMode::Song;
         if let Some(capture) = self.automation_capture.as_mut()
@@ -201,13 +310,43 @@ impl EngineBridge {
     /// Live send level during a knob drag. Record the level with
     /// `ProjectStore::set_mixer_send` when the gesture ends.
     pub fn set_mixer_send_level(&mut self, track: u16, to: u16, level: f32) {
+        self.last_tweaked = Some(studio_core::LinkTarget::Action(
+            studio_core::LinkAction::MixerSend {
+                track: studio_core::MixerTrackIndex(track),
+                to: studio_core::MixerTrackIndex(to),
+            },
+        ));
+        let target = AutomationTarget::SendLevel {
+            track: studio_core::MixerTrackIndex(track),
+            to: studio_core::MixerTrackIndex(to),
+        };
+        self.capture_automation(target, f64::from(level));
         self.send(EngineCommand::SetMixerSendLevel { track, to, level });
     }
 
-    /// Watches `EngineHandle::device_error_flag` and reports it as
-    /// `EngineEvent::DeviceError`.
-    pub fn set_device_error_flag(&mut self, flag: Arc<AtomicBool>) {
-        self.device_error = Some(flag);
+    /// Watches the stream behind the engine and reports what fails as
+    /// `EngineEvent::DeviceFault`. A device that stops asking for audio is
+    /// reported too.
+    pub fn set_stream_signals(&mut self, signals: Arc<StreamSignals>) {
+        self.signals = Some(signals);
+        self.attached_at = Instant::now();
+        self.stalled = false;
+    }
+
+    /// Names the output device from the settings while another one plays in
+    /// its place, for health reports.
+    pub fn set_missing_device(&mut self, name: Option<String>) {
+        self.missing_device = name;
+    }
+
+    /// Underruns since the app started, over every engine.
+    pub fn xruns(&self) -> u32 {
+        self.earlier_xruns.saturating_add(self.state.xruns)
+    }
+
+    /// What the renderer panicked with, after `StreamFault::Panicked`.
+    pub fn take_panic(&self) -> Option<String> {
+        self.signals.as_ref()?.take_panic()
     }
 
     /// Names the output device the engine opened, for health reports.
@@ -225,15 +364,61 @@ impl EngineBridge {
             sample_rate: self.sample_rate,
             since_callback: self.last_callback.map(|at| at.elapsed()),
             master_peak: master.left.max(master.right),
+            xruns: self.xruns(),
+            missing_device: self.missing_device.clone(),
         }
     }
 
-    /// Swaps in a new engine, for "Restart audio". The song, play mode and
-    /// pattern are sent again. Follow with `set_sample_rate` and
-    /// `set_device_error_flag`.
+    /// Lets go of an engine whose stream is about to be closed, and returns
+    /// where playback was. The app runs silently, with the playhead in
+    /// place, until `replace_engine`.
+    pub fn detach_engine(&mut self, cx: &mut Context<Self>) -> ResumePoint {
+        // An engine replaced before it played on is still on its way there.
+        let point = self.resume.take().map_or(
+            ResumePoint {
+                position: self.state.playhead,
+                playing: self.state.playing,
+            },
+            |resume| resume.point,
+        );
+        if self.engine.take().is_none() {
+            return point;
+        }
+        self.earlier_xruns = self.xruns();
+        self.state = EngineState {
+            mode: self.state.mode,
+            playhead: point.position,
+            position_seconds: self.state.position_seconds,
+            tempo: self.state.tempo,
+            ..EngineState::default()
+        };
+        self.signals = None;
+        self.device_name = None;
+        self.last_callback = None;
+        self._poll = None;
+        cx.emit(EngineEvent::TransportChanged);
+        cx.emit(EngineEvent::MetersUpdated);
+        cx.notify();
+        point
+    }
+
+    /// Moves a new engine's playhead to `point`, and plays on from there if
+    /// it was playing, as soon as the engine has the song. Stopping playback
+    /// before that cancels it.
+    pub fn resume_at(&mut self, point: ResumePoint) {
+        self.resume = Some(Resume {
+            point,
+            sent_at: None,
+        });
+    }
+
+    /// Swaps in a new engine. The song, play mode and pattern are sent
+    /// again. Follow with `set_sample_rate` and `set_stream_signals`.
     pub fn replace_engine(&mut self, engine: Box<dyn EngineControl>, cx: &mut Context<Self>) {
+        self.earlier_xruns = self.xruns();
+        self.state.xruns = 0;
         self.engine = Some(engine);
-        self.device_error = None;
+        self.signals = None;
         self.last_callback = None;
         self.song_dirty = true;
         self.processors.reinstall_all();
@@ -258,10 +443,32 @@ impl EngineBridge {
         if self.engine.is_none() {
             return false;
         }
-        self.sync_song_and_transport(cx);
+        if self.sync_song_and_transport(Stretch::Background, cx) {
+            self.resume_playback();
+        }
         self.refresh_state(cx);
         self.check_device(cx);
         self.song_dirty || is_sounding(&self.state)
+    }
+
+    fn resume_playback(&mut self) {
+        let Some(Resume {
+            point,
+            sent_at: None,
+        }) = self.resume
+        else {
+            return;
+        };
+        let callbacks = self
+            .engine
+            .as_mut()
+            .map_or(0, |engine| engine.latest_state().callbacks);
+        if self.try_send(EngineCommand::SetPosition(point.position))
+            && (!point.playing || self.try_send(EngineCommand::Play))
+            && let Some(resume) = &mut self.resume
+        {
+            resume.sent_at = Some(callbacks);
+        }
     }
 
     pub(crate) fn mark_song_dirty(&mut self) {
@@ -308,19 +515,55 @@ impl EngineBridge {
     /// Updates the processor instances and returns the engine commands that
     /// install them.
     fn processor_commands(&mut self, cx: &mut Context<Self>) -> Vec<EngineCommand> {
-        self.processors.sync(self.project.read(cx).project())
+        let commands = self.processors.sync(self.project.read(cx).project());
+        self.analyze_pending(cx);
+        commands
     }
 
     /// Creates the project's processor instances without an engine.
-    fn sync_processors(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn sync_processors(&mut self, cx: &mut Context<Self>) {
         drop(self.processor_commands(cx));
         self.processors.confirm_delivered();
         cx.notify();
     }
 
+    /// Starts stretching, off this thread, the clip buffers the next song
+    /// lacks. Returns whether the song must wait for them. The compile after
+    /// reads the project as it is then, so edits made meanwhile are kept.
+    fn stretch_in_background(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.stretching.is_some() {
+            return true;
+        }
+        let Some(state) = cx.try_global::<AppState>() else {
+            return false;
+        };
+        let pending = studio_project::pending_stretches(
+            self.project.read(cx).project(),
+            state.samples.read(cx).pool(),
+        );
+        if pending.is_empty() {
+            return false;
+        }
+        let work = cx
+            .background_executor()
+            .spawn(async move { pending.into_iter().for_each(PendingStretch::run) });
+        self.stretching = Some(cx.spawn(async move |this, cx| {
+            work.await;
+            let _ = this.update(cx, |bridge, _| {
+                bridge.stretching = None;
+                bridge.song_dirty = true;
+            });
+        }));
+        true
+    }
+
     /// Brings the processors up to date, then compiles the project and swaps
-    /// it in. Stays dirty if the queue is full.
-    fn send_song(&mut self, cx: &mut Context<Self>) {
+    /// it in. Stays dirty if the queue is full, or with `Stretch::Background`
+    /// while clip audio is still being stretched.
+    fn send_song(&mut self, stretch: Stretch, cx: &mut Context<Self>) {
+        if stretch == Stretch::Background && self.stretch_in_background(cx) {
+            return;
+        }
         let commands = self.processor_commands(cx);
         let changed = !commands.is_empty();
         for command in commands {
@@ -354,9 +597,9 @@ impl EngineBridge {
         }
     }
 
-    fn sync_song_and_transport(&mut self, cx: &mut Context<Self>) -> bool {
+    fn sync_song_and_transport(&mut self, stretch: Stretch, cx: &mut Context<Self>) -> bool {
         if self.song_dirty {
-            self.send_song(cx);
+            self.send_song(stretch, cx);
         }
         !self.song_dirty && self.sync_transport(cx)
     }
@@ -393,10 +636,21 @@ impl EngineBridge {
         };
         engine.collect_garbage();
         let next = engine.latest_state();
+        // A callback already running when the commands were sent misses them;
+        // the one after it has them.
+        if let Some(sent_at) = self.resume.and_then(|resume| resume.sent_at)
+            && next.callbacks > sent_at.saturating_add(1)
+        {
+            self.resume = None;
+        }
+        let playhead = self
+            .resume
+            .map_or(next.playhead, |resume| resume.point.position);
         if next.callbacks != self.state.callbacks {
             self.last_callback = Some(Instant::now());
+            self.stalled = false;
         }
-        let moved = next.playhead != self.state.playhead;
+        let moved = playhead != self.state.playhead;
         let transport = next.playing != self.state.playing
             || next.mode != self.state.mode
             || next.recording.map(|take| take.started_at)
@@ -404,6 +658,7 @@ impl EngineBridge {
         let levels = next.meters != self.state.meters
             || next.channel_activity != self.state.channel_activity;
         self.state.clone_from(next);
+        self.state.playhead = playhead;
 
         if transport {
             cx.emit(EngineEvent::TransportChanged);
@@ -418,12 +673,20 @@ impl EngineBridge {
     }
 
     fn check_device(&mut self, cx: &mut Context<Self>) {
-        let failed = self
-            .device_error
-            .as_ref()
-            .is_some_and(|flag| flag.swap(false, Ordering::AcqRel));
-        if failed {
-            cx.emit(EngineEvent::DeviceError(DEVICE_ERROR_MESSAGE.into()));
+        let Some(signals) = &self.signals else {
+            return;
+        };
+        if signals.take_rerouted() {
+            cx.emit(EngineEvent::DeviceRerouted);
+        }
+        let fault = signals.take_fault().or_else(|| {
+            let quiet_since = self.last_callback.unwrap_or(self.attached_at);
+            let stalled = !self.stalled && quiet_since.elapsed() >= STALL_TIMEOUT;
+            stalled.then_some(StreamFault::Stalled)
+        });
+        if let Some(fault) = fault {
+            self.stalled |= fault == StreamFault::Stalled;
+            cx.emit(EngineEvent::DeviceFault(fault));
         }
     }
 }

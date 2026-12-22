@@ -15,6 +15,7 @@ use gpui::{
     StatefulInteractiveElement as _, Styled as _, div, px,
 };
 use studio_plugin::{ParamDescriptor, ProcessorConfig};
+use studio_ui::ThemeColors;
 
 pub(crate) use config::DIALOG_WIDTH;
 use config::*;
@@ -68,15 +69,17 @@ impl ParamEditor {
         &mut self,
         config: &ProcessorConfig,
         params: &[ParamDescriptor],
+        theme: ThemeColors,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let theme = studio_ui::theme(cx).colors;
         let view = View {
             key: self.key,
             config,
             index: ParamIndex::new(params),
             text: param_text(self.key, params.iter().map(|param| param.id), cx),
             theme,
+            palette: Palette::of(theme),
+            live: super::live::LiveParams::of(cx, self.key),
         };
         let state = self.prism;
         let page = match state.page {
@@ -99,10 +102,10 @@ impl ParamEditor {
             .gap(px(GAP))
             .p(px(PADDING))
             .rounded(px(CORNER))
-            .bg(PALETTE.backdrop)
+            .bg(view.palette.backdrop)
             .border_1()
-            .border_color(PALETTE.border)
-            .text_color(PALETTE.text)
+            .border_color(view.palette.border)
+            .text_color(view.palette.text)
             .child(header)
             .child(
                 div()
@@ -128,6 +131,7 @@ impl ParamEditor {
                             title,
                             page == selected,
                             PAGE_TAB_WIDTH,
+                            view.theme,
                         )
                         .h(px(TAB_HEIGHT))
                         .on_click(cx.listener(move |this, _, _, cx| {
@@ -139,7 +143,8 @@ impl ParamEditor {
         let preset = row()
             .items_center()
             .child(
-                button(PREVIOUS_ID, PREVIOUS, false, ROUTE_WIDTH)
+                button(PREVIOUS_ID, PREVIOUS, false, ROUTE_WIDTH, view.theme)
+                    .aria_label(super::config::PREVIOUS_TOOLTIP)
                     .on_click(cx.listener(|this, _, _, cx| this.step(-1, cx))),
             )
             .child(
@@ -148,15 +153,16 @@ impl ParamEditor {
                     .h(px(BUTTON_HEIGHT))
                     .px(px(PADDING))
                     .rounded(px(CORNER / 2.0))
-                    .bg(PALETTE.display)
+                    .bg(view.palette.display)
                     .border_1()
-                    .border_color(PALETTE.border)
+                    .border_color(view.palette.border)
                     .text_xs()
                     .truncate()
                     .child(self.preset_label(view.config)),
             )
             .child(
-                button(NEXT_ID, NEXT, false, ROUTE_WIDTH)
+                button(NEXT_ID, NEXT, false, ROUTE_WIDTH, view.theme)
+                    .aria_label(super::config::NEXT_TOOLTIP)
                     .on_click(cx.listener(|this, _, _, cx| this.step(1, cx))),
             );
         div()
@@ -166,12 +172,12 @@ impl ParamEditor {
             .gap(px(GAP * 2.0))
             .px(px(PADDING))
             .rounded(px(CORNER))
-            .bg(PALETTE.panel)
+            .bg(view.palette.panel)
             .child(
                 div()
                     .text_lg()
                     .font_weight(FontWeight::BOLD)
-                    .text_color(PALETTE.accent)
+                    .text_color(view.palette.accent)
                     .child(WORDMARK),
             )
             .child(tabs)

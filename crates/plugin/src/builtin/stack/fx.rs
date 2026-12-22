@@ -5,6 +5,7 @@ use super::super::factory::{BuiltinFactory, apply_params};
 use super::super::{chorus, delay, eq, phaser, reverb};
 use super::params::*;
 use crate::config::CHANNELS;
+use crate::layout::{CurvePoints, ValueOf};
 use crate::param::ParamId;
 use crate::processor::{ProcessBlock, ProcessSetup, Processor, TransportInfo};
 use crate::state::ProcessorState;
@@ -70,6 +71,28 @@ pub(super) const UNITS: [UnitSpec; 5] = [
         ],
     },
 ];
+
+/// The response of the rack's equaliser at Stack's settings.
+pub(super) fn eq_picture(value: ValueOf<'_>) -> CurvePoints {
+    let descriptors = (eq::rack_factory().params)();
+    let routed: Vec<(ParamId, f64)> = UNITS
+        .iter()
+        .filter(|unit| unit.on == EQ)
+        .flat_map(|unit| unit.params)
+        .filter_map(|&(param, name)| {
+            let descriptor = descriptors.iter().find(|d| d.name == name)?;
+            Some((descriptor.id, value(ParamId(param as u32))))
+        })
+        .collect();
+    eq::response_curve(&|id| {
+        routed
+            .iter()
+            .find(|(routed, _)| *routed == id)
+            .map(|(_, value)| *value)
+            .or_else(|| descriptors.iter().find(|d| d.id == id).map(|d| d.default))
+            .unwrap_or(0.0)
+    })
+}
 
 /// Where a Stack parameter goes.
 #[derive(Clone, Copy)]

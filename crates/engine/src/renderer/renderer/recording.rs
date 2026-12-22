@@ -11,23 +11,30 @@ pub(super) struct Recording {
     pub(super) origin: Tick,
     pub(super) unwrapped_start: u64,
     pub(super) started_at: Option<Instant>,
-    beats_left: u8,
+    /// Song playback keeps looping over the time selection.
+    pub(super) loops: bool,
+    beats_left: u16,
     beat_frames: usize,
     frames_left: usize,
 }
 
 impl Renderer {
-    pub(super) fn start_recording(&mut self, count_in: bool) {
+    pub(super) fn start_recording(&mut self, count_in_bars: u8, loops: bool) {
         if self.recording.is_some() {
             return;
         }
-        let count_in = count_in && !self.transport.playing;
+        let count_in = if self.transport.playing {
+            0
+        } else {
+            u16::from(count_in_bars)
+        };
         self.transport.recording = true;
         self.recording = Some(Recording {
             origin: playhead(&self.transport, &self.song),
             unwrapped_start: self.transport.tick().0 + self.transport.wrapped_ticks,
             started_at: None,
-            beats_left: if count_in { self.beats_per_bar() } else { 0 },
+            loops,
+            beats_left: count_in * u16::from(self.beats_per_bar()),
             beat_frames: (self.transport.frames_per_tick() * beat_ticks(&self.song) as f64).round()
                 as usize,
             frames_left: 0,
@@ -72,7 +79,7 @@ impl Renderer {
                 return length;
             }
             self.metronome
-                .trigger_count_in(recording.beats_left == beats_per_bar);
+                .trigger_count_in(recording.beats_left % u16::from(beats_per_bar) == 0);
             recording.beats_left -= 1;
             recording.frames_left = recording.beat_frames.max(1);
         }

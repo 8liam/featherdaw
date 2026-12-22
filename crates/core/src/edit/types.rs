@@ -13,9 +13,10 @@ use crate::ids::{
     PatternId, PlaylistTrackId, SampleId, TakeGroupId,
 };
 use crate::project::{
-    Channel, ChannelKind, ChannelVoice, Clip, ControllerLink, EffectSlot, LoopRegion, MixerSend,
-    MonitorMode, Note, PanelLayout, Pattern, PatternLength, PlaylistTrack, ProcessorKey,
-    ProjectInfo, SampleRef, TakeGroup, TimeMarker, TrackHeight, TrackMode,
+    Channel, ChannelIcon, ChannelKind, ChannelVoice, Clip, ControllerLink, EffectSlot, LoopRegion,
+    MixerSend, MonitorMode, MpeSettings, Note, PanelLayout, Pattern, PatternLength, PitchEdit,
+    PlaylistTrack, ProcessorKey, ProjectInfo, SampleRef, TakeGroup, TimeMarker, TrackHeight,
+    TrackMode,
 };
 use crate::time::{Bpm, Tick, TimeSignature};
 
@@ -277,8 +278,17 @@ pub enum Edit {
     SetProcessor {
         /// Instrument channel or effect slot.
         target: ProcessorKey,
-        /// New kind and state.
+        /// New kind and state. While the kind stays the same, the target
+        /// keeps its own sandbox setting.
         config: ProcessorConfig,
+    },
+    /// Choose whether a hosted plugin runs in a helper process. `None`
+    /// follows the app's default.
+    SetProcessorSandbox {
+        /// Instrument channel or effect slot.
+        target: ProcessorKey,
+        /// New setting.
+        sandbox: Option<bool>,
     },
     /// Change the tempo.
     SetTempo {
@@ -294,6 +304,11 @@ pub enum Edit {
     SetControllerLinks {
         /// New links; no two listen to the same control.
         links: Vec<ControllerLink>,
+    },
+    /// Change how MIDI input reads MPE controllers.
+    SetMpe {
+        /// New setting.
+        mpe: MpeSettings,
     },
     /// Change the global channel rack swing.
     SetSwing {
@@ -321,6 +336,15 @@ pub enum Edit {
     SetPanelLayout {
         /// New layout.
         layout: PanelLayout,
+    },
+    /// Save the pitch editor notes of an audio clip in place of what was
+    /// saved before. The clip and samples are not checked: notes that match
+    /// nothing are ignored, and dropped when the file is loaded.
+    SetPitchEdit {
+        /// Clip the notes belong to.
+        clip: ClipId,
+        /// The notes. `None` forgets them.
+        edit: Option<PitchEdit>,
     },
     /// Several edits that undo as one step.
     Batch {
@@ -350,6 +374,14 @@ pub enum ChannelField {
     Kind(ChannelKind),
     /// Cut groups, mono, portamento and arpeggiator.
     Voice(ChannelVoice),
+    /// Channel button icon; `None` shows the kind glyph.
+    Icon(Option<ChannelIcon>),
+    /// Mute lock.
+    MuteLocked(bool),
+    /// Loop length in steps; `None` follows the pattern.
+    LoopSteps(Option<u32>),
+    /// Display filter group; `None` is unsorted.
+    Group(Option<String>),
 }
 
 /// A single pattern setting and its value.
@@ -376,6 +408,12 @@ pub enum PlaylistTrackField {
     Height(TrackHeight),
     /// Track mode.
     Mode(TrackMode),
+    /// Mute lock.
+    MuteLocked(bool),
+    /// Header icon.
+    Icon(Option<ChannelIcon>),
+    /// Grouped with the track above.
+    Grouped(bool),
 }
 
 /// A single time marker setting and its value.
@@ -385,6 +423,10 @@ pub enum MarkerField {
     Name(String),
     /// Position in the song.
     At(Tick),
+    /// What playback does on reaching it.
+    Action(crate::MarkerAction),
+    /// The time signature from here on, if any.
+    Signature(Option<crate::TimeSignature>),
 }
 
 /// A single mixer setting and its value.
@@ -418,6 +460,10 @@ pub enum MixerTrackField {
     Input(Option<u8>),
     /// When the input is heard.
     Monitor(MonitorMode),
+    /// Takes keep the effects.
+    RecordWet(bool),
+    /// Icon by the name.
+    Icon(Option<ChannelIcon>),
 }
 
 /// A single automation setting and its value.
@@ -512,14 +558,17 @@ impl Edit {
             Self::SetEffect { .. } => labels::SET_EFFECT,
             Self::SetProcessorParam { .. } => labels::SET_PROCESSOR_PARAM,
             Self::SetProcessor { .. } => labels::SET_PROCESSOR,
+            Self::SetProcessorSandbox { .. } => labels::SET_PROCESSOR_SANDBOX,
             Self::SetTempo { .. } => labels::SET_TEMPO,
             Self::SetTimeSignature { .. } => labels::SET_TIME_SIGNATURE,
+            Self::SetMpe { .. } => labels::SET_MPE,
             Self::SetSwing { .. } => labels::SET_SWING,
             Self::SetControllerLinks { .. } => labels::SET_CONTROLLER_LINKS,
             Self::SetProjectInfo { .. } => labels::SET_PROJECT_INFO,
             Self::AddSample { .. } => labels::ADD_SAMPLE,
             Self::RemoveSample { .. } => labels::REMOVE_SAMPLE,
             Self::SetPanelLayout { .. } => labels::SET_PANEL_LAYOUT,
+            Self::SetPitchEdit { .. } => labels::SET_PITCH_EDIT,
             Self::Batch { label, .. } => return label.clone(),
         };
         EditLabel(Cow::Borrowed(text))

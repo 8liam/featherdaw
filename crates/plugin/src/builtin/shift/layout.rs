@@ -6,7 +6,9 @@ use super::gate::{Gate, step_id};
 use super::presets::{TIME_PRESETS, VOLUME_PRESETS, time_shape, volume_shape};
 use super::shape::{Point, Shape};
 use super::shift::{Envelope, point_id};
-use crate::layout::{CurvePoints, LayoutSpec, LayoutWidth, SectionSpec, ValueOf, curve};
+use crate::layout::{
+    CurvePoints, LayoutSpec, LayoutWidth, MeterSet, SectionSpec, ValueOf, curve, meters, param,
+};
 use crate::param::ParamId;
 
 /// Samples drawn across one cycle.
@@ -158,11 +160,12 @@ pub(in crate::builtin) fn layout() -> LayoutSpec {
                         VOLUME_POINTS_NAME,
                     ],
                 ),
-                SectionSpec::new("Global").params([
-                    MIX_NAME,
-                    ATTACK_NAME,
-                    RELEASE_NAME,
-                    CROSSFADE_NAME,
+                SectionSpec::new("Global").row([
+                    meters(MeterSet::LEVELS),
+                    param(MIX_NAME),
+                    param(ATTACK_NAME),
+                    param(RELEASE_NAME),
+                    param(CROSSFADE_NAME),
                 ]),
             ],
         )

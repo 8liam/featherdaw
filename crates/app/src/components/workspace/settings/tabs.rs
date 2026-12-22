@@ -12,7 +12,7 @@ use gpui::{
     AnyElement, App, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
     PathPromptOptions, SharedString, StatefulInteractiveElement as _, Styled as _, div, px,
 };
-use studio_state::{AppState, SettingsTab};
+use studio_state::{AppState, Punch, SettingsTab};
 
 use super::config::*;
 use super::types::{Choice, Draft, Fields};
@@ -143,6 +143,16 @@ fn midi(draft: &Entity<Draft>, fields: &Fields, cx: &App) -> impl IntoElement {
             state.recording.loop_takes,
             |draft, value| draft.recording.loop_takes = value,
         ))
+        .child(option(
+            draft,
+            "record-punch",
+            RECORD_PUNCH,
+            state.recording.punch != Punch::Off,
+            |draft, value| {
+                draft.recording.punch = if value { Punch::Selection } else { Punch::Off };
+            },
+        ))
+        .child(choice(COUNT_IN_BARS, &fields.count_in_bars))
 }
 
 fn audio(draft: &Entity<Draft>, fields: &Fields, cx: &App) -> impl IntoElement {
@@ -152,6 +162,7 @@ fn audio(draft: &Entity<Draft>, fields: &Fields, cx: &App) -> impl IntoElement {
         .child(choice(INPUT_DEVICE, &devices.input))
         .child(choice(SAMPLE_RATE, &devices.rate))
         .child(choice(BUFFER, &devices.buffer))
+        .child(row(LATENCY_OFFSET, Input::new(&devices.latency)))
         .child(option(
             draft,
             "record-audio",
@@ -258,6 +269,9 @@ fn project(fields: &Fields) -> impl IntoElement {
         .child(row(TEMPO, Input::new(&project.tempo)))
         .child(choice(NUMERATOR, &project.numerator))
         .child(choice(DENOMINATOR, &project.denominator))
+        .child(choice(MPE_MODE, &project.mpe_mode))
+        .child(choice(MPE_MEMBERS, &project.mpe_members))
+        .child(choice(MPE_BEND_RANGE, &project.mpe_bend_range))
         .child(row(PPQ, studio_core::PPQ.to_string()))
 }
 

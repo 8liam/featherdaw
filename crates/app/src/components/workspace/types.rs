@@ -1,13 +1,14 @@
 //! Workspace types.
 
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::time::Instant;
 
 use gpui::component::dialog::DialogId;
 use gpui::component::resizable::ResizableState;
 use gpui::{Entity, FocusHandle, Subscription};
 use studio_core::PanelKind;
-use studio_editors::{AudioEditor, PianoRoll, Playlist};
+use studio_editors::{AudioEditor, PianoRoll, PitchEditor, Playlist};
 use studio_engine::EngineError;
 use studio_panels::{Browser, ChannelRack, Mixer, Toolbar};
 use studio_project::{AppSettings, BuiltinTemplate};
@@ -23,6 +24,7 @@ pub(crate) struct Launch {
     pub(crate) started: Instant,
     pub(crate) settings: AppSettings,
     pub(crate) audio_error: Option<EngineError>,
+    pub(crate) midi: Rc<dyn crate::audio::midi::Backend>,
     pub(crate) autosave: Option<crate::autosave::Autosave>,
 }
 
@@ -73,7 +75,10 @@ pub(crate) struct Workspace {
     pub(super) piano_roll: Entity<PianoRoll>,
     pub(super) mixer: Entity<Mixer>,
     pub(super) audio_editor: Entity<AudioEditor>,
+    pub(super) pitch_editor: Entity<PitchEditor>,
     pub(super) floating: Vec<Floating>,
+    /// Holds the playlist and its title bar.
+    pub(super) playlist_frame: FocusHandle,
     /// Floating panels, back to front.
     pub(super) stack: Vec<PanelKind>,
     /// Panels to bring back when the playlist leaves full size.
@@ -82,8 +87,12 @@ pub(crate) struct Workspace {
     pub(super) browser_width: f32,
     pub(super) live: super::live_input::LiveInput,
     pub(super) take: Option<super::recording::Take>,
+    /// The input being recorded for the audio editor.
+    pub(super) editor_input: Option<crate::audio::input::InputCapture>,
     /// The input stream live monitoring hears, while a track monitors.
     pub(super) monitor: Option<crate::audio::monitor::MonitorStream>,
+    /// Brings audio back when devices fail or return.
+    pub(super) devices: super::device_watch::DeviceWatch,
     pub(super) exporting: bool,
     pub(super) overlay: DebugOverlay,
     /// The command palette or shortcuts sheet last opened. It closes when a
@@ -113,7 +122,7 @@ pub(crate) enum ExportFormat {
 }
 
 /// What the export dialog chose.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct ExportChoice {
     /// File format.
     pub(crate) format: ExportFormat,
@@ -123,4 +132,30 @@ pub(crate) struct ExportChoice {
     pub(crate) loop_region: bool,
     /// One file per mixer track plus the master, into a folder.
     pub(crate) stems: bool,
+    /// Frames per second; `None` is the engine rate.
+    pub(crate) sample_rate: Option<u32>,
+    /// MP3 bitrate in kbps.
+    pub(crate) mp3_kbps: u32,
+    /// TPDF dither when reducing to 16 or 24 bits.
+    pub(crate) dither: bool,
+    /// Gain once the render is measured.
+    pub(crate) level: studio_engine::LevelMode,
+    /// Render only the current pattern (FL's pattern mode).
+    pub(crate) pattern: bool,
+}
+
+impl Default for ExportChoice {
+    fn default() -> Self {
+        Self {
+            format: ExportFormat::default(),
+            tail: studio_control::TailSpec::default(),
+            loop_region: false,
+            stems: false,
+            sample_rate: None,
+            mp3_kbps: studio_control::config::DEFAULT_MP3_KBPS,
+            dither: studio_control::config::DEFAULT_DITHER,
+            level: studio_engine::LevelMode::Off,
+            pattern: false,
+        }
+    }
 }

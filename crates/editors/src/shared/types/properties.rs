@@ -5,22 +5,24 @@ use gpui::component::input::{Input, InputState};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AppContext as _, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
-    Pixels, Point, StatefulInteractiveElement as _, Styled as _, Window, div, px,
+    Pixels, Point, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 use studio_core::{
-    ChannelField, ClipSource, Edit, MarkerField, MarkerId, PatternField, PlaylistTrackField,
-    PlaylistTrackId, Rgb,
+    Bpm, CLIP_GAIN_MILLIBELS_MAX, CLIP_GAIN_MILLIBELS_MIN, ChannelField, ClipId, ClipSource, Edit,
+    MILLIBELS_PER_DB, MarkerField, MarkerId, PatternField, PlaylistTrackField, PlaylistTrackId,
+    Project, Rgb, TEMPO_MAX, TEMPO_MIN,
 };
 use studio_state::AppState;
 use studio_ui::theme;
 
+use super::editor::audio_menu::rescaled;
 use super::{Change, Editor, Item, Layout};
 use crate::piano_roll::note_properties;
-use crate::playlist::config::{MARKER_PROPERTIES, TRACK_PROPERTIES};
+use crate::playlist::config::{GAIN_FIELD, MARKER_PROPERTIES, TEMPO_FIELD, TRACK_PROPERTIES};
 use crate::shared::config::*;
 
 /// What the popover edits.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Target {
     /// A note, or a clip's source.
     Item(Item),
@@ -58,7 +60,7 @@ impl Editor {
         cx: &mut Context<Self>,
     ) {
         let project = AppState::global(cx).project.read(cx).project();
-        let item = match target {
+        let item = match target.clone() {
             Target::Item(item) => item,
             Target::Track(id) => {
                 let Some(track) = project.track(id) else {
@@ -83,7 +85,7 @@ impl Editor {
                 PROPERTIES,
                 note_properties::LABELS
                     .into_iter()
-                    .zip(note_properties::format(note))
+                    .zip(note_properties::format(&note))
                     .collect(),
             ),
             Item::Clip { clip, .. } => match clip.source {
@@ -103,7 +105,7 @@ impl Editor {
                     crate::AutomationEditor::open(automation, window, cx);
                     return;
                 }
-                ClipSource::Audio { channel, .. } => {
+                ClipSource::Audio { channel, audio, .. } => {
                     let Some(channel) = project.channel(channel) else {
                         return;
                     };
@@ -112,6 +114,16 @@ impl Editor {
                         vec![
                             (NAME, channel.name.clone()),
                             (COLOR, color_string(channel.color)),
+                            (
+                                GAIN_FIELD,
+                                (f32::from(audio.gain_millibels) / MILLIBELS_PER_DB).to_string(),
+                            ),
+                            (
+                                TEMPO_FIELD,
+                                audio
+                                    .source_bpm()
+                                    .map_or(String::new(), |bpm| bpm.0.to_string()),
+                            ),
                         ],
                     )
                 }
@@ -165,17 +177,27 @@ impl Editor {
             .model
             .items
             .iter()
-            .copied()
             .find(|item| self.selection.contains(&item.id()))
+            .cloned()
         else {
             return false;
         };
+        self.open_item_properties(item, window, cx);
+        true
+    }
+
+    /// Opens the properties of `item` at its top left.
+    pub(super) fn open_item_properties(
+        &mut self,
+        item: Item,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let at = self
             .model
-            .item_bounds(item, self.layout.get(), self.viewport)
+            .item_bounds(&item, self.layout.get(), self.viewport)
             .origin;
         self.open_properties(item, at, window, cx);
-        true
     }
 
     fn save_properties(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -188,7 +210,7 @@ impl Editor {
             .map(|(_, field)| field.read(cx).value())
             .collect();
         let mut valid = false;
-        match properties.target {
+        match properties.target.clone() {
             Target::Track(id) => valid = self.save_track(id, &values, cx),
             Target::Marker(id) => valid = self.save_marker(id, &values, cx),
             Target::Item(Item::Note(note)) => {
@@ -196,20 +218,20 @@ impl Editor {
                     .model
                     .items
                     .iter()
-                    .copied()
+                    .cloned()
                     .find_map(|item| match item {
                         Item::Note(current) if current.id == note.id => Some(current),
                         _ => None,
                     });
                 if let Some(current) = current
-                    && let Some(edited) = note_properties::parse(current, &values)
+                    && let Some(edited) = note_properties::parse(current.clone(), &values)
                 {
                     let mut changed: Vec<Item> = self
                         .selected()
                         .into_iter()
                         .filter_map(|item| match item {
                             Item::Note(other) if other.id != current.id => {
-                                let applied = note_properties::apply(current, edited, other);
+                                let applied = note_properties::apply(&current, &edited, &other);
                                 (applied != other).then_some(Item::Note(applied))
                             }
                             _ => None,
@@ -225,13 +247,17 @@ impl Editor {
                 }
             }
             Target::Item(Item::Clip { clip, .. }) => {
-                if let [name, color] = values.as_slice()
+                if let [name, color, clip_fields @ ..] = values.as_slice()
                     && !name.trim().is_empty()
                     && let Some(color) = parse_color(color)
                 {
                     let project = AppState::global(cx).project.clone();
                     let name = name.trim().to_owned();
                     valid = project.update(cx, |store, cx| {
+                        let Some(clip_edit) = clip_edit(store.project(), clip.id, clip_fields)
+                        else {
+                            return false;
+                        };
                         let edits = match clip.source {
                             ClipSource::Pattern { pattern, .. } => {
                                 let Some(old) = store.project().pattern(pattern) else {
@@ -268,6 +294,7 @@ impl Editor {
                         }
                         .into_iter()
                         .flatten()
+                        .chain(clip_edit)
                         .collect::<Vec<_>>();
                         edits.is_empty()
                             || super::editor::edits::apply_batch(store, properties.title, edits, cx)
@@ -437,6 +464,46 @@ impl Properties {
                     ),
             )
     }
+}
+
+/// The edit that gives clip `id` the typed gain and tempo, `Some(None)` when
+/// nothing changes and `None` when a value is not valid. Clips without
+/// those fields never change.
+fn clip_edit(project: &Project, id: ClipId, fields: &[SharedString]) -> Option<Option<Edit>> {
+    let [gain, tempo] = fields else {
+        return Some(None);
+    };
+    let old = *project.clip(id)?;
+    let ClipSource::Audio { mut audio, .. } = old.source else {
+        return None;
+    };
+    let gain = gain.trim().parse::<f32>().ok()? * MILLIBELS_PER_DB;
+    let range = f32::from(CLIP_GAIN_MILLIBELS_MIN)..=f32::from(CLIP_GAIN_MILLIBELS_MAX);
+    if !range.contains(&gain) {
+        return None;
+    }
+    let mut clip = old;
+    audio.gain_millibels = gain.round() as i16;
+    let tempo = tempo.trim();
+    if tempo.is_empty() {
+        // A clip that follows the tempo needs to know its own.
+        if audio.follows_tempo() {
+            return None;
+        }
+        audio.source_bpm_milli = 0;
+    } else {
+        let bpm: f64 = tempo.parse().ok()?;
+        if !(TEMPO_MIN..=TEMPO_MAX).contains(&bpm) {
+            return None;
+        }
+        rescaled(&mut clip, &mut audio, project.tempo, |audio| {
+            audio.set_source_bpm(Bpm(bpm));
+        });
+    }
+    if let ClipSource::Audio { audio: target, .. } = &mut clip.source {
+        *target = audio;
+    }
+    Some((clip != old).then(|| Edit::ReplaceClips { clips: vec![clip] }))
 }
 
 fn fit(at: Pixels, desired: f32, available: Pixels) -> Pixels {

@@ -1,5 +1,6 @@
 //! Parameter lookups on saved state.
 
+use crate::builtin::chain_of;
 use crate::param::ParamId;
 
 use super::types::{ParamValue, ProcessorConfig, ProcessorId, ProcessorState, StateBlob};
@@ -38,20 +39,28 @@ impl ProcessorState {
         }
     }
 
-    /// Sorts by id and keeps the last of any duplicates, for loaded files.
+    /// Sorts by id and keeps the last of any duplicates, for loaded files. A
+    /// chain loses what a file may get wrong, its nodes' parameters included.
     pub fn normalize(&mut self) {
         self.params.reverse();
         self.params.sort_by_key(|param| param.id);
         self.params.dedup_by_key(|param| param.id);
+        if let Some(chain) = &mut self.chain {
+            **chain = chain.sanitized();
+        }
     }
 }
 
 impl ProcessorConfig {
-    /// A processor with no saved state, so every parameter starts at its default.
+    /// A processor with no saved state, so every parameter starts at its
+    /// default. A chain processor gets the chain it starts with, to edit.
     pub fn new(processor: ProcessorId) -> Self {
+        let state = ProcessorState::default();
+        let chain = chain_of(&processor, &state).map(Box::new);
         Self {
             processor,
-            state: ProcessorState::default(),
+            state: ProcessorState { chain, ..state },
+            sandbox: None,
         }
     }
 }

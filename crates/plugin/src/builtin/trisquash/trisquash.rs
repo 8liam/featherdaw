@@ -7,20 +7,20 @@
 
 use super::config::*;
 use crate::builtin::dsp::{SmoothedParam, db_to_lin, lin_to_db, time_coef};
-use crate::builtin::dynamics_kit::{BandSplitter, MAX_BANDS, MAX_CROSSOVERS};
+use crate::builtin::dynamics_kit::{BandSplitter, MAX_BANDS, MAX_CROSSOVERS, limit_lift};
 use crate::builtin::effect::{
-    DEFAULT_SAMPLE_RATE, Effect, EffectProcessor, db_param, effect_factory, hz_param, number_param,
-    percent_param,
+    DEFAULT_SAMPLE_RATE, Effect, EffectProcessor, db_param, hz_param, metered_effect_factory,
+    number_param, percent_param,
 };
-use crate::builtin::factory::BuiltinFactory;
+use crate::builtin::factory::MeteredFactory;
 use crate::config::CHANNELS;
 use crate::param::ParamDescriptor;
 use crate::processor::TransportInfo;
 
-/// Registry entry of Tri-Squash.
-pub(in crate::builtin) fn factory() -> BuiltinFactory {
-    effect_factory(TRISQUASH_ID, NAME, params, || {
-        Box::new(EffectProcessor::new(TriSquash::new()))
+/// Registry entry, with live meters for the editor.
+pub(in crate::builtin) fn factory() -> MeteredFactory {
+    metered_effect_factory(TRISQUASH_ID, NAME, params, |meter| {
+        Box::new(EffectProcessor::metered(TriSquash::new(), meter))
     })
 }
 
@@ -90,7 +90,7 @@ fn params() -> Vec<ParamDescriptor> {
 
 /// One band's gain computer, in plain units.
 #[derive(Clone, Copy)]
-struct Band {
+pub(super) struct Band {
     down_threshold: f32,
     down_ratio: f32,
     up_threshold: f32,
@@ -98,7 +98,7 @@ struct Band {
 }
 
 impl Band {
-    const DEFAULT: Self = Self {
+    pub(super) const DEFAULT: Self = Self {
         down_threshold: DOWN_THRESHOLD_DEFAULT as f32,
         down_ratio: DOWN_RATIO_DEFAULT as f32,
         up_threshold: UP_THRESHOLD_DEFAULT as f32,
@@ -108,7 +108,7 @@ impl Band {
     /// Gain change in dB for a detector level in dBFS: a cut above the down
     /// threshold, a lift below the up threshold, nothing between.
     #[inline]
-    fn gain_db(&self, level: f32) -> f32 {
+    pub(super) fn gain_db(&self, level: f32) -> f32 {
         if level > self.down_threshold {
             return (self.down_threshold - level) * (1.0 - 1.0 / self.down_ratio);
         }
@@ -117,13 +117,11 @@ impl Band {
         if level >= up_threshold {
             return 0.0;
         }
-        let lift = ((up_threshold - level) * (1.0 - 1.0 / self.up_ratio)).min(MAX_UP_DB);
-        let fade = ((level - (UP_FLOOR_DB - UP_FADE_DB)) / UP_FADE_DB).clamp(0.0, 1.0);
-        lift * fade
+        limit_lift((up_threshold - level) * (1.0 - 1.0 / self.up_ratio), level)
     }
 
     /// Sets parameter `param`; returns false for an unknown one.
-    fn set(&mut self, param: u32, value: f64) -> bool {
+    pub(super) fn set(&mut self, param: u32, value: f64) -> bool {
         let threshold = value.clamp(THRESHOLD_RANGE.0, THRESHOLD_RANGE.1) as f32;
         let ratio = value.clamp(RATIO_RANGE.0, RATIO_RANGE.1) as f32;
         match param {
@@ -157,6 +155,8 @@ pub(super) struct TriSquash {
     power: [f32; BANDS],
     /// Smoothed gain change of each band, in dB.
     gain_db: [f32; BANDS],
+    /// Most downward gain change since the meter last read it, in dB.
+    deepest_db: f32,
 }
 
 impl TriSquash {
@@ -182,6 +182,7 @@ impl TriSquash {
             release: [0.0; BANDS],
             power: [0.0; BANDS],
             gain_db: [0.0; BANDS],
+            deepest_db: 0.0,
         };
         squash.update_crossovers();
         squash.update_times();
@@ -241,6 +242,7 @@ impl TriSquash {
                 self.release[band]
             };
             *smoothed = target + (*smoothed - target) * coef;
+            self.deepest_db = self.deepest_db.max(-depth * *smoothed);
             let gain = db_to_lin(depth * (*smoothed + gains[band]));
             for channel in 0..CHANNELS {
                 let sample = split[channel][band];
@@ -262,6 +264,10 @@ impl Effect for TriSquash {
         self.update_crossovers();
         self.update_times();
         self.reset();
+    }
+
+    fn take_reduction_db(&mut self) -> f32 {
+        std::mem::take(&mut self.deepest_db)
     }
 
     fn reset(&mut self) {

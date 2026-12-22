@@ -14,6 +14,9 @@ use crate::types::LoadedProject;
 
 mod validate;
 
+pub(crate) use validate::keep_live_pitch_edits;
+pub(crate) use validate::validate as validate_project;
+
 #[derive(Deserialize)]
 struct Header {
     format_version: u32,
@@ -51,6 +54,7 @@ pub fn load_project(path: &Path) -> Result<LoadedProject, ProjectError> {
         std::cmp::Ordering::Equal => parsed.map_err(json_error)?,
     };
     validate::validate(&mut project)?;
+    keep_live_pitch_edits(&mut project);
     let directory = project_directory(path)?;
     for sample in &mut project.samples {
         if packs::relative_reference(&sample.path).is_none() && sample.path.is_relative() {

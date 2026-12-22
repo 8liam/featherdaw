@@ -54,6 +54,10 @@ pub struct AudioSettings {
     pub buffer_frames: u32,
     /// Sample rate.
     pub sample_rate: u32,
+    /// Round-trip correction for recorded input, in microseconds, on top of
+    /// the latency the devices report. Positive when takes land late; within
+    /// `RECORD_OFFSET_US_RANGE`.
+    pub record_offset_us: i32,
 }
 
 impl Default for AudioSettings {
@@ -64,6 +68,7 @@ impl Default for AudioSettings {
             midi_inputs: None,
             buffer_frames: DEFAULT_BUFFER_FRAMES,
             sample_rate: DEFAULT_SAMPLE_RATE,
+            record_offset_us: 0,
         }
     }
 }
@@ -78,13 +83,44 @@ pub struct AppSettings {
     pub recent_files: Vec<PathBuf>,
     /// Browser width in pixels.
     pub browser_width: f32,
-    /// Panels to show when starting a new session.
+    /// Panels to show when starting a new session, saved as in
+    /// `studio_core::SavedPanels`. Older settings without any use the
+    /// defaults.
+    #[serde(flatten, with = "open_panels")]
     pub panels: Vec<PanelKind>,
     /// Whether the one-time request for a GitHub star was shown.
     pub star_prompt_shown: bool,
     /// Color theme. A value this version does not know reads as the default.
     #[serde(deserialize_with = "theme_or_default")]
     pub theme: ThemeChoice,
+    /// Global controller links, FL's links kept between projects. A project
+    /// link on the same control overrides one. Older settings have none.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub controller_links: Vec<studio_core::ControllerLink>,
+    /// Whether plugins without a sandbox setting of their own run in a helper
+    /// process. Older settings read as off.
+    pub sandbox_plugins: bool,
+}
+
+/// The panel list of the settings file, which older builds must still read.
+mod open_panels {
+    use super::{AppSettings, Deserialize, Deserializer, PanelKind, Serialize};
+    use serde::Serializer;
+    use studio_core::SavedPanels;
+
+    pub(super) fn serialize<S: Serializer>(
+        panels: &[PanelKind],
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        SavedPanels::from(panels.to_vec()).serialize(serializer)
+    }
+
+    pub(super) fn deserialize<'de, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Vec<PanelKind>, D::Error> {
+        let saved = Option::<SavedPanels<PanelKind>>::deserialize(deserializer)?;
+        Ok(saved.map_or_else(|| AppSettings::default().panels, Into::into))
+    }
 }
 
 fn theme_or_default<'de, D: Deserializer<'de>>(deserializer: D) -> Result<ThemeChoice, D::Error> {
@@ -108,6 +144,8 @@ impl Default for AppSettings {
                 .collect(),
             star_prompt_shown: false,
             theme: ThemeChoice::default(),
+            controller_links: Vec::new(),
+            sandbox_plugins: false,
         }
     }
 }

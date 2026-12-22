@@ -1,7 +1,8 @@
 use std::path::PathBuf;
 
 use studio_core::{
-    Bpm, Glide, Note, NoteColor, NoteExpression, PatternLane, Project, SampleRef, Tick,
+    Bpm, Channel, ChannelKind, Clip, ClipId, ClipSource, CurvePoint, Glide, Note, NoteColor,
+    NoteCurves, NoteExpression, PatternLane, Project, SampleRef, Tick,
 };
 
 use super::*;
@@ -89,6 +90,11 @@ fn markers_loop_region_and_track_mode_round_trip_and_stay_optional() {
         id,
         at: Tick(384),
         name: "Drop".into(),
+        action: studio_core::MarkerAction::Pause,
+        signature: Some(studio_core::TimeSignature {
+            numerator: 5,
+            denominator: 4,
+        }),
     });
     project.playlist.loop_region = studio_core::LoopRegion::between(Tick(0), Tick(768));
     project.playlist.tracks[0].mode = studio_core::TrackMode::Audio;
@@ -587,6 +593,26 @@ fn with_note(project: &mut Project, expr: NoteExpression) {
     });
 }
 
+fn points(values: &[(u64, f32)]) -> Vec<CurvePoint> {
+    values
+        .iter()
+        .map(|&(at, value)| CurvePoint {
+            at: Tick(at),
+            value,
+        })
+        .collect()
+}
+
+#[test]
+fn a_project_without_expression_or_mpe_saves_as_before() {
+    let mut project = Project::new_default();
+    with_note(&mut project, NoteExpression::default());
+    let json = serde_json::to_string(&project).unwrap();
+    assert!(!json.contains("curves") && !json.contains("mpe"));
+    let back: Project = serde_json::from_str(&json).unwrap();
+    assert_eq!(back, project);
+}
+
 #[test]
 fn note_expression_survives_save_and_load() {
     let dir = tempfile::tempdir().unwrap();
@@ -600,8 +626,17 @@ fn note_expression_survives_save_and_load() {
             mod_y: 0.9,
             glide: Glide::Slide,
             color: NoteColor::new(3),
+            fine_pitch: 42.0,
+            group: Some(1),
+            accent: true,
+            curves: NoteCurves {
+                bend: points(&[(0, 0.0), (10, 2.5)]),
+                ..NoteCurves::default()
+            }
+            .shared(),
         },
     );
+    project.mpe.bend_range = 24;
     save_project(&project, &path).unwrap();
     assert_eq!(load_project(&path).unwrap().project, project);
 }
@@ -614,15 +649,35 @@ fn out_of_range_note_expression_is_rejected() {
     for expr in [
         NoteExpression {
             release: 1.5,
-            ..base
+            ..base.clone()
         },
         NoteExpression {
             mod_y: -0.5,
-            ..base
+            ..base.clone()
         },
         NoteExpression {
             color: NoteColor(studio_core::NOTE_COLOR_GROUPS),
-            ..base
+            ..base.clone()
+        },
+        NoteExpression {
+            fine_pitch: studio_core::NOTE_FINE_PITCH_MAX + 1.0,
+            ..base.clone()
+        },
+        NoteExpression {
+            curves: NoteCurves {
+                pressure: points(&[(0, 1.5)]),
+                ..NoteCurves::default()
+            }
+            .shared(),
+            ..base.clone()
+        },
+        NoteExpression {
+            curves: NoteCurves {
+                bend: points(&[(5, 0.0), (5, 1.0)]),
+                ..NoteCurves::default()
+            }
+            .shared(),
+            ..base.clone()
         },
     ] {
         write_invalid(&path, |project| with_note(project, expr));
@@ -724,4 +779,86 @@ fn load_timing() {
             "{count} notes: load_project {total:.2} ms (header {header:.2}, parse {parse:.2}, validate {checks:.2})"
         );
     }
+}
+
+#[test]
+fn envelopes_of_missing_patterns_are_dropped_on_load() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("orphans.osp");
+    let mut project = Project::new_default();
+    let target = studio_core::AutomationTarget::Channel {
+        channel: project.channels[0].id,
+        param: studio_core::ChannelAutomation::Pan,
+    };
+    let owned = project.patterns[0].id;
+    let missing = project.allocate_pattern_id();
+    for pattern in [Some(owned), Some(missing), None] {
+        let id = project.allocate_automation_id();
+        project.automation.push(studio_core::Automation {
+            pattern,
+            ..studio_core::Automation::flat(id, "Pan", target, 0.5, Tick(96))
+        });
+    }
+    save_project(&project, &path).unwrap();
+    let loaded = load_project(&path).unwrap().project;
+    let kept: Vec<_> = loaded.automation.iter().map(|a| a.pattern).collect();
+    assert_eq!(kept, [Some(owned), None]);
+}
+
+#[test]
+fn pitch_edits_load_and_stale_ones_are_dropped() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("song.osp");
+    let mut project = Project::new_default();
+    let [source, played] = ["vox.wav", "vox tuned.wav"].map(|name| {
+        let id = project.allocate_sample_id();
+        project.samples.push(SampleRef {
+            id,
+            path: dir.path().join(name),
+            relative_path: None,
+        });
+        id
+    });
+    let id = project.allocate_channel_id();
+    let mut channel = Channel::sampler(id, "Vox");
+    channel.kind = ChannelKind::AudioClip { sample: played };
+    project.channels.push(channel);
+    let clip = project.allocate_clip_id();
+    project.playlist.clips.push(Clip {
+        id: clip,
+        track: project.playlist.tracks[0].id,
+        start: Tick(0),
+        length: Tick(96),
+        source: ClipSource::Audio {
+            channel: id,
+            offset_frames: 0,
+            audio: Default::default(),
+        },
+        muted: false,
+    });
+    let edit = |clip, played| studio_core::PitchEdit {
+        clip,
+        source,
+        played,
+        sheet: studio_core::PitchSheet {
+            frames: 48_000,
+            settings: Default::default(),
+            notes: vec![studio_core::PitchNote::unedited(0, 24_000, 60.0)],
+        },
+    };
+    project.pitch_edits = vec![edit(clip, played), edit(ClipId(9_999), played)];
+    crate::save_project(&project, &path).unwrap();
+    let loaded = load_project(&path).unwrap().project;
+    assert_eq!(loaded.pitch_edits, [edit(clip, played)]);
+
+    // The clip plays the recording again, so notes of a render are stale.
+    project.channels.last_mut().unwrap().kind = ChannelKind::AudioClip { sample: source };
+    crate::save_project(&project, &path).unwrap();
+    assert!(load_project(&path).unwrap().project.pitch_edits.is_empty());
+
+    // Without edits the file has no list, as before the pitch editor.
+    project.pitch_edits.clear();
+    crate::save_project(&project, &path).unwrap();
+    let json = fs::read_to_string(&path).unwrap();
+    assert!(!json.contains("pitch_edits"));
 }

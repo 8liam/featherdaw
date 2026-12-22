@@ -1,5 +1,5 @@
 //! Channel voice rules from FL's channel settings Misc and Arp tabs: cut
-//! groups, mono, portamento and the arpeggiator.
+//! groups, mono, portamento, the arpeggiator and where the notes go out.
 
 use serde::{Deserialize, Serialize};
 
@@ -8,7 +8,7 @@ use crate::config::{
     ARP_TIME_MIN_TICKS, CUT_GROUP_MAX, DEFAULT_ARP_GATE, DEFAULT_ARP_TIME_TICKS, DEFAULT_SLIDE_MS,
     DEFAULT_SWING_MIX, SLIDE_MS_MAX,
 };
-use crate::ids::ChannelId;
+use crate::ids::{ChannelId, MixerTrackIndex};
 
 use super::types::Project;
 
@@ -33,6 +33,14 @@ pub struct ChannelVoice {
     /// Share of the global swing this channel's notes follow, 0.0 to 1.0
     /// (FL's channel Swing mix).
     pub swing_mix: f32,
+    /// How late scheduled notes play, 0.0 to 1.0 of a step (FL's channel
+    /// Time Shift).
+    pub time_shift: f32,
+    /// Mixer track whose note-reading effects (such as the pitch corrector
+    /// in MIDI mode) also get this channel's notes, like FL's channel MIDI
+    /// out into Pitcher. The channel's own instrument still plays them.
+    /// Instrument channels only.
+    pub note_target: Option<MixerTrackIndex>,
 }
 
 impl Default for ChannelVoice {
@@ -45,6 +53,8 @@ impl Default for ChannelVoice {
             slide_ms: DEFAULT_SLIDE_MS,
             arp: ArpSettings::default(),
             swing_mix: DEFAULT_SWING_MIX,
+            time_shift: 0.0,
+            note_target: None,
         }
     }
 }
@@ -69,6 +79,7 @@ impl ChannelVoice {
             slide_ms: finite_or(self.slide_ms, DEFAULT_SLIDE_MS).clamp(0.0, SLIDE_MS_MAX),
             arp: self.arp.clamped(),
             swing_mix: finite_or(self.swing_mix, DEFAULT_SWING_MIX).clamp(0.0, 1.0),
+            time_shift: finite_or(self.time_shift, 0.0).clamp(0.0, 1.0),
             ..self
         }
     }
@@ -241,6 +252,19 @@ mod tests {
     }
 
     #[test]
+    fn note_targets_are_saved_and_old_voices_have_none() {
+        let old: ChannelVoice = serde_json::from_str(r#"{"cut":1,"mono":true}"#).unwrap();
+        assert_eq!(old.note_target, None);
+        let routed = ChannelVoice {
+            note_target: Some(MixerTrackIndex(3)),
+            ..ChannelVoice::default()
+        };
+        assert!(!routed.is_default());
+        let json = serde_json::to_string(&routed).unwrap();
+        assert_eq!(serde_json::from_str::<ChannelVoice>(&json).unwrap(), routed);
+    }
+
+    #[test]
     fn cut_itself_takes_a_free_group_and_clears_it() {
         let mut project = Project::new_default();
         let first = project.channels[0].id;
@@ -266,6 +290,7 @@ mod tests {
             cut: 255,
             slide_ms: f32::NAN,
             swing_mix: 3.0,
+            time_shift: -1.0,
             arp: ArpSettings {
                 range: 0,
                 time_ticks: 0,
@@ -279,6 +304,7 @@ mod tests {
         assert_eq!(voice.cut, CUT_GROUP_MAX);
         assert_eq!(voice.slide_ms, DEFAULT_SLIDE_MS);
         assert_eq!(voice.swing_mix, 1.0);
+        assert_eq!(voice.time_shift, 0.0);
         assert_eq!(voice.arp.range, 1);
         assert_eq!(voice.arp.time_ticks, ARP_TIME_MIN_TICKS);
         assert_eq!(voice.arp.gate, ARP_GATE_MAX);

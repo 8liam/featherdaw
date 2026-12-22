@@ -176,14 +176,14 @@ impl Xenology {
                 let (detune, pan) = self.spread(copy, count);
                 let voice = &mut self.voices[copy];
                 if legato {
-                    voice.glide_to(key, glide, note);
+                    voice.glide_to(note.pitch(), glide, note);
                 } else {
                     let from = voice.active().then(|| voice.key());
                     voice.start(&tone, note, from, glide, detune, pan, &mut self.noise);
                 }
             }
         }
-        self.last_key = Some(key);
+        self.last_key = Some(note.pitch());
     }
 
     fn note_off(&mut self, note: NoteEvent) {
@@ -206,7 +206,7 @@ impl Xenology {
             }
             Some(back) if was.is_some_and(|was| matches_note(was, note)) => {
                 let glide = self.glide_frames();
-                let key = f64::from(back.key);
+                let key = back.pitch();
                 if self.mode() == MODE_LEGATO {
                     for voice in &mut self.voices[..count] {
                         voice.glide_to(key, glide, back);
@@ -241,6 +241,7 @@ impl Segmented for Xenology {
             EventKind::NoteOff(note) => self.note_off(note),
             EventKind::AllNotesOff => self.release_all(),
             EventKind::Param { id, value } => self.set_param(id, value),
+            EventKind::NoteExpression(_) => {}
             EventKind::PitchBend { value, .. } => self.bend = bend_semitones(value),
         }
     }

@@ -26,7 +26,9 @@ fn plugin_channel(id: ChannelId, blob: usize) -> Channel {
                 state: ProcessorState {
                     params: Vec::new(),
                     blob: StateBlob(vec![7; blob]),
+                    chain: None,
                 },
+                sandbox: None,
             },
         },
         volume: 0.8,
@@ -34,6 +36,10 @@ fn plugin_channel(id: ChannelId, blob: usize) -> Channel {
         muted: false,
         mixer_track: MixerTrackIndex(1),
         voice: Default::default(),
+        icon: None,
+        mute_locked: false,
+        loop_steps: None,
+        group: None,
     }
 }
 
@@ -89,6 +95,7 @@ fn row_channel_keeps_everything_but_processor_state() {
                 processor: ProcessorConfig {
                     processor: ProcessorId::new("bench.plugin"),
                     state: ProcessorState::default(),
+                    sandbox: None,
                 },
             },
             ..channel.clone()

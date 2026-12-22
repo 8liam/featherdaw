@@ -19,6 +19,7 @@ use studio_core::{
     MAX_PEAK_CONTROLLERS, PPQ, PlayMode, RenderSong, Tick,
 };
 use studio_plugin::TransportInfo;
+use studio_plugin::config::DEADLINE_SHARE;
 
 use self::automation::AppliedAutomation;
 use self::trash::Trash;
@@ -28,6 +29,7 @@ use crate::config::{
     COMMAND_QUEUE_CAPACITY, CPU_LOAD_SMOOTHING, GARBAGE_QUEUE_CAPACITY, MAX_BLOCK_FRAMES,
     OUTPUT_CHANNELS, XRUN_GAP_FACTOR,
 };
+use crate::driver::StreamSignals;
 use crate::handle::EngineHandle;
 use crate::metronome::click::Metronome;
 use crate::mixer::meter::{decay_over, fall};
@@ -70,10 +72,14 @@ pub struct Renderer {
     block_activity: [f32; MAX_CHANNELS],
     activity: [f32; MAX_CHANNELS],
     cpu_load: f32,
+    /// Underruns seen in the callback timing.
     xruns: u32,
+    signals: Arc<StreamSignals>,
     /// Calls to `render` so far, published as `EngineState::callbacks`.
     callbacks: u64,
-    /// Start and length in seconds of the previous callback.
+    /// Start and length in seconds of the previous callback. Empty after one
+    /// that took too long, so its underrun is not counted again when the
+    /// next callback comes late.
     previous: Option<(Instant, f64)>,
 }
 
@@ -86,6 +92,7 @@ impl Renderer {
         let (garbage_tx, garbage_rx) = rtrb::RingBuffer::new(GARBAGE_QUEUE_CAPACITY);
         let (state_in, state_out) = triple_buffer::triple_buffer(&EngineState::default());
         let (mixer, delay_feeder) = Mixer::new(sample_rate, max_block);
+        let signals = Arc::new(StreamSignals::default());
         let renderer = Renderer {
             sample_rate,
             max_block,
@@ -114,6 +121,7 @@ impl Renderer {
             activity: [0.0; MAX_CHANNELS],
             cpu_load: 0.0,
             xruns: 0,
+            signals: Arc::clone(&signals),
             callbacks: 0,
             previous: None,
         };
@@ -123,6 +131,7 @@ impl Renderer {
             garbage_rx,
             delay_feeder,
             Arc::clone(&renderer.processors.non_finite_output),
+            signals,
         );
         (renderer, handle)
     }
@@ -160,6 +169,14 @@ impl Renderer {
         let frames = out.len() / OUTPUT_CHANNELS;
         let (whole, rest) = out.split_at_mut(frames * OUTPUT_CHANNELS);
         rest.fill(0.0);
+        // One deadline for all, so waits cannot add up past it.
+        self.processors.deadline = Some(
+            started
+                + Duration::from_secs_f64(
+                    frames as f64 / f64::from(self.sample_rate.max(1)) * DEADLINE_SHARE,
+                ),
+        );
+        self.processors.missed_deadline = false;
 
         self.trash.flush();
         self.reap();
@@ -192,12 +209,14 @@ impl Renderer {
         let split_gains = self.split_gain_automation();
         let mut song_end = None;
         let mut offset = 0;
+        self.monitor.print_from = 0;
         while offset < frames {
             let mut length = frames - offset;
             if self.recording.is_some() {
                 let position =
                     playback + Duration::from_secs_f64(offset as f64 / f64::from(self.sample_rate));
                 length = self.advance_count_in(length, position);
+                self.start_print(offset, position);
             }
             let event_offset = if split_gains { 0 } else { offset };
             if self.automating() {
@@ -206,6 +225,14 @@ impl Renderer {
             }
             if split_gains {
                 self.processors.transport = self.transport_info();
+            }
+            if self.loop_due() {
+                self.loop_back();
+            }
+            if self.transport.playing
+                && let Some(action) = self.scheduler.take_marker(&self.transport, &self.song)
+            {
+                self.at_marker(action);
             }
             if self.transport.playing {
                 self.processors.release_due(event_offset);
@@ -240,6 +267,12 @@ impl Renderer {
             if self.transport.playing {
                 self.transport.advance(length);
             }
+            self.processors.follow_curves(
+                event_offset,
+                length,
+                self.transport.frames_per_tick(),
+                &self.song.curves,
+            );
             self.processors.advance_held(event_offset, length);
             self.rules.arps.advance(length as u64);
             if split_gains {
@@ -270,6 +303,7 @@ impl Renderer {
         let clicks = &self.clicks[offset..offset + frames];
         self.mixer
             .process(out, clicks, offset, &mut self.processors);
+        self.push_print(offset, frames);
         self.processors.finish_block();
         self.follow_controllers(frames);
     }
@@ -280,9 +314,13 @@ impl Renderer {
             let Some(slot) = self.mixer.instrument(index) else {
                 continue;
             };
-            let peak = self
-                .processors
-                .run_instrument(slot, self.mixer.instrument_out(frames));
+            let forward = self.song.channels[index]
+                .voice
+                .note_target
+                .map(|track| usize::from(track.0));
+            let peak =
+                self.processors
+                    .run_instrument(slot, forward, self.mixer.instrument_out(frames));
             self.mixer.add_instrument(index, offset, frames);
             if let Some(level) = self.block_activity.get_mut(index) {
                 *level = level.max(peak.left).max(peak.right);
@@ -342,10 +380,11 @@ impl Renderer {
         let late = self.previous.is_some_and(|(previous, period)| {
             started.duration_since(previous).as_secs_f64() > period * XRUN_GAP_FACTOR
         });
-        if late || spent > budget {
+        let overran = spent > budget || self.processors.missed_deadline;
+        if late || overran {
             self.xruns = self.xruns.saturating_add(1);
         }
-        self.previous = Some((started, budget));
+        self.previous = (!overran).then_some((started, budget));
         let load = (spent / budget) as f32;
         self.cpu_load += (load - self.cpu_load) * CPU_LOAD_SMOOTHING;
     }
@@ -372,9 +411,13 @@ impl Renderer {
             started_at: recording.started_at,
         });
         state.cpu_load = self.cpu_load;
-        state.xruns = self.xruns;
+        // The device may report the underruns the timing shows. The larger
+        // count holds either way, and none counts twice.
+        state.xruns = self.xruns.max(self.signals.xruns());
         state.callbacks = self.callbacks;
         self.mixer.meters(&mut state.meters);
+        self.mixer.rms(&mut state.rms);
+        state.loudness = self.mixer.loudness();
         state.channel_activity = self.activity;
         self.state.publish();
     }

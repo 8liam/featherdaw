@@ -32,8 +32,15 @@ fn read(project: &Project, query: Query) -> Result<Response, ControlError> {
                 .map(|link| ControllerLinkView {
                     cc: link.cc,
                     midi_channel: link.midi_channel,
+                    source: link.source.into(),
                     target: link.target.into(),
-                    target_exists: detail::target_exists(project, link.target),
+                    min: link.min,
+                    max: link.max,
+                    curve: link.curve.into(),
+                    pickup: link.pickup,
+                    encoder: link.encoder.into(),
+                    feedback: link.feedback,
+                    target_exists: detail::link_target_exists(project, link.target),
                 })
                 .collect(),
         },

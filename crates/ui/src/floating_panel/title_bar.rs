@@ -2,20 +2,20 @@
 
 use gpui::{
     AnyElement, AnyView, App, ClickEvent, Context, Div, ElementId, InteractiveElement as _,
-    IntoElement, MouseButton, ParentElement as _, StatefulInteractiveElement as _, Styled as _,
-    Window, div, px,
+    IntoElement, MouseButton, ParentElement as _, Role, StatefulInteractiveElement as _,
+    StyleRefinement, Styled as _, Window, div, px,
 };
 
 use super::{
     config::*,
     types::{FloatingPanel, FloatingPanelEvent, PanelWindowState},
 };
-use crate::fl_icon::{FlGlyph, FlIcon};
+use crate::control::ControlExt as _;
+use crate::fl_icon::FlGlyph;
 use crate::theme::theme;
 
 fn button(
-    id: &'static str,
-    icon: FlIcon,
+    (id, icon, label): TitleButton,
     cx: &App,
     click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> AnyElement {
@@ -32,6 +32,8 @@ fn button(
         .hover(move |style| style.bg(colors.hover))
         // The title bar drags the panel; a button press must not start a move.
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .control(Role::Button, cx)
+        .aria_label(label)
         .on_click(click)
         .child(FlGlyph::new(icon).size(px(GLYPH_SIZE)).color(colors.text))
         .into_any_element()
@@ -56,27 +58,25 @@ pub fn title_bar_row(cx: &App) -> Div {
         .text_size(px(TITLE_TEXT_SIZE))
 }
 
-/// The header controls slot. It takes the free width and stretches the view
-/// across it, so items the view pushes right reach the right edge.
+/// The header controls slot. It takes the free width and gives all of it to
+/// the view, so items the view pushes right reach the right edge. The view is
+/// cached: it has to notify when what it shows changes, and center itself.
 pub fn header_slot(header: AnyView) -> Div {
     div()
         .flex_1()
         .min_w_0()
         .h_full()
         .overflow_hidden()
-        .flex()
-        .flex_col()
-        .justify_center()
         // Clicks on the controls must not start a panel move.
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-        .child(header)
+        .child(header.cached(StyleRefinement::default().size_full()))
 }
 
 impl FloatingPanel {
     pub(super) fn title_bar(&self, cx: &mut Context<Self>) -> AnyElement {
         let mut bar = title_bar_row(cx);
         if let Some(menu) = self.on_menu.clone() {
-            bar = bar.child(button(MENU_ID, MENU_ICON, cx, move |event, window, cx| {
+            bar = bar.child(button(MENU, cx, move |event, window, cx| {
                 menu(event, window, cx)
             }));
         }
@@ -105,20 +105,17 @@ impl FloatingPanel {
         }
         bar.child(title)
             .child(button(
-                MINIMIZE_ID,
-                MINIMIZE_ICON,
+                MINIMIZE,
                 cx,
                 cx.listener(|this, _, _, cx| this.toggle(PanelWindowState::Minimized, cx)),
             ))
             .child(button(
-                MAXIMIZE_ID,
-                MAXIMIZE_ICON,
+                MAXIMIZE,
                 cx,
                 cx.listener(|this, _, _, cx| this.toggle(PanelWindowState::Maximized, cx)),
             ))
             .child(button(
-                CLOSE_ID,
-                CLOSE_ICON,
+                CLOSE,
                 cx,
                 cx.listener(|_, _, _, cx| cx.emit(FloatingPanelEvent::CloseRequested)),
             ))

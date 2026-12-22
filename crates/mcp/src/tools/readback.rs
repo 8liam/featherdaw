@@ -7,6 +7,8 @@
 //! retry would apply it twice. The result then carries `state: null` and a
 //! `state_error` message instead.
 
+use std::collections::BTreeMap;
+
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 use studio_control::{
@@ -56,6 +58,8 @@ pub fn shows_ui(command: &LiveCommand) -> bool {
             | LiveCommand::OpenPianoRoll { .. }
             | LiveCommand::EditPattern { .. }
             | LiveCommand::SetTheme { .. }
+            | LiveCommand::ReloadPlugin { .. }
+            | LiveCommand::SetSandboxDefault { .. }
     )
 }
 
@@ -76,6 +80,34 @@ pub fn attach_ui(studio: &mut Studio, command: &LiveCommand, result: &mut Value)
         }
         Err(error) => {
             tracing::warn!(%error, "ui readback failed after a navigation command");
+            failed(object, &error);
+        }
+    }
+}
+
+/// Adds the `state` key to the result of a session request that left a
+/// sliced channel or an audio clip.
+pub fn attach_audio(studio: &mut Studio, response: &Response, result: &mut Value) {
+    let Value::Object(object) = result else {
+        return;
+    };
+    let read = match response {
+        Response::AudioChopped { channel, .. } => {
+            snapshot(studio).and_then(|snapshot| channel_state(&snapshot, *channel))
+        }
+        Response::Resampled {
+            clip: Some(clip), ..
+        } => {
+            snapshot(studio).and_then(|snapshot| clips_state(&snapshot, std::slice::from_ref(clip)))
+        }
+        _ => return,
+    };
+    match read {
+        Ok(state) => {
+            object.insert(STATE_KEY.into(), state);
+        }
+        Err(error) => {
+            tracing::warn!(%error, "readback failed after an applied edit");
             failed(object, &error);
         }
     }
@@ -124,19 +156,38 @@ fn state(
 ) -> Result<Option<Value>, ToolError> {
     let value = match (command, response) {
         (
-            Command::SetTempo { .. } | Command::SetTimeSignature { .. } | Command::SetSwing { .. },
+            Command::SetTempo { .. }
+            | Command::SetTimeSignature { .. }
+            | Command::SetSwing { .. }
+            | Command::SetMpe { .. },
             _,
         ) => match studio.request(RequestPayload::Query(Query::Info))? {
             Response::Info(info) => to_value(&info)?,
             other => return unexpected(&other),
         },
         (_, Response::ChannelAdded { channel, .. })
-        | (Command::SetChannel { channel, .. }, _)
+        | (
+            Command::SetChannel { channel, .. }
+            | Command::SetPluginSandbox {
+                owner: ProcessorOwner::Channel { channel },
+                ..
+            },
+            _,
+        )
         | (Command::AssignFreeMixerTrack { channel }, _)
         | (Command::LoadSlicerLoop { channel, .. }, _)
         | (Command::LoadDrumPad { channel, .. }, _)
         | (Command::LoadGrainSample { channel, .. }, _) => {
             channel_state(&snapshot(studio)?, *channel)?
+        }
+        (Command::RenameChannelGroup { .. }, _) => {
+            let mut groups: BTreeMap<String, Vec<u32>> = BTreeMap::new();
+            for summary in snapshot(studio)?.channels {
+                if let Some(group) = summary.group {
+                    groups.entry(group).or_default().push(summary.id.0);
+                }
+            }
+            json!({"groups": groups})
         }
         (Command::MoveChannel { .. }, _) => {
             let snapshot = snapshot(studio)?;
@@ -160,12 +211,23 @@ fn state(
             | Command::ClearNotes {
                 pattern, channel, ..
             }
+            | Command::TransformNotes {
+                pattern, channel, ..
+            }
             | Command::FillSteps {
                 pattern, channel, ..
             }
-            | Command::DumpSlices { pattern, channel },
+            | Command::TransformSteps {
+                pattern, channel, ..
+            }
+            | Command::DumpSlices {
+                pattern, channel, ..
+            },
             _,
         ) => lane_state(&snapshot(studio)?, *pattern, *channel)?,
+        (Command::ChopPattern(spec), Response::ChopsWritten { pattern, .. }) => {
+            lane_state(&snapshot(studio)?, *pattern, spec.channel)?
+        }
         (_, Response::TrackAdded { track }) | (Command::SetPlaylistTrack { track, .. }, _) => {
             let snapshot = snapshot(studio)?;
             let summary = snapshot.tracks.iter().find(|summary| summary.id == *track);
@@ -179,6 +241,10 @@ fn state(
         (Command::MoveClips { moves }, _) => {
             let ids: Vec<ClipId> = moves.iter().map(|change| change.clip).collect();
             clips_state(&snapshot(studio)?, &ids)?
+        }
+        (Command::SetClipsMuted { clips, .. }, _) => clips_state(&snapshot(studio)?, clips)?,
+        (Command::SetClipSource { clip, .. }, _) => {
+            clips_state(&snapshot(studio)?, std::slice::from_ref(clip))?
         }
         (Command::ResizeClips { resizes }, _) => {
             let ids: Vec<ClipId> = resizes.iter().map(|change| change.clip).collect();
@@ -214,7 +280,14 @@ fn state(
                 None => return Ok(None),
             }
         }
-        (Command::SetEffect { slot, .. }, _) => {
+        (
+            Command::SetEffect { slot, .. }
+            | Command::SetPluginSandbox {
+                owner: ProcessorOwner::Effect { slot },
+                ..
+            },
+            _,
+        ) => {
             let snapshot = snapshot(studio)?;
             let effect = snapshot
                 .mixer
@@ -231,18 +304,25 @@ fn state(
                 None => return Ok(None),
             }
         }
-        (Command::LoadPreset { owner, .. }, _) => {
+        (Command::LoadPreset { owner, .. } | Command::RandomizeProcessor { owner, .. }, _) => {
             let read = CatalogQuery::OwnerParams { owner: *owner };
             match studio.request(RequestPayload::Catalog(read))? {
                 Response::Params { params } => json!({"owner": owner, "params": params}),
                 other => return unexpected(&other),
             }
         }
-        (Command::SetEffectImpulse { slot, .. }, _) => {
+        (Command::SetEffectImpulse { slot, .. } | Command::SetStutterPattern { slot, .. }, _) => {
             let owner = ProcessorOwner::Effect { slot: *slot };
             let read = CatalogQuery::OwnerParams { owner };
             match studio.request(RequestPayload::Catalog(read))? {
                 Response::Params { params } => json!({"owner": owner, "params": params}),
+                other => return unexpected(&other),
+            }
+        }
+        (Command::EditChain { owner, .. }, _) => {
+            let read = CatalogQuery::Chain { owner: *owner };
+            match studio.request(RequestPayload::Catalog(read))? {
+                Response::Chain(chain) => json!({"owner": owner, "chain": chain}),
                 other => return unexpected(&other),
             }
         }

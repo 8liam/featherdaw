@@ -8,13 +8,15 @@ mod cache;
 pub mod config;
 mod error;
 pub mod features;
+mod loop_tempo;
 mod path_class;
 pub mod slices;
 pub mod song;
 mod types;
 
-pub use analyze::{analyze_buffer, analyze_file, analyze_samples};
+pub use analyze::{analyze_buffer, analyze_file, analyze_samples, mono};
 pub use cache::{AnalysisCache, analyze_folder};
 pub use error::AnalysisError;
+pub use loop_tempo::loop_tempo;
 pub use path_class::{class_from_name, class_from_path};
 pub use types::*;

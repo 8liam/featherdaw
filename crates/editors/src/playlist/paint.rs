@@ -8,7 +8,7 @@ use std::sync::Arc;
 use studio_core::{Automation, Clip, ClipSource, Project, SampleId, Tick, WaveformPeaks, value_at};
 use studio_ui::{Theme, ThemeColors, Waveform};
 
-use super::cache::{ClipCache, EnvelopeShape, WaveColumns};
+use super::cache::{ClipCache, EnvelopeShape, WaveColumns, WaveLook, wave_columns as measured};
 use super::config::*;
 use super::preview::PatternPreview;
 use crate::shared::types::quad;
@@ -276,8 +276,25 @@ pub(crate) fn waveform(
     cache: &ClipCache,
     window: &mut Window,
 ) {
-    let ClipSource::Audio { offset_frames, .. } = clip.source else {
+    let ClipSource::Audio {
+        offset_frames,
+        audio,
+        ..
+    } = clip.source
+    else {
         return;
+    };
+    let look = WaveLook {
+        gain_millibels: audio.gain_millibels,
+        reverse: audio.reverse,
+    };
+    // A reversed clip counts its frames from the end of the sample.
+    let source = |frames: std::ops::Range<usize>| {
+        if look.reverse {
+            peaks.frames - frames.end..peaks.frames - frames.start
+        } else {
+            frames
+        }
     };
     if body.size.width <= px(0.0) || body.size.height <= px(0.0) {
         return;
@@ -296,8 +313,9 @@ pub(crate) fn waveform(
         if shown.size.width <= px(0.0) {
             return;
         }
-        let frames = offset_frames as usize..whole_drawn;
-        if let Some(columns) = cache.waveform(clip.id, peaks, frames, f32::from(drawn.size.width)) {
+        let frames = source(offset_frames as usize..whole_drawn);
+        let width = f32::from(drawn.size.width);
+        if let Some(columns) = cache.waveform(clip.id, peaks, frames, width, look) {
             wave_columns(&columns, drawn, shown, color, window);
             return;
         }
@@ -311,7 +329,13 @@ pub(crate) fn waveform(
         let drawn_width =
             visible.size.width * ((range_end as u64 - start) as f64 / (end - start) as f64) as f32;
         let bounds = Bounds::new(visible.origin, size(drawn_width, visible.size.height));
-        Waveform::paint(peaks, start as usize..range_end, bounds, color, window);
+        let frames = start as usize..range_end;
+        if look == WaveLook::default() {
+            Waveform::paint(peaks, frames, bounds, color, window);
+        } else {
+            let columns = measured(peaks, source(frames), f32::from(drawn_width)).with(look);
+            wave_columns(&columns, bounds, bounds, color, window);
+        }
     }
 }
 

@@ -7,7 +7,9 @@ use studio_core::Tick;
 use studio_core::time::frames_per_tick;
 use studio_core::{EngineCommand, EngineControl, PlayMode};
 use studio_engine::config::MAX_BLOCK_FRAMES;
-use studio_engine::{BitDepth, ExportOptions, RenderRange, Renderer, TailMode, export_wav};
+use studio_engine::{
+    BitDepth, ExportOptions, LevelMode, RenderRange, Renderer, TailMode, export_wav, render_offline,
+};
 use support::song;
 
 const RATE: u32 = 48_000;
@@ -103,9 +105,9 @@ fn tempo_automated_export_writes_the_full_rendered_body_and_tail() {
     let path = dir.path().join("tempo.wav");
     let report = export_wav(&song, Vec::new(), RATE, &ExportOptions::default(), &path).unwrap();
 
-    // The tempo change at frame 400 is sampled at frame 448. Those extra
-    // 48 frames at half speed add 24 frames to the body.
-    assert_eq!(report.frames, 19_424 + u64::from(RATE));
+    // The tempo change lands on its own frame, 400, so the body is exactly
+    // one tick at 75 BPM and the rest at 150.
+    assert_eq!(report.frames, 19_400 + u64::from(RATE));
     let reader = hound::WavReader::open(&path).unwrap();
     assert_eq!(u64::from(reader.duration()), report.frames);
 }
@@ -188,6 +190,7 @@ fn float_export(tail: TailMode, range: Option<RenderRange>) -> (u64, Vec<f32>) {
         bit_depth: BitDepth::Float32,
         tail,
         range,
+        ..ExportOptions::default()
     };
     let report = export_wav(&song(8, 3), Vec::new(), RATE, &options, &path).expect("export");
     (report.frames, read_float(&path))
@@ -250,4 +253,89 @@ fn a_range_renders_only_that_stretch() {
     assert_eq!(written.len() as u64, frames * 2);
     // The range starts in the middle of the song, where clips are playing.
     assert!(written[..2_000].iter().any(|sample| *sample != 0.0));
+}
+
+#[allow(clippy::expect_used, reason = "test helper")]
+fn int_samples(path: &std::path::Path) -> Vec<i32> {
+    let mut reader = hound::WavReader::open(path).expect("open");
+    reader.samples().collect::<Result<_, _>>().expect("samples")
+}
+
+#[test]
+fn dither_changes_integer_files_only() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let export = |name: &str, bit_depth: BitDepth, dither: bool| {
+        let path = dir.path().join(name);
+        let options = ExportOptions {
+            bit_depth,
+            tail: TailMode::Cut,
+            dither,
+            ..ExportOptions::default()
+        };
+        export_wav(&song(8, 3), Vec::new(), RATE, &options, &path).expect("export");
+        path
+    };
+    // 32-bit float is not a reduction, so dither leaves it bit for bit.
+    let plain = read_float(&export("plain.wav", BitDepth::Float32, false));
+    let dithered = read_float(&export("dithered.wav", BitDepth::Float32, true));
+    assert!(plain == dithered, "float output was dithered");
+    for depth in [BitDepth::Sixteen, BitDepth::TwentyFour] {
+        let plain = int_samples(&export("plain.wav", depth, false));
+        let dithered = int_samples(&export("dithered.wav", depth, true));
+        assert_eq!(plain.len(), dithered.len());
+        let changed = plain.iter().zip(&dithered).filter(|(a, b)| a != b).count();
+        assert!(changed > plain.len() / 4, "{depth:?}: {changed} changed");
+        // TPDF of one LSB peak rounds to at most one step away.
+        assert!(
+            plain
+                .iter()
+                .zip(&dithered)
+                .all(|(a, b)| a.abs_diff(*b) <= 1)
+        );
+    }
+}
+
+#[test]
+fn normalize_puts_the_peak_at_the_ceiling() {
+    let options = ExportOptions {
+        tail: TailMode::Cut,
+        level: LevelMode::Normalize { ceiling_db: -1.0 },
+        ..ExportOptions::default()
+    };
+    let audio = render_offline(&song(8, 3), Vec::new(), RATE, &options, |_| {
+        std::ops::ControlFlow::Continue(())
+    })
+    .expect("render")
+    .expect("finished");
+    let peak = audio.samples.iter().fold(0.0_f32, |p, s| p.max(s.abs()));
+    assert!((20.0 * peak.log10() - -1.0).abs() < 1e-3, "{peak}");
+    assert!((audio.peak - peak).abs() < 1e-6);
+    assert!(audio.gain_db != 0.0);
+}
+
+#[test]
+fn a_loudness_target_lands_on_the_report_and_the_file() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let path = dir.path().join("loud.wav");
+    let options = ExportOptions {
+        bit_depth: BitDepth::Float32,
+        tail: TailMode::Cut,
+        level: LevelMode::Loudness {
+            lufs: -18.0,
+            true_peak_db: 0.0,
+        },
+        ..ExportOptions::default()
+    };
+    let report = export_wav(&song(8, 3), Vec::new(), RATE, &options, &path).expect("export");
+    let lufs = report.loudness.integrated_lufs.expect("loud enough");
+    let true_peak = report.loudness.true_peak_dbtp.expect("not silent");
+    assert!(true_peak <= 1e-3, "{true_peak}");
+    // Either the target was reached or the ceiling stopped the gain.
+    assert!(
+        (lufs - -18.0).abs() < 0.01 || true_peak.abs() < 0.01,
+        "{lufs} {true_peak}"
+    );
+    let measured = studio_engine::measure_loudness(&read_float(&path), 2, RATE);
+    let file = measured.integrated_lufs.expect("loud enough");
+    assert!((file - lufs).abs() < 0.01, "{file} vs {lufs}");
 }

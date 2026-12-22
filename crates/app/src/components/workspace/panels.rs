@@ -1,7 +1,8 @@
 //! Showing, raising, focusing and remembering panels.
 
 use gpui::{
-    AnyView, AppContext as _, Context, Entity, FocusHandle, Focusable as _, SharedString, Window,
+    AnyView, App, AppContext as _, Context, Entity, FocusHandle, Focusable as _, SharedString,
+    Window,
 };
 use studio_core::{DEFAULT_PANELS, Edit, PanelGeometry, PanelKind, PanelLayout, Project};
 use studio_panels::{ChannelRack, Mixer};
@@ -22,6 +23,16 @@ fn geometry(project: &Project, kind: PanelKind) -> Option<PanelGeometry> {
         .copied()
 }
 
+/// Where the controls of a floating panel come in the tab order: after the
+/// toolbar, the browser and the playlist, which have no order of their own.
+fn tab_order(kind: PanelKind) -> isize {
+    FLOATING
+        .iter()
+        .rev()
+        .position(|other| *other == kind)
+        .map_or(0, |index| index as isize + 1)
+}
+
 impl Workspace {
     pub(super) fn build_floating(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         // The piano roll header carries its own title, so its title text is empty.
@@ -31,7 +42,14 @@ impl Workspace {
             AnyView,
             Option<AnyView>,
             FocusHandle,
-        ); 4] = [
+        ); 5] = [
+            (
+                PanelKind::PitchEditor,
+                self.pitch_editor.read(cx).panel_title(),
+                self.pitch_editor.clone().into(),
+                None,
+                self.pitch_editor.focus_handle(cx),
+            ),
             (
                 PanelKind::AudioEditor,
                 self.audio_editor.read(cx).panel_title(),
@@ -69,6 +87,7 @@ impl Workspace {
             let frame = cx.new(|cx| {
                 let mut frame = FloatingPanel::new(title, content, geometry, cx);
                 frame.set_header_controls(header, cx);
+                frame.set_tab_order(tab_order(kind), cx);
                 frame
             });
             let subscription =
@@ -88,6 +107,14 @@ impl Workspace {
                 let titled = frame.clone();
                 self._subscriptions
                     .push(cx.observe(&self.audio_editor, move |_, editor, cx| {
+                        let title = editor.read(cx).panel_title();
+                        titled.update(cx, |frame, cx| frame.set_title(title, cx));
+                    }));
+            }
+            if kind == PanelKind::PitchEditor {
+                let titled = frame.clone();
+                self._subscriptions
+                    .push(cx.observe(&self.pitch_editor, move |_, editor, cx| {
                         let title = editor.read(cx).panel_title();
                         titled.update(cx, |frame, cx| frame.set_title(title, cx));
                     }));
@@ -180,6 +207,24 @@ impl Workspace {
         }
     }
 
+    /// Everything a panel draws, its title bar included.
+    fn frame_of(&self, kind: PanelKind, cx: &Context<Self>) -> Option<FocusHandle> {
+        match kind {
+            PanelKind::Playlist => Some(self.playlist_frame.clone()),
+            PanelKind::Browser => Some(self.browser.focus_handle(cx)),
+            _ => self
+                .floating(kind)
+                .map(|panel| panel.frame.focus_handle(cx)),
+        }
+    }
+
+    /// Gives a panel the keyboard, for its own keys.
+    pub(super) fn focus_panel(&self, kind: PanelKind, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(focus) = self.focus_of(kind, cx) {
+            window.focus(&focus, cx);
+        }
+    }
+
     pub(super) fn raise(&mut self, kind: PanelKind, cx: &mut Context<Self>) {
         if self.stack.last() != Some(&kind) && self.stack.contains(&kind) {
             self.stack.retain(|other| *other != kind);
@@ -198,11 +243,11 @@ impl Workspace {
 
     /// The panel that holds the focus.
     pub(super) fn focused_panel(&self, window: &Window, cx: &Context<Self>) -> Option<PanelKind> {
-        CYCLE.into_iter().find(|kind| {
+        PANELS.into_iter().find(|kind| {
             Self::is_shown(*kind, cx)
                 && self
-                    .focus_of(*kind, cx)
-                    .is_some_and(|focus| focus.contains_focused(window, cx))
+                    .frame_of(*kind, cx)
+                    .is_some_and(|frame| frame.contains_focused(window, cx))
         })
     }
 
@@ -219,9 +264,7 @@ impl Workspace {
         workspace.update(cx, |state, cx| state.set_panel_visible(kind, visible, cx));
         if visible {
             self.raise(kind, cx);
-            if let Some(focus) = self.focus_of(kind, cx) {
-                window.focus(&focus, cx);
-            }
+            self.focus_panel(kind, window, cx);
         } else if had_focus {
             self.focus_top(window, cx);
         }
@@ -241,6 +284,36 @@ impl Workspace {
             .and_then(|kind| self.focus_of(kind, cx))
             .unwrap_or_else(|| self.focus_handle.clone());
         window.focus(&focus, cx);
+    }
+
+    /// Moves the focus from control to control, across every open panel.
+    pub(super) fn step_control(
+        &mut self,
+        step: fn(&mut Window, &mut App),
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        step(window, cx);
+        if let Some(kind) = self.focused_panel(window, cx) {
+            self.raise(kind, cx);
+        }
+    }
+
+    /// Hands the focus from a control back to the panel around it.
+    pub(super) fn leave_control(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        match self.focused_panel(window, cx) {
+            Some(kind) => self.focus_panel(kind, window, cx),
+            None => self.focus_top(window, cx),
+        }
+    }
+
+    /// The focused element is gone: a closed panel, or a control that is no
+    /// longer drawn. The panel it was in keeps the focus when it is still open.
+    pub(super) fn recover_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(around) = window.focus_lost_restore_target(cx) {
+            window.focus(&around, cx);
+        }
+        self.leave_control(window, cx);
     }
 
     /// F5 to F9: close the panel when open, else open it.
@@ -271,6 +344,7 @@ impl Workspace {
                     mixer: false,
                     browser: false,
                     audio_editor: false,
+                    pitch_editor: false,
                 },
                 Some(current),
             ),

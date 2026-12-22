@@ -134,8 +134,18 @@ fn a_fresh_project_loads_the_starter_kit_and_shows_packs(cx: &mut TestAppContext
         let index = library.read(cx).index();
         let packs = index.visible_rows(&Default::default(), None)[0].entry;
         assert_eq!(index.entry(packs).unwrap().name, "Packs");
-        let id = index.root_folder(packs).unwrap();
-        library.update(cx, |library, cx| library.remove_folder(id, cx));
+        // Tests in this process share one config directory, so folders that
+        // other tests added may be listed too. A fresh library has none.
+        let ids: Vec<_> = index
+            .root_folder(packs)
+            .into_iter()
+            .chain(library.read(cx).folders().iter().map(|folder| folder.id))
+            .collect();
+        library.update(cx, |library, cx| {
+            for id in ids {
+                library.remove_folder(id, cx);
+            }
+        });
         assert!(library.read(cx).folders().is_empty());
         project.update(cx, ProjectStore::load_starter_kit);
     });

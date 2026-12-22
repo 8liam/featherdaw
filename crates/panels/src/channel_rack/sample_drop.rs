@@ -8,15 +8,29 @@ use std::rc::Rc;
 use gpui::{App, SharedString};
 use studio_core::config::DEFAULT_ROOT_KEY;
 use studio_core::{
-    Channel, ChannelField, ChannelId, ChannelKind, Edit, EditLabel, ProcessorKey, SampleRef,
+    Channel, ChannelField, ChannelId, ChannelKind, Edit, EditLabel, MixerTrackIndex, ProcessorKey,
+    SampleRef,
 };
-use studio_plugin::builtin::{PADS_ID, SAMPLER_ID, SLICER_ID};
+use studio_plugin::builtin::{FILAMENT_ID, PADS_ID, SAMPLER_ID, SLICER_ID};
 use studio_state::{AppState, ProjectEvent};
 
 use super::super::config::{ADD_SAMPLE, MIDI_MAX, REPLACE_SAMPLE};
 use crate::presets::DROP_ON_PAD;
 
-/// A browser sample dropped on a Sampler instrument sets that instrument's file
+/// Where [`assign_sample`] puts a sample.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum SampleTarget {
+    /// Replace what an existing channel plays.
+    Channel(ChannelId),
+    /// A new sampler channel feeding `mixer_track`, or the master when `None`.
+    /// FL routes content dropped on a mixer track to that track.
+    NewChannel {
+        mixer_track: Option<MixerTrackIndex>,
+    },
+}
+
+/// A browser sample dropped on a Sampler or Filament instrument sets that instrument's
+/// file
 /// and keeps its settings. Returns false for any other channel.
 pub(crate) fn load_into_sampler(channel: ChannelId, path: &Path, cx: &mut App) -> bool {
     let app = AppState::global(cx);
@@ -26,7 +40,7 @@ pub(crate) fn load_into_sampler(channel: ChannelId, path: &Path, cx: &mut App) -
         .project()
         .channel(channel)
         .and_then(Channel::processor)
-        .is_some_and(|config| config.processor.as_str() == SAMPLER_ID);
+        .is_some_and(|config| matches!(config.processor.as_str(), SAMPLER_ID | FILAMENT_ID));
     if !is_sampler {
         return false;
     }
@@ -60,12 +74,7 @@ pub(crate) fn load_into_kit(channel: ChannelId, path: &Path, cx: &mut App) -> bo
     true
 }
 
-pub(crate) fn assign_sample(
-    channel: Option<ChannelId>,
-    path: PathBuf,
-    name: SharedString,
-    cx: &mut App,
-) {
+pub(crate) fn assign_sample(target: SampleTarget, path: PathBuf, name: SharedString, cx: &mut App) {
     // As in FL, a channel is named after its sample, without the extension.
     let name = path
         .file_stem()
@@ -102,7 +111,7 @@ pub(crate) fn assign_sample(
                             },
                         });
                     }
-                    if let Some(channel) = channel {
+                    if let SampleTarget::Channel(channel) = target {
                         let Some(target) = song.channel(channel) else {
                             return Ok(None);
                         };
@@ -145,6 +154,12 @@ pub(crate) fn assign_sample(
                         let index = song.channels.len();
                         let channel_id = store.allocate_channel_id();
                         let mut channel = Channel::sampler(channel_id, name.to_string());
+                        if let SampleTarget::NewChannel {
+                            mixer_track: Some(track),
+                        } = target
+                        {
+                            channel.mixer_track = track;
+                        }
                         channel.kind = ChannelKind::Sampler {
                             sample: Some(id),
                             root_key: DEFAULT_ROOT_KEY,

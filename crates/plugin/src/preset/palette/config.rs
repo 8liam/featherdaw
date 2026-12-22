@@ -423,6 +423,8 @@ pub(super) const TAGS: &[SoundTags] = &[
         &[Plugg, Jerk, Rage],
         0.3,
     ),
+    // Weave Synth.
+    tag("Instruments/Weave Synth/Shimmer Pad", Pad, WIDE, 0.55),
     // Strand.
     tag(
         "Instruments/Strand/Nylon Pluck",
@@ -549,6 +551,203 @@ pub(super) const TAGS: &[SoundTags] = &[
         &[Techno, Dnb],
         0.2,
     ),
+    // Tines.
+    tag("Instruments/Tines/Suitcase", Keys, &[Rnb, Lofi, Pop], 0.45),
+    tag(
+        "Instruments/Tines/Stage Bark",
+        Keys,
+        &[Rnb, Pop, House],
+        0.65,
+    ),
+    tag(
+        "Instruments/Tines/Soft Tonebar",
+        Keys,
+        &[Rnb, Lofi, Ambient],
+        0.25,
+    ),
+    tag(
+        "Instruments/Tines/Bell Keys",
+        Keys,
+        &[Pop, Rnb, Pluggnb],
+        0.75,
+    ),
+    tag("Instruments/Tines/Dusty Keys", Keys, &[Lofi, Rnb], 0.2),
+    tag(
+        "Instruments/Tines/Chorus Ballad",
+        Keys,
+        &[Rnb, Pop, Ambient],
+        0.45,
+    ),
+    tag("Instruments/Tines/Fast Pan", Keys, &[Rnb, House, Pop], 0.5),
+    tag(
+        "Instruments/Tines/Plugg Glass Keys",
+        Keys,
+        &[Plugg, Pluggnb, Rnb],
+        0.7,
+    ),
+    // Filament.
+    tag(
+        "Instruments/Filament/Slow Vowel Pad",
+        Pad,
+        &[Ambient, Cinematic, Rnb],
+        0.4,
+    ),
+    tag(
+        "Instruments/Filament/Frozen Choir",
+        Pad,
+        &[Cinematic, Ambient, Trap],
+        0.5,
+    ),
+    tag(
+        "Instruments/Filament/Glassy Keys",
+        Keys,
+        &[Pop, Rnb, Ambient],
+        0.75,
+    ),
+    tag(
+        "Instruments/Filament/Basalt Growl",
+        Bass,
+        &[Dnb, Techno, Drill],
+        0.5,
+    ),
+    tag(
+        "Instruments/Filament/Assembly Line Voice",
+        Lead,
+        &[House, Techno, Pop],
+        0.6,
+    ),
+    tag(
+        "Instruments/Filament/Slow Weather",
+        Pad,
+        &[Ambient, Cinematic],
+        0.45,
+    ),
+    tag(
+        "Instruments/Filament/Foundry Bell",
+        Bell,
+        &[Cinematic, Ambient, Trap],
+        0.6,
+    ),
+    tag(
+        "Instruments/Filament/Ridge Wind",
+        Fx,
+        &[Ambient, Cinematic],
+        0.5,
+    ),
+    tag(
+        "Instruments/Filament/Melted Lead",
+        Lead,
+        &[Lofi, Rnb, Pop],
+        0.45,
+    ),
+    tag(
+        "Instruments/Filament/Held Breath",
+        Pad,
+        &[Ambient, Cinematic, Lofi],
+        0.55,
+    ),
+    // Bellwood.
+    tag(
+        "Instruments/Bellwood/Rosewood",
+        Bell,
+        &[Pop, House, Rnb],
+        0.45,
+    ),
+    tag(
+        "Instruments/Bellwood/Soft Yarn",
+        Bell,
+        &[Lofi, Ambient, Rnb],
+        0.2,
+    ),
+    tag(
+        "Instruments/Bellwood/Motor Vibes",
+        Bell,
+        &[Rnb, Lofi, Cinematic],
+        0.4,
+    ),
+    tag("Instruments/Bellwood/Log Drum", Bass, &[House, Pop], 0.35),
+    tag(
+        "Instruments/Bellwood/Glock Sparkle",
+        Bell,
+        &[Pop, Cinematic, Trap],
+        0.9,
+    ),
+    tag(
+        "Instruments/Bellwood/Tower Bell",
+        Bell,
+        &[Cinematic, Ambient, Drill],
+        0.6,
+    ),
+    tag(
+        "Instruments/Bellwood/Thumb Piano",
+        Pluck,
+        &[Lofi, Pop, House],
+        0.55,
+    ),
+    tag(
+        "Instruments/Bellwood/Glass Bowl",
+        Pad,
+        &[Ambient, Cinematic],
+        0.5,
+    ),
+    tag(
+        "Instruments/Bellwood/Plugg Bells",
+        Bell,
+        &[Plugg, Pluggnb, Trap],
+        0.75,
+    ),
+    tag(
+        "Instruments/Bellwood/Dusty Kalimba",
+        Pluck,
+        &[Lofi, Rnb],
+        0.25,
+    ),
+    // Drawbar.
+    tag(
+        "Instruments/Drawbar/Front Room",
+        Keys,
+        &[Rnb, Lofi, House],
+        0.4,
+    ),
+    tag(
+        "Instruments/Drawbar/Sunday Shout",
+        Keys,
+        &[Rnb, Pop, House],
+        0.7,
+    ),
+    tag("Instruments/Drawbar/Late Set", Keys, &[Lofi, Rnb], 0.45),
+    tag("Instruments/Drawbar/Crunch Riff", Keys, &[Pop, Rage], 0.75),
+    tag(
+        "Instruments/Drawbar/Quiet Flute",
+        Keys,
+        &[Ambient, Lofi, Cinematic],
+        0.25,
+    ),
+    tag(
+        "Instruments/Drawbar/Wide Open",
+        Keys,
+        &[Pop, House, Cinematic],
+        0.8,
+    ),
+    tag(
+        "Instruments/Drawbar/Mellow Bed",
+        Pad,
+        &[Rnb, Lofi, Ambient],
+        0.2,
+    ),
+    tag(
+        "Instruments/Drawbar/Percussive Funk",
+        Keys,
+        &[House, Rnb, Pop],
+        0.6,
+    ),
+    tag(
+        "Instruments/Drawbar/Reed Nasal",
+        Keys,
+        &[Lofi, Cinematic],
+        0.55,
+    ),
+    tag("Instruments/Drawbar/Whistle Top", Keys, &[House, Pop], 0.85),
     // Thump.
     tag(
         "Instruments/Thump/Plugg Late Thump",
@@ -727,6 +926,115 @@ pub(super) const TAGS: &[SoundTags] = &[
         Lead,
         &[Pluggnb, Plugg, Rnb],
         0.55,
+    ),
+    // Wavetable.
+    tag(
+        "Instruments/Wavetable/Neon Supersaw",
+        Lead,
+        &[Trap, Rage, Pop],
+        0.8,
+    ),
+    tag(
+        "Instruments/Wavetable/Choir Drift Pad",
+        Pad,
+        &[Ambient, Rnb, Cinematic],
+        0.4,
+    ),
+    tag(
+        "Instruments/Wavetable/PWM Pluck",
+        Pluck,
+        &[Pop, House, Plugg],
+        0.6,
+    ),
+    tag(
+        "Instruments/Wavetable/Sync Sweep Lead",
+        Lead,
+        &[Rage, Techno],
+        0.8,
+    ),
+    tag(
+        "Instruments/Wavetable/Fold Growl Bass",
+        Bass,
+        &[Dnb, Techno, Rage],
+        0.6,
+    ),
+    tag(
+        "Instruments/Wavetable/Velvet Sub",
+        SubBass,
+        &[Trap, Jerk, Drill],
+        0.05,
+    ),
+    tag(
+        "Instruments/Wavetable/Drawbar Keys",
+        Keys,
+        &[Rnb, House],
+        0.5,
+    ),
+    tag(
+        "Instruments/Wavetable/Bit Step Arp",
+        Arp,
+        &[Rage, Plugg, Techno],
+        0.7,
+    ),
+    tag(
+        "Instruments/Wavetable/Glass Harmonic Bell",
+        Bell,
+        &[Plugg, Pluggnb, Trap],
+        0.75,
+    ),
+    tag(
+        "Instruments/Wavetable/Comb Phase Pad",
+        Pad,
+        &[Ambient, Lofi],
+        0.45,
+    ),
+    tag(
+        "Instruments/Wavetable/Noise Lift",
+        Fx,
+        &[House, Techno, Trap],
+        0.7,
+    ),
+    tag(
+        "Instruments/Wavetable/Gated Vox Stab",
+        Stab,
+        &[House, Pop],
+        0.6,
+    ),
+    tag(
+        "Instruments/Wavetable/Tidal Reese Bass",
+        Bass,
+        &[Dnb, Drill, Techno],
+        0.35,
+    ),
+    tag(
+        "Instruments/Wavetable/Talkback Vowel Lead",
+        Lead,
+        &[Pop, Rage, House],
+        0.6,
+    ),
+    tag(
+        "Instruments/Wavetable/Longwave 808",
+        SubBass,
+        &[Trap, Drill, Jerk],
+        0.15,
+    ),
+    tag(
+        "Instruments/Wavetable/Rust Jaw Growl",
+        Bass,
+        &[Dnb, Rage],
+        0.55,
+    ),
+    tag(
+        "Instruments/Wavetable/Paper Lantern Keys",
+        Keys,
+        &[Lofi, Rnb, Pluggnb],
+        0.4,
+    ),
+    tag(
+        "Instruments/Wavetable/Razor Sync Lead",
+        Lead,
+        &[Techno, Rage],
+        0.85,
     ),
     // Bass Drum.
     keyed(
@@ -1499,6 +1807,299 @@ pub(super) const TAGS: &[SoundTags] = &[
         0.5,
     ),
     tag("Instruments/Stack/Wide Pad", Pad, &[Pop, Ambient], 0.55),
+    // Genre pack.
+    tag(
+        "Instruments/Thump/Drill Slide 808",
+        SubBass,
+        &[Drill, UkJerk, Trap],
+        0.2,
+    ),
+    tag(
+        "Instruments/Thump/Drill Dark 808",
+        SubBass,
+        &[Drill, Trap],
+        0.25,
+    ),
+    keyed(
+        "Instruments/Bass Drum/Drill Tight Kick",
+        Kick,
+        &[Drill, Trap],
+        0.55,
+        KICK_KEY,
+    ),
+    tag(
+        "Instruments/Stack/Drill Dark Choir Pad",
+        Pad,
+        &[Drill, Cinematic],
+        0.25,
+    ),
+    tag(
+        "Instruments/Hex FM/Drill Minor Bell",
+        Bell,
+        &[Drill, Trap],
+        0.45,
+    ),
+    tag(
+        "Instruments/Stack/Drill Pizz Pluck",
+        Pluck,
+        &[Drill, Cinematic],
+        0.4,
+    ),
+    keyed(
+        "Instruments/Bass Drum/Jersey Club Kick",
+        Kick,
+        &[JerseyClub, House],
+        0.65,
+        KICK_KEY,
+    ),
+    tag(
+        "Instruments/Thump/Jersey Bounce 808",
+        SubBass,
+        &[JerseyClub, Trap],
+        0.35,
+    ),
+    tag(
+        "Instruments/Stack/Jersey Club Vox Stab",
+        Stab,
+        &[JerseyClub, House],
+        0.6,
+    ),
+    tag(
+        "Instruments/Stack/Jersey Club Chop Lead",
+        Lead,
+        &[JerseyClub, Pop],
+        0.75,
+    ),
+    tag(
+        "Instruments/Hex FM/Jersey Club Synth Pluck",
+        Pluck,
+        &[JerseyClub, Pop],
+        0.65,
+    ),
+    tag(
+        "Instruments/Thump/UK Jerk Held 808",
+        SubBass,
+        &[UkJerk, Jerk],
+        0.15,
+    ),
+    tag(
+        "Instruments/Stack/UK Jerk Square Lead",
+        Lead,
+        &[UkJerk, Jerk],
+        0.6,
+    ),
+    tag(
+        "Instruments/Stack/UK Jerk Grime Bass",
+        Bass,
+        &[UkJerk, Drill],
+        0.4,
+    ),
+    tag(
+        "Instruments/Hex FM/UK Jerk Glass Bell",
+        Bell,
+        &[UkJerk, Jerk],
+        0.7,
+    ),
+    tag(
+        "Instruments/Stack/UK Jerk Night Pad",
+        Pad,
+        &[UkJerk, Jerk],
+        0.35,
+    ),
+    tag(
+        "Instruments/Stack/DnB Reese Bass",
+        Bass,
+        &[Dnb, Techno],
+        0.35,
+    ),
+    tag("Instruments/Stack/DnB Neuro Growl", Bass, &[Dnb], 0.55),
+    tag("Instruments/Thump/DnB Rolling Sub", SubBass, &[Dnb], 0.1),
+    keyed(
+        "Instruments/Bass Drum/DnB Snappy Kick",
+        Kick,
+        &[Dnb],
+        0.7,
+        KICK_KEY,
+    ),
+    tag(
+        "Instruments/Stack/DnB Liquid Pad",
+        Pad,
+        &[Dnb, Ambient],
+        0.5,
+    ),
+    tag(
+        "Instruments/Thump/Trap Punch 808",
+        SubBass,
+        &[Trap, Rage],
+        0.3,
+    ),
+    tag(
+        "Instruments/Hex FM/Trap Dark Bell",
+        Bell,
+        &[Trap, Drill],
+        0.35,
+    ),
+    tag(
+        "Instruments/Stack/Trap Flute Lead",
+        Lead,
+        &[Trap, Plugg],
+        0.5,
+    ),
+    tag(
+        "Instruments/Thump/Jerk Held 808",
+        SubBass,
+        &[Jerk, UkJerk],
+        0.2,
+    ),
+    tag(
+        "Instruments/Stack/Jerk Skip Lead",
+        Lead,
+        &[Jerk, UkJerk],
+        0.65,
+    ),
+    tag(
+        "Instruments/Hex FM/Jerk Toy Bell",
+        Bell,
+        &[Jerk, Plugg],
+        0.6,
+    ),
+    tag(
+        "Instruments/Hex FM/Plugg Glass Keys",
+        Keys,
+        &[Plugg, Pluggnb],
+        0.55,
+    ),
+    tag(
+        "Instruments/Thump/Plugg Soft 808",
+        SubBass,
+        &[Plugg, Pluggnb],
+        0.15,
+    ),
+    tag(
+        "Instruments/Stack/Plugg Dream Pad",
+        Pad,
+        &[Plugg, Pluggnb],
+        0.45,
+    ),
+    tag(
+        "Instruments/Hex FM/Pluggnb Silk EP",
+        Keys,
+        &[Pluggnb, Rnb],
+        0.45,
+    ),
+    tag(
+        "Instruments/Stack/Pluggnb Velvet Lead",
+        Lead,
+        &[Pluggnb, Plugg],
+        0.4,
+    ),
+    tag(
+        "Instruments/Thump/Pluggnb Round 808",
+        SubBass,
+        &[Pluggnb, Rnb],
+        0.1,
+    ),
+    tag("Instruments/Thump/Rage Blown 808", SubBass, &[Rage], 0.45),
+    tag("Instruments/Stack/Rage Siren Lead", Lead, &[Rage], 0.8),
+    tag("Instruments/Stack/Rage Stadium Pad", Pad, &[Rage, Pop], 0.7),
+    keyed(
+        "Instruments/Bass Drum/House Round Kick",
+        Kick,
+        &[House],
+        0.5,
+        KICK_KEY,
+    ),
+    tag(
+        "Instruments/Stack/House Rubber Bass",
+        Bass,
+        &[House, Techno],
+        0.45,
+    ),
+    tag(
+        "Instruments/Hex FM/House Organ Keys",
+        Keys,
+        &[House, Pop],
+        0.6,
+    ),
+    keyed(
+        "Instruments/Bass Drum/Techno Rumble Kick",
+        Kick,
+        &[Techno],
+        0.45,
+        KICK_KEY,
+    ),
+    tag(
+        "Instruments/Stack/Techno Acid Line",
+        Bass,
+        &[Techno, House],
+        0.6,
+    ),
+    tag(
+        "Instruments/Stack/Techno Dark Stab",
+        Stab,
+        &[Techno, Dnb],
+        0.4,
+    ),
+    tag("Instruments/Hex FM/Lofi Warm EP", Keys, &[Lofi, Rnb], 0.3),
+    tag("Instruments/Stack/Lofi Soft Bass", Bass, &[Lofi, Rnb], 0.2),
+    tag("Instruments/Stack/Lofi Muted Pluck", Pluck, &[Lofi], 0.3),
+    tag(
+        "Instruments/Hex FM/RnB Satin EP",
+        Keys,
+        &[Rnb, Pluggnb],
+        0.45,
+    ),
+    tag("Instruments/Stack/RnB Smooth Pad", Pad, &[Rnb, Lofi], 0.35),
+    tag("Instruments/Thump/RnB Soft Sub", SubBass, &[Rnb, Pop], 0.1),
+    tag(
+        "Instruments/Stack/Pop Bright Pluck",
+        Pluck,
+        &[Pop, House],
+        0.75,
+    ),
+    tag("Instruments/Stack/Pop Hook Lead", Lead, &[Pop], 0.7),
+    tag(
+        "Instruments/Hex FM/Pop Sparkle Bell",
+        Bell,
+        &[Pop, Ambient],
+        0.75,
+    ),
+    tag(
+        "Instruments/Stack/Ambient Glacier Pad",
+        Pad,
+        &[Ambient, Cinematic],
+        0.35,
+    ),
+    tag(
+        "Instruments/Hex FM/Ambient Glass Drift",
+        Bell,
+        &[Ambient, Cinematic],
+        0.55,
+    ),
+    tag(
+        "Instruments/Stack/Ambient Air Drone",
+        Fx,
+        &[Ambient, Cinematic],
+        0.3,
+    ),
+    tag(
+        "Instruments/Stack/Cinematic Brass Swell",
+        Stab,
+        &[Cinematic],
+        0.45,
+    ),
+    tag(
+        "Instruments/Stack/Cinematic Low Pulse",
+        Bass,
+        &[Cinematic, Techno],
+        0.25,
+    ),
+    tag(
+        "Instruments/Stack/Cinematic Dark Strings",
+        Pad,
+        &[Cinematic, Ambient],
+        0.3,
+    ),
 ];
 
 // Insert effects as plain-unit parameters. EQ: "Low cut on" turns on the
@@ -1699,6 +2300,13 @@ const GRAIN_BED: FxStep = FxStep {
     values: &[("Grain Size", 250.0), ("Density", 32.0), ("Mix", 0.3)],
 };
 
+/// Floorline a little harder than the sub recipe, for gliding drill 808s
+/// that must cut through on phones.
+const DRILL_GRIT: FxStep = FxStep {
+    processor: FLOORLINE_ID,
+    values: &[("Split", 100.0), ("Drive", 14.0), ("Mix", 0.7)],
+};
+
 /// Chains that replace a role's recipe in one genre. Roles a genre leaves
 /// out keep the role's recipe.
 pub(super) const GENRE_FX_RECIPES: &[(Genre, FxRecipe)] = &[
@@ -1793,11 +2401,70 @@ pub(super) const GENRE_FX_RECIPES: &[(Genre, FxRecipe)] = &[
             steps: &[HIGH_PASS_200, GRAIN_BED, CLOUD],
         },
     ),
+    (
+        Drill,
+        FxRecipe {
+            role: SubBass,
+            steps: &[SUB_LOW_PASS, DRILL_GRIT, BASS_SQUASH, CLIP],
+        },
+    ),
+    (
+        UkJerk,
+        FxRecipe {
+            role: SubBass,
+            steps: &[SUB_LOW_PASS, JERK_WEIGHT, BASS_SQUASH, CLIP],
+        },
+    ),
+    (
+        JerseyClub,
+        FxRecipe {
+            role: Kick,
+            steps: &[KICK_EQ, GLUE, CLIP],
+        },
+    ),
+    (
+        Techno,
+        FxRecipe {
+            role: Kick,
+            steps: &[KICK_EQ, SOFT_SATURATION, SMALL_ROOM, CLIP],
+        },
+    ),
+    (
+        Dnb,
+        FxRecipe {
+            role: Bass,
+            steps: &[BASS_EQ, THICKEN, GLUE],
+        },
+    ),
+    (
+        House,
+        FxRecipe {
+            role: Keys,
+            steps: &[HIGH_PASS_150, EIGHTH_ECHO, PLATE],
+        },
+    ),
+    (
+        Rnb,
+        FxRecipe {
+            role: Keys,
+            steps: &[HIGH_PASS_150, GLUE, PLATE],
+        },
+    ),
+    (
+        Cinematic,
+        FxRecipe {
+            role: Pad,
+            steps: &[HIGH_PASS_200, BIG_SPACE],
+        },
+    ),
 ];
 
 /// Genres of the factory effect presets made for a style, best first.
 /// Instrument presets carry theirs in `TAGS`.
 pub(super) const EFFECT_GENRES: &[(&str, &[Genre])] = &[
+    ("Effects/Weave/Vocal Chop Shop", &[Trap, House, Rnb]),
+    ("Effects/Weave/Parallel Drum Crush", &[Trap, Techno, Dnb]),
+    ("Effects/Weave/Attic Tape", &[Lofi]),
     ("Effects/Shift/Jerk Lead Chop", &[Jerk, UkJerk]),
     ("Effects/Shift/Rage Stutter Gate", &[Rage]),
     ("Effects/Shift/Plugg Triplet Gate", &[Plugg]),

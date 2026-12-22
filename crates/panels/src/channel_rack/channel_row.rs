@@ -1,22 +1,26 @@
 //! Rack row controls and activity LEDs.
 
 use gpui::component::input::{Input, InputEvent, InputState};
-use gpui::component::menu::ContextMenuExt as _;
+use gpui::component::menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem};
 use studio_ui::TooltipExt as _;
 
 use gpui::{
     App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement, MouseButton,
-    ParentElement as _, Render, StatefulInteractiveElement as _, Styled as _, Window, div,
-    prelude::FluentBuilder as _, px,
+    ParentElement as _, Render, Role, StatefulInteractiveElement as _, StyleRefinement,
+    Styled as _, Window, div, prelude::FluentBuilder as _, px,
 };
 use studio_core::config::{CHANNEL_VOLUME_MAX, DEFAULT_CHANNEL_VOLUME, MAX_MIXER_TRACKS};
+use studio_core::rack::channel_steps;
 use studio_core::{
     AutomationTarget, Channel, ChannelAutomation, ChannelField, ChannelId, ChannelKind,
-    ChannelParam, Edit, EngineCommand, MixerTrackIndex,
+    ChannelParam, Edit, EngineCommand, MixerTrackIndex, ProcessorKey,
 };
 use studio_plugin::{ProcessorConfig, ProcessorState};
 use studio_state::{AppState, DraggedSample, EngineBridge, EngineEvent};
-use studio_ui::{FlGlyph, FlIcon, Knob, Lcd, LcdSize, format_db, format_pan, theme};
+use studio_ui::{
+    ControlExt as _, FlGlyph, FlIcon, Knob, Lcd, LcdSize, focus_after_click, format_db, format_pan,
+    theme,
+};
 
 use super::channel_menu::channel_menu;
 use super::config::*;
@@ -26,18 +30,66 @@ use super::types::{ChannelRack, apply, pan, root_key, select, volume};
 use crate::automation_menu::{
     CREATE_AUTOMATION, CREATE_PITCH_AUTOMATION, automation_action, link_action,
 };
+use crate::plugin_sandbox::crash_badge;
 
 #[path = "sample_drop.rs"]
 mod sample_drop;
-pub(crate) use sample_drop::assign_sample;
+pub(crate) use sample_drop::{SampleTarget, assign_sample};
 use sample_drop::{load_into_kit, load_into_sampler};
 
 pub(super) struct RowViews {
     led: Entity<ActivityLed>,
     grid: Entity<StepGrid>,
+    knobs: Entity<RowKnobs>,
+}
+
+/// The pan and volume knobs of a row. A view of its own so that frames drawn
+/// for the playhead and meters reuse the knob paths instead of painting them
+/// again; it re-renders only when the values it shows change.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct RowKnobs {
+    id: ChannelId,
+    kind: ChannelKind,
+    pan: f32,
+    volume: f32,
+    /// On a selected row, whose controls Tab reaches.
+    selected: bool,
+}
+
+impl RowKnobs {
+    pub(super) fn of(channel: &Channel, selected: bool) -> Self {
+        Self {
+            id: channel.id,
+            kind: channel.kind.clone(),
+            pan: (pan(channel.pan) + 1.0) / 2.0,
+            volume: volume(channel.volume) / CHANNEL_VOLUME_MAX,
+            selected,
+        }
+    }
+}
+
+impl Render for RowKnobs {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .size_full()
+            .flex()
+            .items_center()
+            .gap(px(GAP))
+            .child(knob(self.id, &self.kind, ChannelParam::Pan, self.pan).tab_stop(self.selected))
+            .child(
+                knob(self.id, &self.kind, ChannelParam::Volume, self.volume)
+                    .tab_stop(self.selected),
+            )
+    }
 }
 
 impl ChannelRack {
+    /// What the cached knob view of `id` shows.
+    #[cfg(test)]
+    pub(super) fn shown_knobs(&self, id: ChannelId, cx: &App) -> Option<RowKnobs> {
+        Some(self.views.get(&id)?.knobs.read(cx).clone())
+    }
+
     pub(super) fn render_channel(
         &mut self,
         channel: Channel,
@@ -47,10 +99,12 @@ impl ChannelRack {
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let id = channel.id;
+        let selected = self.selection.1.contains(&id);
         let rack = cx.weak_entity();
         let views = self.views.entry(id).or_insert_with(|| RowViews {
             led: cx.new(|cx| ActivityLed::new(index, engine, cx)),
             grid: cx.new(|_| StepGrid::new(rack, id)),
+            knobs: cx.new(|_| RowKnobs::of(&channel, selected)),
         });
         if views.led.read(cx).index != index {
             views.led.update(cx, |led, cx| {
@@ -65,16 +119,31 @@ impl ChannelRack {
             .as_ref()
             .filter(|gesture| gesture.channel == id)
             .map(|gesture| (gesture.steps.clone(), gesture.paint));
+        let cursor = self
+            .step_cursor
+            .filter(|_| self.selection.1.first() == Some(&id));
         let led = views.led.clone();
         let grid = views.grid.clone();
-        if grid.read(cx).needs_update(revision, steps, &preview) {
+        let knobs = views.knobs.clone();
+        let shown = RowKnobs::of(&channel, selected);
+        if *knobs.read(cx) != shown {
+            knobs.update(cx, |knobs, cx| {
+                *knobs = shown;
+                cx.notify();
+            });
+        }
+        let counts = (steps, channel_steps(&channel, steps));
+        if grid
+            .read(cx)
+            .needs_update(revision, counts, &preview, cursor)
+        {
             grid.update(cx, |grid, cx| {
                 let project = AppState::global(cx).project.read(cx).project();
                 let notes = project
                     .pattern(pattern)
                     .and_then(|pattern| pattern.lane(id))
                     .map_or(&[][..], |lane| lane.notes.as_slice());
-                grid.sync(revision, steps, root_key(&channel.kind), notes, preview);
+                grid.sync(revision, counts, notes, preview, cursor);
                 cx.notify();
             });
         }
@@ -87,11 +156,12 @@ impl ChannelRack {
             .h(palette.sizes.step_height)
             .style()
             .clone();
-        let selected = self.selection.1.contains(&id);
+        let row_name = channel.name.clone();
         let mut name_color = studio_ui::Theme::project_color(channel.color);
         name_color.l = name_color.l.max(NAME_LIGHTNESS);
         let name_ink = colors.ink_on(name_color);
         let soloed = !channel.muted && self.solo.as_ref().is_some_and(|solo| solo.channel == id);
+        let locked = channel.mute_locked;
         let mute_hint = if soloed {
             SOLOED_HINT
         } else if channel.muted {
@@ -105,8 +175,16 @@ impl ChannelRack {
             .flex_none()
             .size(px(MUTE_SIZE))
             .rounded_full()
-            .border(px(if soloed { SOLO_RING } else { STEP_BORDER }))
-            .border_color(if soloed { colors.accent } else { colors.border })
+            .border(px(if soloed || locked {
+                SOLO_RING
+            } else {
+                STEP_BORDER
+            }))
+            .border_color(match (soloed, locked) {
+                (true, _) => colors.accent,
+                (false, true) => colors.text,
+                (false, false) => colors.border,
+            })
             .bg(if channel.muted {
                 colors.led_off
             } else {
@@ -114,26 +192,26 @@ impl ChannelRack {
             })
             .cursor_pointer()
             .tip(mute_hint)
+            .control_when(selected, Role::Switch, colors)
+            .aria_toggled((!channel.muted).into())
             .on_click(
                 cx.listener(move |this, event: &gpui::ClickEvent, window, cx| {
-                    window.focus(&this.focus_handle, cx);
-                    // FL: Ctrl+click or Alt+click solos.
+                    focus_after_click(event, &this.focus_handle, window, cx);
+                    // FL: Ctrl+click or Alt+click solos, Shift+click locks.
                     let modifiers = event.modifiers();
                     if modifiers.secondary(cx) || modifiers.alt {
                         this.solo_index(index, cx);
+                    } else if modifiers.shift {
+                        this.lock_mute(id, cx);
                     } else {
                         this.mute_channel(id, cx);
                     }
                 }),
             )
-            .on_mouse_down(
-                MouseButton::Right,
-                cx.listener(move |this, _, window, cx| {
-                    window.focus(&this.focus_handle, cx);
-                    this.solo_index(index, cx);
-                    cx.stop_propagation();
-                }),
-            );
+            .context_menu({
+                let rack = cx.entity().downgrade();
+                move |menu, _, _| mute_menu(menu, rack.clone(), id, index, locked)
+            });
         let track_name = AppState::global(cx)
             .project
             .read(cx)
@@ -147,6 +225,7 @@ impl ChannelRack {
                 MIXER_TRACK, channel.mixer_track.0
             ))
             .min_chars(2)
+            .tab_stop(selected)
             .size(LcdSize::Compact)
             .on_drag(move |delta, _, cx| change_route(id, delta, cx))
             .on_step(move |delta, _, cx| change_route(id, delta, cx));
@@ -157,9 +236,26 @@ impl ChannelRack {
             .as_ref()
             .filter(|(renaming, ..)| *renaming == id)
         {
-            name.child(Input::new(input))
+            // FL's name dialog: F2 picks a random color, F3 the last one used.
+            name.child(
+                div()
+                    .on_key_down(cx.listener(move |this, event: &gpui::KeyDownEvent, _, cx| {
+                        match event.keystroke.key.as_str() {
+                            RENAME_RANDOM_COLOR_KEY => this.random_color_on(id, cx),
+                            RENAME_LAST_COLOR_KEY => {
+                                if let Some(color) = this.last_color {
+                                    this.color_on(id, color, cx);
+                                }
+                            }
+                            _ => return,
+                        }
+                        cx.stop_propagation();
+                    }))
+                    .child(Input::new(input)),
+            )
         } else {
             let initial_name = channel.name.clone();
+            let spoken_name = channel.name.clone();
             let rack = cx.entity().downgrade();
             name.child(
                 div()
@@ -188,7 +284,11 @@ impl ChannelRack {
                             .text_center()
                             .child(channel.name),
                     )
+                    .children(crash_badge(ProcessorKey::Channel(id), cx))
                     .tip(NAME_HINT)
+                    .control_when(selected, Role::Button, colors)
+                    .aria_label(spoken_name)
+                    .aria_description(NAME_HINT)
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |this, event: &gpui::MouseDownEvent, window, cx| {
@@ -201,7 +301,7 @@ impl ChannelRack {
                     )
                     .on_click(
                         cx.listener(move |this, event: &gpui::ClickEvent, window, cx| {
-                            window.focus(&this.focus_handle, cx);
+                            focus_after_click(event, &this.focus_handle, window, cx);
                             // Ctrl+click previews on mouse down instead.
                             if event.modifiers().secondary(cx) {
                                 return;
@@ -231,18 +331,14 @@ impl ChannelRack {
             .gap(px(GAP))
             .h(height)
             .child(mute)
-            .child(knob(
-                id,
-                &channel.kind,
-                ChannelParam::Pan,
-                (pan(channel.pan) + 1.0) / 2.0,
-            ))
-            .child(knob(
-                id,
-                &channel.kind,
-                ChannelParam::Volume,
-                volume(channel.volume) / CHANNEL_VOLUME_MAX,
-            ))
+            .child(
+                knobs.cached(
+                    StyleRefinement::default()
+                        .flex_none()
+                        .w(palette.sizes.knob_small * 2.0 + px(GAP))
+                        .h(height),
+                ),
+            )
             .child(route)
             .child(name)
             .child(
@@ -251,9 +347,12 @@ impl ChannelRack {
                     .child(select_led(id, selected, led, colors, cx)),
             );
 
-        div()
+        let row = div()
             .id(("rack-channel", id.0 as usize))
-            .flex()
+            .role(Role::Group)
+            .aria_label(row_name);
+        let row = if selected { self.reveal.item(row) } else { row };
+        row.flex()
             .items_start()
             .gap(px(GAP))
             .px(px(PADDING))
@@ -268,7 +367,12 @@ impl ChannelRack {
                     if !load_into_sampler(id, &sample.path, cx)
                         && !load_into_kit(id, &sample.path, cx)
                     {
-                        assign_sample(Some(id), sample.path.clone(), sample.name.clone(), cx);
+                        assign_sample(
+                            SampleTarget::Channel(id),
+                            sample.path.clone(),
+                            sample.name.clone(),
+                            cx,
+                        );
                     }
                     cx.stop_propagation();
                 }),
@@ -404,6 +508,7 @@ pub(super) fn row_channel(channel: &Channel) -> Channel {
             processor: ProcessorConfig {
                 processor: processor.processor.clone(),
                 state: ProcessorState::default(),
+                sandbox: None,
             },
         },
         kind => kind.clone(),
@@ -418,15 +523,20 @@ pub(super) fn row_channel(channel: &Channel) -> Channel {
         muted: channel.muted,
         mixer_track: channel.mixer_track,
         voice: channel.voice,
+        icon: channel.icon,
+        mute_locked: channel.mute_locked,
+        loop_steps: channel.loop_steps,
+        group: channel.group.clone(),
     }
 }
 
 /// The track-mode glyph at the left of the channel button: piano roll for
 /// an instrument, waveform for a sampler or audio channel.
 fn type_glyph(channel: &Channel, color: gpui::Hsla) -> FlGlyph {
-    let icon = match channel.kind {
-        ChannelKind::Instrument { .. } | ChannelKind::Layer { .. } => FlIcon::PianoRoll,
-        ChannelKind::Sampler { .. } | ChannelKind::AudioClip { .. } => FlIcon::Sample,
+    let icon = match (channel.icon, &channel.kind) {
+        (Some(icon), _) => FlIcon::for_channel_icon(icon),
+        (None, ChannelKind::Instrument { .. } | ChannelKind::Layer { .. }) => FlIcon::PianoRoll,
+        (None, ChannelKind::Sampler { .. } | ChannelKind::AudioClip { .. }) => FlIcon::Sample,
     };
     FlGlyph::new(icon).size(px(TYPE_GLYPH_SIZE)).color(color)
 }
@@ -455,9 +565,11 @@ fn select_led(
         })
         .cursor_pointer()
         .tip(SELECT_HINT)
+        .control_when(selected, Role::CheckBox, colors)
+        .aria_toggled(selected.into())
         .on_click(
             cx.listener(move |this, event: &gpui::ClickEvent, window, cx| {
-                window.focus(&this.focus_handle, cx);
+                focus_after_click(event, &this.focus_handle, window, cx);
                 if event.click_count() >= 2 {
                     this.select_all(cx);
                 } else {
@@ -637,6 +749,29 @@ impl Render for ActivityLed {
                 colors.led_off
             })
     }
+}
+
+/// FL's mute LED right-click menu: solo, or unsolo, and the mute lock.
+fn mute_menu(
+    menu: PopupMenu,
+    rack: gpui::WeakEntity<ChannelRack>,
+    id: ChannelId,
+    index: usize,
+    locked: bool,
+) -> PopupMenu {
+    let lock = rack.clone();
+    menu.item(
+        PopupMenuItem::new(MUTE_MENU_SOLO).on_click(move |_, _, cx| {
+            let _ = rack.update(cx, |rack, cx| rack.solo_index(index, cx));
+        }),
+    )
+    .item(
+        PopupMenuItem::new(MUTE_MENU_LOCK)
+            .checked(locked)
+            .on_click(move |_, _, cx| {
+                let _ = lock.update(cx, |rack, cx| rack.lock_mute(id, cx));
+            }),
+    )
 }
 
 #[cfg(test)]

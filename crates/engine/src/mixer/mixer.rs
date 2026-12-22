@@ -1,13 +1,14 @@
 //! Mixer strips, routing and summing.
 
 use studio_core::{
-    MAX_CHANNELS, MAX_EFFECT_SLOTS, MAX_MIXER_SENDS, MAX_MIXER_TRACKS, RenderChannel,
+    MAX_CHANNELS, MAX_EFFECT_SLOTS, MAX_MIXER_SENDS, MAX_MIXER_TRACKS, RenderChannel, RenderEffect,
     RenderMixerTrack, StereoPeak,
 };
 use studio_utils::gain::pan_law;
 
 use super::delay::{DelayFeeder, DelayLines, Tap, crossfade_frames};
-use super::meter::{decay_over, fall_stereo};
+use super::live_loudness::LiveLoudness;
+use super::meter::{decay_over, fall_stereo, mean_square_coefficient, smooth_power};
 use super::smoothing::{Smoothed, ramp_frames};
 use super::stereo;
 use crate::config::{MASTER_TRACK, MAX_DELAY_COMPENSATION_FRAMES, OUTPUT_CHANNELS};
@@ -20,7 +21,12 @@ struct Strip {
     right: Smoothed,
     /// Gain of each entry of `settings.sends`.
     sends: [Smoothed; MAX_MIXER_SENDS],
+    /// Wet share each entry of `settings.effects` plays at, so mix changes
+    /// and switching an effect on or off fade instead of clicking.
+    wet: [Smoothed; MAX_EFFECT_SLOTS],
     meter: StereoPeak,
+    /// Mean square per side after the fader, smoothed over `RMS_SECONDS`.
+    power: StereoPeak,
     /// Loudest sample of the last stretch, after the effects and stereo
     /// tools and before the fader. Peak controllers follow it.
     level: f32,
@@ -87,6 +93,13 @@ pub(crate) struct Mixer {
     instrument_out: Vec<f32>,
     /// The delayed dry signal of the effect running now.
     dry: Vec<f32>,
+    /// The track printed while recording, if any.
+    print_track: Option<usize>,
+    /// That track after its effects and stereo tools, before its fader,
+    /// laid out like one bus.
+    print: Vec<f32>,
+    /// Momentary loudness of the master output.
+    loudness: LiveLoudness,
 }
 
 /// Delay line holding a track's output, after the input lines.
@@ -132,7 +145,9 @@ impl Mixer {
                 left: Smoothed::default(),
                 right: Smoothed::default(),
                 sends: [Smoothed::default(); MAX_MIXER_SENDS],
+                wet: [Smoothed::default(); MAX_EFFECT_SLOTS],
                 meter: StereoPeak::default(),
+                power: StereoPeak::default(),
                 level: 0.0,
                 input_delay: Tap::default(),
                 route_delay: Tap::default(),
@@ -156,6 +171,9 @@ impl Mixer {
             instruments: [None; MAX_CHANNELS],
             instrument_out: vec![0.0; bus_len],
             dry: vec![0.0; bus_len],
+            print_track: None,
+            print: vec![0.0; bus_len],
+            loudness: LiveLoudness::new(sample_rate),
         };
         mixer.load(&[], &[], true);
         (mixer, feeder)
@@ -171,7 +189,20 @@ impl Mixer {
     ) {
         self.count = tracks.len().clamp(1, MAX_MIXER_TRACKS);
         for (index, strip) in self.strips.iter_mut().enumerate() {
-            strip.settings = tracks.get(index).copied().unwrap_or(UNITY);
+            let settings = tracks.get(index).copied().unwrap_or(UNITY);
+            // A different processor in a position starts at its own mix
+            // rather than fading from the one it replaced.
+            for ((wet, old), new) in strip
+                .wet
+                .iter_mut()
+                .zip(strip.settings.effects)
+                .zip(settings.effects)
+            {
+                if old.map(|effect| effect.slot) != new.map(|effect| effect.slot) {
+                    wet.snap(new.map_or(0.0, RenderEffect::wet));
+                }
+            }
+            strip.settings = settings;
         }
         for (index, instrument) in self.instruments.iter_mut().enumerate() {
             let channel = channels.get(index);
@@ -201,9 +232,42 @@ impl Mixer {
     /// Applies a live change.
     pub(crate) fn edit(&mut self, track: usize, change: impl FnOnce(&mut RenderMixerTrack)) {
         if track < self.count {
+            let soloing = self.soloing();
             change(&mut self.strips[track].settings);
-            self.update_targets(false);
+            // Without solo every strip is audible, so the others keep their
+            // targets. Automation edits a strip every few dozen frames.
+            if soloing || self.soloing() {
+                self.update_targets(false);
+            } else {
+                retarget(&mut self.strips[track], true, self.ramp, false);
+            }
         }
+    }
+
+    /// Applies a live change to the effect at `index` of `track`. Delays are
+    /// worked out again when the change adds or removes latency or a dry path.
+    pub(crate) fn edit_effect(
+        &mut self,
+        track: usize,
+        index: usize,
+        change: impl FnOnce(&mut RenderEffect),
+    ) {
+        if track >= self.count {
+            return;
+        }
+        let Some(Some(effect)) = self.strips[track].settings.effects.get_mut(index) else {
+            return;
+        };
+        let paths = |effect: &RenderEffect| {
+            let wet = effect.wet();
+            (wet > 0.0, wet < 1.0)
+        };
+        let before = paths(effect);
+        change(effect);
+        if paths(effect) != before {
+            self.compensated = None;
+        }
+        self.update_targets(false);
     }
 
     /// The bus a source routed to `track` writes into. Unknown tracks use master.
@@ -229,6 +293,9 @@ impl Mixer {
                 let start = track * self.bus_len;
                 self.sidechains[start..start + frames * OUTPUT_CHANNELS].fill(0.0);
             }
+        }
+        if self.print_track.is_some() {
+            self.print[..frames * OUTPUT_CHANNELS].fill(0.0);
         }
     }
 
@@ -323,6 +390,33 @@ impl Mixer {
         }
     }
 
+    /// Captures `track` after its effects from the next `process` on.
+    pub(crate) fn set_print_track(&mut self, track: Option<usize>) {
+        self.print_track = track.filter(|track| *track < MAX_MIXER_TRACKS);
+    }
+
+    /// The printed track's `frames` from `offset`, as written by the last
+    /// `process`: interleaved stereo after the effects, before the fader.
+    pub(crate) fn printed(&self, offset: usize, frames: usize) -> &[f32] {
+        let start = offset * OUTPUT_CHANNELS;
+        &self.print[start..start + frames * OUTPUT_CHANNELS]
+    }
+
+    /// Frames the effects of `track` delay its input, as the delay
+    /// compensation counts them.
+    pub(crate) fn effect_latency(&self, track: usize, processors: &ProcessorRack) -> usize {
+        self.strips.get(track).map_or(0, |strip| {
+            strip
+                .settings
+                .effects
+                .iter()
+                .flatten()
+                .filter(|effect| effect.wet() > 0.0)
+                .map(|effect| processors.latency(effect.slot) as usize)
+                .sum()
+        })
+    }
+
     /// Runs every strip, effects first, and writes the master into `out`.
     /// `clicks` is the mono metronome for the same frames. It is added after
     /// the master strip, held back by the master's latency so it stays on
@@ -336,6 +430,7 @@ impl Mixer {
     ) {
         let frames = out.len() / OUTPUT_CHANNELS;
         let decay = decay_over(frames, self.sample_rate);
+        let smoothing = mean_square_coefficient(frames, self.sample_rate);
         let len = frames * OUTPUT_CHANNELS;
         for position in 0..self.count {
             let track = self.order[position];
@@ -343,6 +438,7 @@ impl Mixer {
             let effects = self.strips[track].settings.effects;
             let strip = &mut self.strips[track];
             let mut peak = StereoPeak::default();
+            let mut energy = StereoPeak::default();
             let start = track * self.bus_len + offset * OUTPUT_CHANNELS;
             let bus = &mut self.buses[start..start + len];
             let key = (self.keyed & 1 << track != 0).then(|| &self.sidechains[start..start + len]);
@@ -350,9 +446,14 @@ impl Mixer {
                 let Some(effect) = effect else {
                     continue;
                 };
+                let wet = &mut strip.wet[index];
+                // A disabled effect that has faded out does not run.
+                if !effect.enabled && wet.is_silent() {
+                    continue;
+                }
                 let user = dry_line(track, index);
                 if !self.delays.has_line(user) {
-                    processors.run_effect(effect.slot, effect.mix, bus, None, key);
+                    processors.run_effect(effect.slot, track, wet, bus, None, key);
                     continue;
                 }
                 self.delays.write(user, bus);
@@ -367,43 +468,68 @@ impl Mixer {
                 {
                     *frame = delayed;
                 }
-                processors.run_effect(effect.slot, effect.mix, bus, Some(dry), key);
+                processors.run_effect(effect.slot, track, wet, bus, Some(dry), key);
             }
             let tools = strip.settings.stereo;
             let neutral = stereo::is_neutral(tools);
             let mut level = 0.0_f32;
+            let print_start = offset * OUTPUT_CHANNELS;
+            let mut print = (self.print_track == Some(track)).then(|| {
+                self.print[print_start..print_start + len]
+                    .as_chunks_mut::<OUTPUT_CHANNELS>()
+                    .0
+                    .iter_mut()
+            });
             for frame in bus.as_chunks_mut::<OUTPUT_CHANNELS>().0 {
                 if !neutral {
                     stereo::apply(frame, tools);
+                }
+                if let Some(printed) = print.as_mut().and_then(Iterator::next) {
+                    *printed = *frame;
                 }
                 level = level.max(frame[0].abs()).max(frame[1].abs());
                 frame[0] *= strip.left.tick();
                 frame[1] *= strip.right.tick();
                 peak.left = peak.left.max(frame[0].abs());
                 peak.right = peak.right.max(frame[1].abs());
+                energy.left += frame[0] * frame[0];
+                energy.right += frame[1] * frame[1];
             }
             strip.meter = fall_stereo(strip.meter, peak, decay);
+            strip.power = smooth_power(strip.power, energy, frames, smoothing);
             strip.level = level;
             self.delays
                 .write(output_line(track), &self.buses[start..start + len]);
             if track == MASTER_TRACK {
                 out.copy_from_slice(&self.buses[start..start + len]);
+                self.loudness.feed(out.as_chunks::<OUTPUT_CHANNELS>().0);
                 self.add_clicks(out, clicks);
                 continue;
             }
             let destination = target * self.bus_len + offset * OUTPUT_CHANNELS;
-            let routed = self.delays.read_tap(
-                output_line(track),
-                &mut self.strips[track].route_delay,
-                frames,
-                self.fade,
-            );
             let bus = self.buses[destination..destination + len]
                 .as_chunks_mut::<OUTPUT_CHANNELS>()
                 .0;
-            for (frame, delayed) in bus.iter_mut().zip(routed) {
-                for (sample, delayed) in frame.iter_mut().zip(delayed) {
-                    *sample += delayed;
+            let strip = &mut self.strips[track];
+            if let Some(written) =
+                self.delays
+                    .written(output_line(track), &strip.route_delay, frames)
+            {
+                for (frame, written) in bus.iter_mut().zip(written) {
+                    frame[0] += written[0];
+                    frame[1] += written[1];
+                }
+            } else {
+                let routed = self.delays.read_tap(
+                    output_line(track),
+                    &mut strip.route_delay,
+                    frames,
+                    self.fade,
+                );
+                for (frame, delayed) in bus.iter_mut().zip(routed) {
+                    for (sample, delayed) in frame.iter_mut().zip(delayed) {
+                        *sample += delayed;
+                    }
                 }
             }
             self.add_sends(track, offset, frames);
@@ -411,6 +537,7 @@ impl Mixer {
         self.delays.advance(frames);
         for strip in &mut self.strips[self.count..] {
             strip.meter = fall_stereo(strip.meter, StereoPeak::default(), decay);
+            strip.power = smooth_power(strip.power, StereoPeak::default(), frames, smoothing);
         }
     }
 
@@ -471,15 +598,26 @@ impl Mixer {
                 &mut self.buses
             };
             let gain = &mut strip.sends[index];
+            let bus = buses[destination..destination + len]
+                .as_chunks_mut::<OUTPUT_CHANNELS>()
+                .0;
+            if let Some(written) =
+                self.delays
+                    .written(output_line(track), &strip.send_delays[index], frames)
+            {
+                for (frame, written) in bus.iter_mut().zip(written) {
+                    let level = gain.tick();
+                    frame[0] += written[0] * level;
+                    frame[1] += written[1] * level;
+                }
+                continue;
+            }
             let sent = self.delays.read_tap(
                 output_line(track),
                 &mut strip.send_delays[index],
                 frames,
                 self.fade,
             );
-            let bus = buses[destination..destination + len]
-                .as_chunks_mut::<OUTPUT_CHANNELS>()
-                .0;
             for (frame, delayed) in bus.iter_mut().zip(sent) {
                 let level = gain.tick();
                 for (sample, delayed) in frame.iter_mut().zip(delayed) {
@@ -511,7 +649,7 @@ impl Mixer {
                 .effects
                 .iter()
                 .flatten()
-                .filter(|effect| effect.mix > 0.0)
+                .filter(|effect| effect.wet() > 0.0)
                 .map(|effect| processors.latency(effect.slot) as usize)
                 .sum();
             if track == MASTER_TRACK {
@@ -565,7 +703,7 @@ impl Mixer {
             };
             strip.route_delay.set(route, fade, snap);
             for (tap, effect) in strip.dry_delays.iter_mut().zip(strip.settings.effects) {
-                let dry = effect.filter(|effect| effect.mix > 0.0 && effect.mix < 1.0);
+                let dry = effect.filter(|effect| effect.wet() > 0.0 && effect.wet() < 1.0);
                 let latency = dry.map_or(0, |effect| processors.latency(effect.slot) as usize);
                 tap.set(latency.min(MAX_DELAY_COMPENSATION_FRAMES), fade, snap);
             }
@@ -603,6 +741,21 @@ impl Mixer {
         for (meter, strip) in meters.iter_mut().zip(&self.strips) {
             *meter = strip.meter;
         }
+    }
+
+    /// RMS per track, linear.
+    pub(crate) fn rms(&self, rms: &mut [StereoPeak; MAX_MIXER_TRACKS]) {
+        for (rms, strip) in rms.iter_mut().zip(&self.strips) {
+            *rms = StereoPeak {
+                left: strip.power.left.sqrt(),
+                right: strip.power.right.sqrt(),
+            };
+        }
+    }
+
+    /// Momentary loudness of the master output, in LUFS.
+    pub(crate) fn loudness(&self) -> Option<f32> {
+        self.loudness.momentary()
     }
 
     /// Tracks whose audio a strip feeds: its route, then its audio sends.
@@ -761,7 +914,7 @@ impl Mixer {
     /// survives, but a soloed track does not wake the tracks it keys.
     fn audible(&self) -> [bool; MAX_MIXER_TRACKS] {
         let soloed = |track: usize| track != MASTER_TRACK && self.strips[track].settings.solo;
-        if !(1..self.count).any(soloed) {
+        if !self.soloing() {
             return [true; MAX_MIXER_TRACKS];
         }
         let (feeds, reach) = (self.reach(false), self.reach(true));
@@ -781,39 +934,58 @@ impl Mixer {
         audible
     }
 
+    /// Whether any insert is soloed.
+    fn soloing(&self) -> bool {
+        (1..self.count).any(|track| self.strips[track].settings.solo)
+    }
+
     fn update_targets(&mut self, snap: bool) {
         let audible = self.audible();
         let ramp = self.ramp;
         for (strip, audible) in self.strips.iter_mut().zip(audible) {
-            let settings = strip.settings;
-            let gain = if settings.muted || !audible {
-                0.0
-            } else {
-                settings.volume.max(0.0)
-            };
-            // Constant power, scaled so a centered strip passes audio unchanged.
-            // The -3 dB of a centered pan is applied once, at the sampler voice.
-            let (left, right) = pan_law(settings.pan);
-            let (left, right) = (
-                gain * left * std::f32::consts::SQRT_2,
-                gain * right * std::f32::consts::SQRT_2,
-            );
-            let levels = settings
-                .sends
-                .map(|send| send.map_or(0.0, |send| send.level.max(0.0)));
-            if snap {
-                strip.left.snap(left);
-                strip.right.snap(right);
-                for (gain, level) in strip.sends.iter_mut().zip(levels) {
-                    gain.snap(level);
-                }
-            } else {
-                strip.left.set_target(left, ramp);
-                strip.right.set_target(right, ramp);
-                for (gain, level) in strip.sends.iter_mut().zip(levels) {
-                    gain.set_target(level, ramp);
-                }
-            }
+            retarget(strip, audible, ramp, snap);
+        }
+    }
+}
+
+/// Moves a strip's fader, pan and send gains towards its settings.
+fn retarget(strip: &mut Strip, audible: bool, ramp: u32, snap: bool) {
+    let settings = &strip.settings;
+    let gain = if settings.muted || !audible {
+        0.0
+    } else {
+        settings.volume.max(0.0)
+    };
+    // Constant power, scaled so a centered strip passes audio unchanged.
+    // The -3 dB of a centered pan is applied once, at the sampler voice.
+    let (left, right) = pan_law(settings.pan);
+    let (left, right) = (
+        gain * left * std::f32::consts::SQRT_2,
+        gain * right * std::f32::consts::SQRT_2,
+    );
+    let levels = settings
+        .sends
+        .map(|send| send.map_or(0.0, |send| send.level.max(0.0)));
+    let wets = settings
+        .effects
+        .map(|effect| effect.map_or(0.0, RenderEffect::wet));
+    if snap {
+        strip.left.snap(left);
+        strip.right.snap(right);
+        for (gain, level) in strip.sends.iter_mut().zip(levels) {
+            gain.snap(level);
+        }
+        for (wet, target) in strip.wet.iter_mut().zip(wets) {
+            wet.snap(target);
+        }
+    } else {
+        strip.left.set_target(left, ramp);
+        strip.right.set_target(right, ramp);
+        for (gain, level) in strip.sends.iter_mut().zip(levels) {
+            gain.set_target(level, ramp);
+        }
+        for (wet, target) in strip.wet.iter_mut().zip(wets) {
+            wet.set_target(target, ramp);
         }
     }
 }

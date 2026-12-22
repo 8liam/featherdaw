@@ -1,10 +1,11 @@
 //! Path rules applied before a request leaves the server (docs/mcp.md section 7).
 
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf, Prefix};
 
 use studio_control::{
-    AtlasLayerSpec, AtlasPatchSpec, BouncePatternSpec, ChannelSetting, Command, ConsolidateSpec,
-    LiveCommand, PrismWavetableSpec, RequestPayload, SessionCommand, format_of_path,
+    AnalyzeAudioSpec, AtlasLayerSpec, AtlasPatchSpec, AudioSourceSpec, BouncePatternSpec,
+    ChannelSetting, ChopAudioSpec, Command, ConsolidateSpec, LiveCommand, PresetSpec,
+    PrismWavetableSpec, RequestPayload, ResampleSpec, SessionCommand, format_of_path,
 };
 use studio_library::LibraryConfig;
 
@@ -18,6 +19,34 @@ fn path_error(path: &Path, reason: &'static str) -> ToolError {
     }
 }
 
+/// Whether `path` starts with a Windows prefix other than a drive letter:
+/// a share (`\\server\share`), a device (`\\.\pipe\x`) or another
+/// verbatim prefix. Unix paths have no prefix.
+fn off_local_drive(path: &Path) -> bool {
+    match path.components().next() {
+        Some(Component::Prefix(prefix)) => {
+            !matches!(prefix.kind(), Prefix::Disk(_) | Prefix::VerbatimDisk(_))
+        }
+        _ => false,
+    }
+}
+
+/// An absolute path on a local drive. Even checking that a file on a share
+/// exists makes Windows connect to its host and offer the user's
+/// credentials, so shares are refused before anything touches the path.
+pub fn check_absolute(path: &Path) -> Result<(), ToolError> {
+    if !path.is_absolute() {
+        return Err(path_error(path, "must be an absolute path"));
+    }
+    if off_local_drive(path) {
+        return Err(path_error(
+            path,
+            "must be on a local drive, not a network share or device",
+        ));
+    }
+    Ok(())
+}
+
 fn has_extension(path: &Path, extension: &str) -> bool {
     path.extension()
         .and_then(|ext| ext.to_str())
@@ -26,9 +55,7 @@ fn has_extension(path: &Path, extension: &str) -> bool {
 
 /// A file the server will write: absolute, with `extension`, in an existing folder.
 pub fn check_output(path: &Path, extension: &'static str) -> Result<(), ToolError> {
-    if !path.is_absolute() {
-        return Err(path_error(path, "must be an absolute path"));
-    }
+    check_absolute(path)?;
     if !has_extension(path, extension) {
         return Err(path_error(
             path,
@@ -49,9 +76,7 @@ pub fn check_output(path: &Path, extension: &'static str) -> Result<(), ToolErro
 /// An audio file a render writes: absolute, with a render format's
 /// extension, in an existing folder.
 pub fn check_render_output(path: &Path) -> Result<(), ToolError> {
-    if !path.is_absolute() {
-        return Err(path_error(path, "must be an absolute path"));
-    }
+    check_absolute(path)?;
     if format_of_path(path).is_none() {
         return Err(path_error(path, "must end in .wav, .flac, .mp3 or .ogg"));
     }
@@ -63,9 +88,7 @@ pub fn check_render_output(path: &Path) -> Result<(), ToolError> {
 
 /// A folder renders write into: absolute and existing.
 pub fn check_folder(path: &Path) -> Result<(), ToolError> {
-    if !path.is_absolute() {
-        return Err(path_error(path, "must be an absolute path"));
-    }
+    check_absolute(path)?;
     if !path.is_dir() {
         return Err(path_error(path, "folder does not exist"));
     }
@@ -74,11 +97,22 @@ pub fn check_folder(path: &Path) -> Result<(), ToolError> {
 
 /// A project file to open: absolute, `.osp`, existing.
 pub fn check_project_file(path: &Path) -> Result<(), ToolError> {
-    if !path.is_absolute() {
-        return Err(path_error(path, "must be an absolute path"));
-    }
+    check_absolute(path)?;
     if !has_extension(path, PROJECT_EXTENSION) {
         return Err(path_error(path, "must end in .osp"));
+    }
+    if !path.is_file() {
+        return Err(path_error(path, "file does not exist"));
+    }
+    Ok(())
+}
+
+/// An FL Studio project to import: absolute, `.flp`, existing. It may be
+/// outside the library folders.
+pub fn check_flp_file(path: &Path) -> Result<(), ToolError> {
+    check_absolute(path)?;
+    if !studio_project::is_flp_file(path) {
+        return Err(path_error(path, "must end in .flp"));
     }
     if !path.is_file() {
         return Err(path_error(path, "file does not exist"));
@@ -90,9 +124,7 @@ pub fn check_project_file(path: &Path) -> Result<(), ToolError> {
 /// library folders; the folder to unpack into must be absolute and, if it
 /// exists, a folder.
 pub fn check_package(path: &Path, dir: Option<&Path>) -> Result<(), ToolError> {
-    if !path.is_absolute() {
-        return Err(path_error(path, "must be an absolute path"));
-    }
+    check_absolute(path)?;
     if !has_extension(path, PACKAGE_EXTENSION) {
         return Err(path_error(path, "must end in .zip"));
     }
@@ -100,18 +132,21 @@ pub fn check_package(path: &Path, dir: Option<&Path>) -> Result<(), ToolError> {
         return Err(path_error(path, "file does not exist"));
     }
     match dir {
-        Some(dir) if !dir.is_absolute() => Err(path_error(dir, "must be an absolute path")),
-        Some(dir) if dir.exists() && !dir.is_dir() => Err(path_error(dir, "is not a folder")),
-        _ => Ok(()),
+        Some(dir) => {
+            check_absolute(dir)?;
+            if dir.exists() && !dir.is_dir() {
+                return Err(path_error(dir, "is not a folder"));
+            }
+            Ok(())
+        }
+        None => Ok(()),
     }
 }
 
 /// A MIDI file to import: absolute, `.mid` or `.midi`, existing. It may be
 /// outside the library folders.
 pub fn check_midi_file(path: &Path) -> Result<(), ToolError> {
-    if !path.is_absolute() {
-        return Err(path_error(path, "must be an absolute path"));
-    }
+    check_absolute(path)?;
     if !studio_project::midi::is_midi_file(path) {
         return Err(path_error(path, "must end in .mid or .midi"));
     }
@@ -140,9 +175,7 @@ pub fn library_roots(config: &LibraryConfig) -> Vec<PathBuf> {
 /// A path inside one of the library folders. Both sides are canonicalized,
 /// so symlinks such as macOS `/var` to `/private/var` compare equal.
 pub fn check_in_library(path: &Path, config: &LibraryConfig) -> Result<PathBuf, ToolError> {
-    if !path.is_absolute() {
-        return Err(path_error(path, "must be an absolute path"));
-    }
+    check_absolute(path)?;
     let roots = library_roots(config);
     if roots.is_empty() {
         return Err(path_error(
@@ -161,12 +194,32 @@ pub fn check_in_library(path: &Path, config: &LibraryConfig) -> Result<PathBuf, 
     }
 }
 
+/// User preset files a command reads. They may be outside the library
+/// folders, but must be local.
+fn command_presets(command: &Command) -> Option<&Path> {
+    match command {
+        Command::LoadPreset {
+            preset: PresetSpec::File { path },
+            ..
+        }
+        | Command::AddInstrumentChannel {
+            preset: Some(PresetSpec::File { path }),
+            ..
+        } => Some(path),
+        _ => None,
+    }
+}
+
 /// Sample, patch and impulse paths a command loads.
 fn command_samples(command: &Command) -> Option<&Path> {
     match command {
         Command::AddSamplerChannel { sample, .. }
         | Command::PlaceAudioClip { sample, .. }
-        | Command::LoadSlicerLoop { sample, .. }
+        | Command::ReplaceSample { sample, .. }
+        | Command::LoadSlicerLoop {
+            sample: Some(sample),
+            ..
+        }
         | Command::LoadDrumPad { sample, .. }
         | Command::LoadGrainSample { sample, .. } => Some(sample),
         Command::SetChannel {
@@ -195,6 +248,14 @@ fn command_samples(command: &Command) -> Option<&Path> {
     }
 }
 
+/// The file an analysis or chop reads, if it names one.
+fn source_file(source: &AudioSourceSpec) -> Option<&Path> {
+    match source {
+        AudioSourceSpec::File { path } => Some(path),
+        AudioSourceSpec::Clip { .. } | AudioSourceSpec::Channel { .. } => None,
+    }
+}
+
 /// Checks every path in a request. `config` is read only when a sample appears.
 pub fn check_request(
     payload: &RequestPayload,
@@ -209,6 +270,16 @@ pub fn check_request(
     };
     for path in midi {
         check_midi_file(path)?;
+    }
+    let presets: Vec<&Path> = match payload {
+        RequestPayload::Command(command) => command_presets(command).into_iter().collect(),
+        RequestPayload::Batch { commands, .. } => {
+            commands.iter().filter_map(command_presets).collect()
+        }
+        _ => Vec::new(),
+    };
+    for path in presets {
+        check_absolute(path)?;
     }
     let samples: Vec<&Path> = match payload {
         RequestPayload::Command(command) => command_samples(command).into_iter().collect(),
@@ -230,11 +301,9 @@ pub fn check_request(
         RequestPayload::Session(SessionCommand::Consolidate(ConsolidateSpec { dir, .. }))
         | RequestPayload::Session(SessionCommand::BouncePattern(BouncePatternSpec {
             dir, ..
-        })) => {
-            return match dir {
-                Some(dir) if !dir.is_absolute() => Err(path_error(dir, "must be an absolute path")),
-                _ => Ok(()),
-            };
+        }))
+        | RequestPayload::Session(SessionCommand::Resample(ResampleSpec { dir, .. })) => {
+            return dir.as_deref().map_or(Ok(()), check_absolute);
         }
         RequestPayload::Session(SessionCommand::ExportMidi { path, .. }) => {
             return check_output(path, MIDI_EXTENSION);
@@ -245,10 +314,29 @@ pub fn check_request(
         RequestPayload::Session(SessionCommand::OpenPackage { path, dir }) => {
             return check_package(path, dir.as_deref());
         }
+        RequestPayload::Session(SessionCommand::ImportFlp { path, .. }) => {
+            return check_flp_file(path);
+        }
         RequestPayload::Live(LiveCommand::OpenAudioEditor { path }) => vec![path.as_path()],
         RequestPayload::Session(SessionCommand::EditAudioFile(spec)) => {
-            check_output(&spec.output, RENDER_EXTENSION)?;
-            vec![spec.source.as_path()]
+            if let Some(output) = &spec.output {
+                check_output(output, RENDER_EXTENSION)?;
+            }
+            // Without a source the project's own file is read.
+            spec.source.iter().map(PathBuf::as_path).collect()
+        }
+        RequestPayload::Session(
+            SessionCommand::AnalyzeAudio(AnalyzeAudioSpec { source, .. })
+            | SessionCommand::ChopAudio(ChopAudioSpec { source, .. }),
+        ) => source_file(source).into_iter().collect(),
+        RequestPayload::Live(LiveCommand::OpenPitchEditor {
+            path: Some(path), ..
+        }) => vec![path.as_path()],
+        RequestPayload::Session(SessionCommand::EditPitch { spec }) => {
+            if let Some(dir) = &spec.dir {
+                check_absolute(dir)?;
+            }
+            spec.source.as_deref().into_iter().collect()
         }
         RequestPayload::Session(SessionCommand::SaveTemplate { name }) => {
             return Ok(studio_project::check_template_name(name)?);
@@ -300,6 +388,49 @@ mod tests {
         let wav = dir.path().join("song.wav");
         std::fs::write(&wav, b"x").unwrap();
         assert!(check_midi_file(&wav).is_err());
+    }
+
+    #[test]
+    fn shares_and_devices_are_refused_before_any_lookup() {
+        let shares = [
+            r"\\server\share\song.osp",
+            r"\\?\UNC\server\share\song.osp",
+            r"\\.\pipe\song.osp",
+            r"\\?\GLOBALROOT\Device\song.osp",
+        ];
+        for share in shares {
+            let path = Path::new(share);
+            let error = check_project_file(path).unwrap_err().to_string();
+            if cfg!(windows) {
+                assert!(error.contains("not a network share"), "{share}: {error}");
+            } else {
+                assert!(error.contains("absolute"), "{share}: {error}");
+            }
+            assert!(check_in_library(path, &LibraryConfig::default()).is_err());
+        }
+        let dir = tempfile::tempdir().unwrap();
+        assert!(check_absolute(dir.path()).is_ok());
+        if cfg!(windows) {
+            assert!(check_absolute(Path::new(r"\\?\C:\song.osp")).is_ok());
+        }
+    }
+
+    #[test]
+    fn preset_files_must_be_local_absolute_paths() {
+        let load = |path: &str| {
+            RequestPayload::Command(Command::LoadPreset {
+                owner: studio_control::ProcessorOwner::Channel {
+                    channel: studio_core::ChannelId(1),
+                },
+                preset: PresetSpec::File { path: path.into() },
+            })
+        };
+        let no_library = || Ok(LibraryConfig::default());
+        assert!(check_request(&load("song.ospreset"), no_library).is_err());
+        assert!(check_request(&load(r"\\server\share\a.ospreset"), no_library).is_err());
+        let dir = tempfile::tempdir().unwrap();
+        let local = dir.path().join("a.ospreset");
+        assert!(check_request(&load(&local.display().to_string()), no_library).is_ok());
     }
 
     #[test]

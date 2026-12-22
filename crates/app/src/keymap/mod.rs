@@ -3,6 +3,8 @@
 mod config;
 #[allow(clippy::module_inception)]
 mod keymap;
+#[cfg(test)]
+mod tests;
 
 #[cfg(test)]
 pub(crate) use config::PANIC;

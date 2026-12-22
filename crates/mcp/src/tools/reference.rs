@@ -108,9 +108,7 @@ fn path_error(path: &Path, reason: &'static str) -> ToolError {
 /// A reference or render to read: absolute, an audio extension, existing.
 /// It may be outside the library folders, since it is only analyzed.
 fn check_audio_file(path: &Path) -> Result<(), ToolError> {
-    if !path.is_absolute() {
-        return Err(path_error(path, "must be an absolute path"));
-    }
+    crate::paths::check_absolute(path)?;
     let extension = path
         .extension()
         .and_then(|extension| extension.to_str())
@@ -188,6 +186,9 @@ fn compare(studio: &mut Studio, processors: &Arc<Registry>, request: CompareRequ
                 range: None,
                 mp3_kbps: None,
                 ogg_quality: None,
+                dither: None,
+                level: None,
+                pattern: None,
             };
             match studio.request(RequestPayload::Session(SessionCommand::Render(spec)))? {
                 Response::Rendered(_) => path,

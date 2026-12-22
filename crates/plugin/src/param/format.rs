@@ -29,10 +29,13 @@ fn with_unit(value: f64, unit: ParamUnit, decimals: usize) -> String {
         ParamUnit::Hertz if value >= KHZ_FROM => {
             format!("{:.2}{KHZ_SUFFIX}", value / THOUSAND)
         }
+        // Slow rates and short times would round to "0" without decimals.
+        ParamUnit::Hertz if value < FINE_BELOW => format!("{value:.2}{HZ_SUFFIX}"),
         ParamUnit::Hertz => format!("{value:.0}{HZ_SUFFIX}"),
         ParamUnit::Milliseconds if value >= SECONDS_FROM => {
             format!("{:.2}{SECONDS_SUFFIX}", value / THOUSAND)
         }
+        ParamUnit::Milliseconds if value < FINE_BELOW => format!("{value:.1}{MS_SUFFIX}"),
         ParamUnit::Milliseconds => format!("{value:.0}{MS_SUFFIX}"),
         ParamUnit::Percent => format!("{:.0}{PERCENT_SUFFIX}", value * PERCENT_SCALE),
         ParamUnit::Semitones => format!("{value:+.decimals$}{SEMITONES_SUFFIX}"),

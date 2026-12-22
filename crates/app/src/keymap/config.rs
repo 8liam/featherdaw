@@ -44,6 +44,8 @@ pub(crate) const SAVE_AS: &str = studio_ui::primary_shortcut!("shift-s");
 pub(crate) const SAVE_NEW_VERSION: &str = studio_ui::primary_shortcut!("n");
 /// Export the song.
 pub(crate) const EXPORT: &str = studio_ui::primary_shortcut!("r");
+/// Export the song as a MIDI file (FL: Ctrl+Shift+M).
+pub(crate) const EXPORT_MIDI: &str = studio_ui::primary_shortcut!("shift-m");
 /// Recent files, first to ninth.
 pub(crate) const OPEN_RECENT: [&str; 9] = [
     "alt-1", "alt-2", "alt-3", "alt-4", "alt-5", "alt-6", "alt-7", "alt-8", "alt-9",
@@ -52,6 +54,8 @@ pub(crate) const OPEN_RECENT: [&str; 9] = [
 pub(crate) const TOGGLE_SNAP: &str = "backspace";
 /// Next pattern.
 pub(crate) const NEXT_PATTERN: &str = "=";
+/// Next pattern on the numpad, FL's key; numpad minus is `PREV_PATTERN`.
+pub(crate) const NEXT_PATTERN_NUMPAD: &str = "+";
 /// Previous pattern.
 pub(crate) const PREV_PATTERN: &str = "-";
 /// Next empty pattern.
@@ -99,6 +103,10 @@ pub(crate) const CLOSE_PANEL: &str = "escape";
 pub(crate) const CLOSE_ALL: &str = "f12";
 /// Focus the next panel.
 pub(crate) const CYCLE: &str = "tab";
+/// Focus the next or the previous control. Plain Tab does so once a control
+/// has the focus.
+pub(crate) const NEXT_CONTROL: &str = "ctrl-tab";
+pub(crate) const PREVIOUS_CONTROL: &str = "ctrl-shift-tab";
 /// Command palette. FL has none; Ctrl+K is FL's channel rack graph editor,
 /// so the palette takes a key FL leaves free.
 pub(crate) const COMMAND_PALETTE: &str = studio_ui::primary_shortcut!("shift-p");

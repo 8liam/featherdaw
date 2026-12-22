@@ -8,26 +8,30 @@ use std::sync::Arc;
 
 use studio_core::{
     ClipId, ClipSource, EditError, EngineCommand, MixerTrack, MixerTrackIndex, PatternId,
-    PlaylistTrackId, Project, RenderSong, SamplePool, Tick,
+    PlaylistTrackId, ProcessorKey, Project, RenderSong, SamplePool, Tick,
 };
 use studio_engine::config::MAX_BLOCK_FRAMES;
 use studio_engine::{
-    BitDepth, ExportOptions, ExportReport, RenderRange, export_wav_with_progress, render_offline,
+    BitDepth, ExportOptions, ExportReport, LevelMode, RenderRange, apply_dither,
+    export_wav_with_progress, render_offline,
 };
 use studio_media::{EncodeFormat, FlacBits, encode_file};
+use studio_plugin::config::MIN_SAMPLE_RATE;
 use studio_plugin::{ProcessSetup, Registry};
-use studio_project::compile_offline_hosted;
+use studio_project::{ProcessorHost, compile_offline_hosted};
 
 use super::types::{Consolidation, RenderOptions, RenderSettings, StemJob, StemSettings};
 use crate::command::{Command, PatternClipSpec};
 use crate::config::{
-    CONSOLIDATE_FILE_STEM, CONSOLIDATE_MASTER_GAIN, CONSOLIDATE_MAX_FILES, FLAC_EXTENSION,
-    MASTER_STEM_NAME, MP3_EXTENSION, OGG_EXTENSION, OGG_QUALITY_MAX, OGG_QUALITY_MIN,
-    STEM_SEPARATOR, WAV_EXTENSION,
+    BOUNCE_PATTERN_LABEL, CONSOLIDATE_FILE_STEM, CONSOLIDATE_LABEL, CONSOLIDATE_MASTER_GAIN,
+    CONSOLIDATE_MAX_FILES, FLAC_EXTENSION, LEVEL_GAIN_RANGE, LOUDNESS_TARGET_RANGE,
+    MASTER_STEM_NAME, MAX_SONG_TICKS, MP3_EXTENSION, NORMALIZE_CEILING_RANGE, OGG_EXTENSION,
+    OGG_QUALITY_MAX, OGG_QUALITY_MIN, RENDER_SAMPLE_RATE_MAX, STEM_SEPARATOR,
+    TRUE_PEAK_CEILING_RANGE, WAV_EXTENSION,
 };
 use crate::error::{ControlError, Invalid};
 use crate::model::{AudioFormatSpec, BitDepthSpec, RangeSpec};
-use crate::view::{RenderReport, Response, StemsReport};
+use crate::view::{LoudnessReport, RenderReport, Response, StemsReport};
 
 /// The format a path's extension names, if any.
 pub fn format_of_path(path: &Path) -> Option<AudioFormatSpec> {
@@ -53,8 +57,8 @@ pub fn extension_of(format: AudioFormatSpec) -> &'static str {
 }
 
 fn check_options(options: &RenderOptions) -> Result<(), Invalid> {
-    if options.sample_rate == 0 {
-        return Err(Invalid::SampleRate);
+    if !(MIN_SAMPLE_RATE..=RENDER_SAMPLE_RATE_MAX).contains(&options.sample_rate) {
+        return Err(Invalid::SampleRate(options.sample_rate));
     }
     if options.bit_depth == BitDepthSpec::Float32 && options.format != AudioFormatSpec::Wav {
         return Err(Invalid::FloatDepth(options.format));
@@ -62,7 +66,69 @@ fn check_options(options: &RenderOptions) -> Result<(), Invalid> {
     if !(OGG_QUALITY_MIN..=OGG_QUALITY_MAX).contains(&options.ogg_quality) {
         return Err(Invalid::OggQuality(options.ogg_quality));
     }
-    Ok(())
+    check_level(options.level)
+}
+
+fn check_level(level: LevelMode) -> Result<(), Invalid> {
+    let within = |name: &'static str, value: f32, range: std::ops::RangeInclusive<f32>| {
+        if range.contains(&value) {
+            Ok(())
+        } else {
+            Err(Invalid::Level {
+                name,
+                value,
+                min: *range.start(),
+                max: *range.end(),
+            })
+        }
+    };
+    match level {
+        LevelMode::Off => Ok(()),
+        LevelMode::Normalize { ceiling_db } => {
+            within("ceiling_dbfs", ceiling_db, NORMALIZE_CEILING_RANGE)
+        }
+        LevelMode::Loudness { lufs, true_peak_db } => {
+            within("lufs", lufs, LOUDNESS_TARGET_RANGE)?;
+            within("true_peak_dbtp", true_peak_db, TRUE_PEAK_CEILING_RANGE)
+        }
+        LevelMode::Gain { db } => within("gain_db", db, LEVEL_GAIN_RANGE),
+    }
+}
+
+/// `project` as `options.pattern` asks: the project itself, or for pattern
+/// mode a copy whose playlist holds only that pattern from tick 0 on an
+/// unmuted track, without song automation.
+pub fn source_project<'a>(
+    project: &'a Project,
+    options: &RenderOptions,
+) -> Result<std::borrow::Cow<'a, Project>, ControlError> {
+    let Some(pattern) = options.pattern else {
+        return Ok(std::borrow::Cow::Borrowed(project));
+    };
+    let mut copy = project.clone();
+    copy.playlist.clips.clear();
+    copy.playlist.loop_region = None;
+    let track = copy
+        .playlist
+        .tracks
+        .first()
+        .map(|row| row.id)
+        .ok_or(Invalid::NoClips)?;
+    crate::apply::apply(
+        &mut copy,
+        Command::PlacePatternClips {
+            clips: vec![PatternClipSpec {
+                track,
+                pattern,
+                start: Tick::ZERO,
+                length: None,
+            }],
+        },
+    )?;
+    if let Some(row) = copy.playlist.tracks.first_mut() {
+        row.muted = false;
+    }
+    Ok(std::borrow::Cow::Owned(copy))
 }
 
 fn check_path(path: &Path, format: AudioFormatSpec) -> Result<(), Invalid> {
@@ -93,16 +159,25 @@ pub fn resolve_range(project: &Project, range: RangeSpec) -> Result<Option<Rende
             end: end.0,
         });
     }
+    if end.0 > MAX_SONG_TICKS {
+        return Err(Invalid::PastSongEnd(end.0));
+    }
     Ok(Some(RenderRange { start, end }))
 }
 
-/// Decodes every sample of `project`. Samples that cannot be decoded play
-/// silent and are returned by path.
-fn decode_samples(project: &Project, sample_rate: u32) -> (SamplePool, Vec<PathBuf>) {
+/// Decodes every sample of `project` at `sample_rate`, several at once.
+/// Samples that cannot be decoded play silent and are returned by path.
+pub fn decode_samples(project: &Project, sample_rate: u32) -> (SamplePool, Vec<PathBuf>) {
     let mut pool = SamplePool::new();
     let mut skipped = Vec::new();
-    for sample in &project.samples {
-        match studio_media::decode_file(&sample.path, sample_rate) {
+    let paths: Vec<&Path> = project
+        .samples
+        .iter()
+        .map(|sample| sample.path.as_path())
+        .collect();
+    let decoded = studio_media::decode_files(&paths, sample_rate);
+    for (sample, result) in project.samples.iter().zip(decoded) {
+        match result {
             Ok(buffer) => {
                 pool.insert(sample.id, Arc::new(buffer));
             }
@@ -133,7 +208,8 @@ fn encode_format(options: &RenderOptions) -> Option<EncodeFormat> {
     }
 }
 
-/// Renders a compiled song to `path` in `options.format`, over `range`.
+/// Renders a compiled song to `path` in `options.format`, over `range`,
+/// with the level and dither `options` ask for.
 /// Reports progress from 0 to 1; returning `Break` stops the render, removes
 /// any partial file and returns `Ok(None)`.
 pub fn render_song_file(
@@ -150,20 +226,47 @@ pub fn render_song_file(
         bit_depth: BitDepth::from(options.bit_depth),
         tail: options.tail.into(),
         range,
+        // Only WAV is quantized by the engine; FLAC is dithered below.
+        dither: options.dither && options.format == AudioFormatSpec::Wav,
+        level: options.level,
     };
+    render_with(song, setup, path, options, &export, progress)
+}
+
+/// `render_song_file` with the engine options already worked out, so a
+/// stem can take the master's gain.
+fn render_with(
+    song: &RenderSong,
+    setup: Vec<EngineCommand>,
+    path: &Path,
+    options: &RenderOptions,
+    export: &ExportOptions,
+    progress: impl FnMut(f32) -> ControlFlow<()>,
+) -> Result<Option<ExportReport>, ControlError> {
     let Some(format) = encode_format(options) else {
         return Ok(export_wav_with_progress(
             song,
             setup,
             options.sample_rate,
-            &export,
+            export,
             path,
             progress,
         )?);
     };
-    let Some(audio) = render_offline(song, setup, options.sample_rate, &export, progress)? else {
+    let Some(mut audio) = render_offline(song, setup, options.sample_rate, export, progress)?
+    else {
         return Ok(None);
     };
+    let report = ExportReport::from(&audio);
+    if let EncodeFormat::Flac { bits } = format
+        && options.dither
+    {
+        let depth = match bits {
+            FlacBits::Sixteen => BitDepth::Sixteen,
+            FlacBits::TwentyFour => BitDepth::TwentyFour,
+        };
+        apply_dither(&mut audio.samples, depth);
+    }
     encode_file(
         path,
         &audio.samples,
@@ -171,10 +274,7 @@ pub fn render_song_file(
         audio.sample_rate,
         format,
     )?;
-    Ok(Some(ExportReport {
-        frames: audio.frames(),
-        peak: audio.peak,
-    }))
+    Ok(Some(report))
 }
 
 fn render_compiled(
@@ -197,8 +297,33 @@ fn render_compiled(
     let report = render_song_file(&song, processors, path, options, range, |_| {
         ControlFlow::Continue(())
     });
+    let plugins = check_plugins(&host);
     drop(host);
-    Ok(report?.unwrap_or_default())
+    let report = report?.unwrap_or_default();
+    if let Err(error) = plugins {
+        let _ = std::fs::remove_file(path);
+        return Err(error);
+    }
+    Ok(report)
+}
+
+/// Fails when a sandboxed plugin of a finished render crashed, since it was
+/// silent from then on.
+pub fn check_plugins(host: &ProcessorHost) -> Result<(), ControlError> {
+    let Some((key, reason)) = host.crashes().next() else {
+        return Ok(());
+    };
+    let owner = match key {
+        ProcessorKey::Channel(id) => format!("channel {}", id.0),
+        ProcessorKey::Effect(id) => format!("effect slot {}", id.0),
+        ProcessorKey::ChannelNode { channel, node } => {
+            format!("node {} of channel {}", node.0, channel.0)
+        }
+        ProcessorKey::EffectNode { slot, node } => {
+            format!("node {} of effect slot {}", node.0, slot.0)
+        }
+    };
+    Err(ControlError::PluginCrashed { owner, reason })
 }
 
 pub(super) fn seconds(frames: u64, sample_rate: u32) -> f64 {
@@ -216,15 +341,17 @@ pub fn render_wav(
     let options = &settings.options;
     check_options(options)?;
     check_path(&settings.path, options.format)?;
-    let range = resolve_range(project, options.range)?;
-    let (pool, skipped_samples) = decode_samples(project, options.sample_rate);
-    let report = render_compiled(project, &pool, &registry, &settings.path, options, range)?;
+    let project = source_project(project, options)?;
+    let range = resolve_range(&project, options.range)?;
+    let (pool, skipped_samples) = decode_samples(&project, options.sample_rate);
+    let report = render_compiled(&project, &pool, &registry, &settings.path, options, range)?;
     Ok(RenderReport {
         path: settings.path.clone(),
         sample_rate: options.sample_rate,
         frames: report.frames,
         seconds: seconds(report.frames, options.sample_rate),
         peak: report.peak,
+        loudness: LoudnessReport::from(&report),
         skipped_samples,
     })
 }
@@ -277,7 +404,7 @@ fn file_safe(name: &str) -> String {
 }
 
 /// A copy of `project` where only `track` is soloed.
-fn solo_copy(project: &Project, track: MixerTrackIndex) -> Project {
+pub(super) fn solo_copy(project: &Project, track: MixerTrackIndex) -> Project {
     let mut copy = project.clone();
     for (index, strip) in copy.mixer.tracks.iter_mut().enumerate() {
         strip.solo = index == usize::from(track.0);
@@ -315,7 +442,21 @@ pub fn plan_stems(project: &Project, settings: &StemSettings) -> Vec<StemJob> {
     jobs
 }
 
-/// Checks stem settings before anything renders.
+/// The options of every stem file after the master: the master's level
+/// gain as a fixed gain, so the stems still sum to the master file.
+pub fn stem_options(options: &RenderOptions, master: &ExportReport) -> RenderOptions {
+    let level = match options.level {
+        LevelMode::Off => LevelMode::Off,
+        _ => LevelMode::Gain { db: master.gain_db },
+    };
+    RenderOptions {
+        level,
+        ..options.clone()
+    }
+}
+
+/// Checks stem settings before anything renders. `project` is the source
+/// project `source_project` gives.
 pub fn check_stems(
     project: &Project,
     settings: &StemSettings,
@@ -330,19 +471,28 @@ pub fn check_stems(
 /// Renders the master mix and one file per mixer track (FL's "split mixer
 /// tracks"). Each track file is the track soloed through the master, so on
 /// a song with flat routing and no master effects the track files sum to
-/// the master file. Samples are decoded once. Blocking.
+/// the master file. Master effects that are not linear (a limiter, a
+/// compressor) break the sum. A level setting is worked out on the master
+/// and its gain given to every track file. Samples are decoded once.
+/// Blocking.
 pub fn render_stems(
     project: &Project,
     registry: Arc<Registry>,
     settings: &StemSettings,
 ) -> Result<StemsReport, ControlError> {
     let options = &settings.options;
-    let range = check_stems(project, settings)?;
-    let (pool, skipped_samples) = decode_samples(project, options.sample_rate);
+    let project = source_project(project, options)?;
+    let range = check_stems(&project, settings)?;
+    let (pool, skipped_samples) = decode_samples(&project, options.sample_rate);
     let mut stems = Vec::new();
-    for job in plan_stems(project, settings) {
+    let mut track_options = None;
+    for job in plan_stems(&project, settings) {
+        let options = track_options.as_ref().unwrap_or(options);
         let report = render_compiled(&job.project, &pool, &registry, &job.path, options, range)?;
         stems.push(job.report(&report, options.sample_rate));
+        if track_options.is_none() {
+            track_options = Some(stem_options(options, &report));
+        }
     }
     Ok(StemsReport {
         sample_rate: options.sample_rate,
@@ -351,13 +501,28 @@ pub fn render_stems(
     })
 }
 
-/// A file in `dir` named after `CONSOLIDATE_FILE_STEM` that neither exists
-/// nor is in the project's sample pool.
-fn free_consolidate_path(project: &Project, dir: &Path) -> Result<PathBuf, Invalid> {
+/// A file in `dir` named `stem` and a number that neither exists nor is in
+/// the project's sample pool.
+pub(super) fn free_render_path(
+    project: &Project,
+    dir: &Path,
+    stem: &str,
+) -> Result<PathBuf, Invalid> {
+    let stem = file_safe(stem);
     (1..=CONSOLIDATE_MAX_FILES)
-        .map(|n| dir.join(format!("{CONSOLIDATE_FILE_STEM} {n}.{WAV_EXTENSION}")))
+        .map(|n| dir.join(format!("{stem} {n}.{WAV_EXTENSION}")))
         .find(|path| !path.exists() && project.samples.iter().all(|s| &s.path != path))
         .ok_or_else(|| Invalid::Folder(dir.to_path_buf()))
+}
+
+/// Takes the master's effects and settings off `project`, with a fader at
+/// `gain`.
+pub(super) fn neutral_master(project: &mut Project, gain: f32) {
+    let index = usize::from(MixerTrackIndex::MASTER.0);
+    if let Some(master) = project.mixer.tracks.get_mut(index) {
+        *master = MixerTrack::new(master.name.clone(), master.color);
+        master.volume = gain;
+    }
 }
 
 /// Works out a consolidate of `clips` into a new file in `dir`: the stretch
@@ -417,20 +582,14 @@ pub fn plan_consolidation(
     copy.playlist.clips.retain(|clip| {
         ids.contains(&clip.id) || matches!(clip.source, ClipSource::Automation { .. })
     });
-    if let Some(master) = copy
-        .mixer
-        .tracks
-        .get_mut(usize::from(MixerTrackIndex::MASTER.0))
-    {
-        *master = MixerTrack::new(master.name.clone(), master.color);
-        master.volume = CONSOLIDATE_MASTER_GAIN;
-    }
+    neutral_master(&mut copy, CONSOLIDATE_MASTER_GAIN);
     Ok(Consolidation {
         project: copy,
         range: RenderRange { start, end },
-        path: free_consolidate_path(project, dir)?,
+        path: free_render_path(project, dir, CONSOLIDATE_FILE_STEM)?,
         track: first.track,
         clips: ids,
+        label: CONSOLIDATE_LABEL,
     })
 }
 
@@ -465,8 +624,9 @@ pub fn plan_pattern_bounce(
         row.muted = false;
     }
     let mut plan = plan_consolidation(&copy, &clips, dir)?;
-    plan.path = free_consolidate_path(project, dir)?;
+    plan.path = free_render_path(project, dir, CONSOLIDATE_FILE_STEM)?;
     plan.clips.clear();
+    plan.label = BOUNCE_PATTERN_LABEL;
     Ok(plan)
 }
 
@@ -488,24 +648,23 @@ pub fn consolidate_options(
     }
 }
 
-/// Renders a consolidate or pattern bounce `plan` into its folder, which is
-/// created if needed. The caller applies `plan.commands()` as one undo step.
+/// Renders a consolidate, pattern bounce or resample `plan` into its folder,
+/// which is created if needed. The caller then calls `Bounce::apply`.
 /// Blocking.
 pub fn render_consolidation(
-    plan: Consolidation,
+    plan: &Consolidation,
     registry: Arc<Registry>,
     dir: &Path,
     sample_rate: u32,
     tail: crate::model::TailSpec,
-) -> Result<(Consolidation, RenderReport), ControlError> {
+) -> Result<RenderReport, ControlError> {
     std::fs::create_dir_all(dir).map_err(|source| ControlError::Io {
         path: dir.to_path_buf(),
         source,
     })?;
     let settings = RenderSettings {
         path: plan.path.clone(),
-        options: consolidate_options(&plan, sample_rate, tail),
+        options: consolidate_options(plan, sample_rate, tail),
     };
-    let report = render_wav(&plan.project, registry, &settings)?;
-    Ok((plan, report))
+    render_wav(&plan.project, registry, &settings)
 }

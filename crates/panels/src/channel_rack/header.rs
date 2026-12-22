@@ -1,22 +1,24 @@
 //! Channel rack controls for the floating panel title bar.
 
-use gpui::component::button::{Button, ButtonVariants as _};
+use gpui::component::button::ButtonVariants as _;
+use gpui::component::input::Input;
 use gpui::component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
 use gpui::component::{Selectable as _, Sizable as _};
 use gpui::{
     AnyView, App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, Styled as _, Subscription, WeakEntity, Window, div,
+    ParentElement as _, Render, SharedString, Styled as _, Subscription, WeakEntity, Window, div,
     prelude::FluentBuilder as _, px,
 };
 use studio_core::{Edit, SWING_MAX};
-use studio_state::{AppState, ChangeScope, ProjectEvent};
+use studio_state::{AppState, ProjectEvent};
 use studio_ui::TooltipExt as _;
 use studio_ui::{FlGlyph, FlIcon, Knob, KnobSize, Lcd, LcdSize, theme};
 
 use super::actions::RackCommand;
-use super::channel_menu::fill_label;
+use super::channel_menu::{fill_label, group_items};
+use super::component::filter_choices;
 use super::config::*;
-use super::types::{ChannelRack, GraphTarget, GraphView, apply, batch};
+use super::types::{ChannelRack, GraphTarget, GraphView, RackFilter, apply, batch};
 
 /// Menu arrow, display filter and pattern length, shown in the panel title bar.
 pub struct ChannelRackHeader {
@@ -25,22 +27,16 @@ pub struct ChannelRackHeader {
 }
 
 impl ChannelRackHeader {
-    /// Header controls that follow `rack` and the project's swing.
+    /// Header controls that follow `rack` and the project.
     pub fn new(rack: &Entity<ChannelRack>, cx: &mut Context<Self>) -> Self {
         let project = AppState::global(cx).project.clone();
         Self {
             rack: rack.downgrade(),
             _subscriptions: [
                 cx.observe(rack, |_, _, cx| cx.notify()),
-                cx.subscribe(&project, |_, _, event, cx| {
-                    if matches!(
-                        event,
-                        ProjectEvent::Loaded
-                            | ProjectEvent::Changed(ChangeScope::Patterns | ChangeScope::All)
-                    ) {
-                        cx.notify();
-                    }
-                }),
+                // The length reads the patterns and the time signature, the
+                // filter the channels, and the knob the swing.
+                cx.subscribe(&project, |_, _, _: &ProjectEvent, cx| cx.notify()),
             ],
         }
     }
@@ -56,19 +52,30 @@ impl ChannelRack {
 impl Render for ChannelRackHeader {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let colors = theme(cx).colors;
-        let (steps, graph) = self
+        let (steps, auto, graph, filter) = self
             .rack
             .upgrade()
             .map(|rack| {
                 let rack = rack.read(cx);
-                (rack.steps(cx), rack.graph)
+                (
+                    rack.steps(cx),
+                    rack.auto_length(cx),
+                    rack.graph,
+                    rack.filter.clone(),
+                )
             })
             .unwrap_or_default();
+        let choices = filter_choices(cx);
+        let renaming = self.rack.upgrade().and_then(|rack| {
+            let (_, input, _) = rack.read(cx).group_rename.as_ref()?;
+            Some(input.clone())
+        });
         let swing = AppState::global(cx).project.read(cx).project().swing;
         let drag = self.rack.clone();
         let step = self.rack.clone();
         div()
             .id("rack-header")
+            .size_full()
             .flex()
             .items_center()
             .gap(px(HEADER_GAP))
@@ -96,25 +103,24 @@ impl Render for ChannelRackHeader {
                 });
                 cx.stop_propagation();
             })
-            .child(options_menu(self.rack.clone(), colors.text))
-            .child(
-                Button::new("rack-filter")
-                    .ghost()
-                    .xsmall()
-                    .h(px(HEADER_BUTTON_SIZE))
-                    .label(FILTER_ALL)
-                    .dropdown_caret(true)
-                    .tip(DISPLAY_FILTER)
-                    .dropdown_menu(|menu, _, _| {
-                        menu.item(PopupMenuItem::new(FILTER_ALL).checked(true))
-                    }),
-            )
+            .child(options_menu(self.rack.clone(), auto, colors.text))
+            .child(match renaming {
+                Some(input) => div()
+                    .w(px(GROUP_NAME_WIDTH))
+                    .child(Input::new(&input).xsmall())
+                    .into_any_element(),
+                None => filter_menu(self.rack.clone(), filter, choices).into_any_element(),
+            })
             .child(swing_knob(swing))
             .child(
                 Lcd::new("pattern-steps", steps.to_string().into())
                     .size(LcdSize::Compact)
                     .min_chars(LENGTH_CHARS)
-                    .tip(PATTERN_LENGTH)
+                    .tip(if auto {
+                        PATTERN_LENGTH_AUTO
+                    } else {
+                        PATTERN_LENGTH
+                    })
                     .on_drag(move |delta, _, cx| {
                         let _ = drag.update(cx, |this, cx| this.change_length(delta, cx));
                     })
@@ -127,6 +133,50 @@ impl Render for ChannelRackHeader {
                 header.child(graph_target(self.rack.clone(), graph.target))
             })
     }
+}
+
+/// FL's display filter: All, Unsorted or one channel group.
+fn filter_menu(
+    rack: WeakEntity<ChannelRack>,
+    current: Option<RackFilter>,
+    choices: Vec<Option<RackFilter>>,
+) -> impl IntoElement {
+    let label: SharedString = match &current {
+        None => FILTER_ALL.into(),
+        Some(RackFilter::Unsorted) => FILTER_UNSORTED.into(),
+        Some(RackFilter::Group(name)) => name.clone(),
+    };
+    studio_ui::button("rack-filter")
+        .ghost()
+        .xsmall()
+        .h(px(HEADER_BUTTON_SIZE))
+        .label(label)
+        .dropdown_caret(true)
+        .tip(DISPLAY_FILTER)
+        .dropdown_menu(move |menu, _, _| {
+            let menu =
+                choices.iter().cloned().fold(menu, |menu, choice| {
+                    let label: SharedString = match &choice {
+                        None => FILTER_ALL.into(),
+                        Some(RackFilter::Unsorted) => FILTER_UNSORTED.into(),
+                        Some(RackFilter::Group(name)) => name.clone(),
+                    };
+                    let checked = choice == current;
+                    let rack = rack.clone();
+                    menu.item(PopupMenuItem::new(label).checked(checked).on_click(
+                        move |_, _, cx| {
+                            let choice = choice.clone();
+                            let _ = rack.update(cx, |this, cx| this.set_filter(choice, cx));
+                        },
+                    ))
+                });
+            match &current {
+                Some(RackFilter::Group(group)) => {
+                    group_items(menu.separator(), rack.clone(), group.clone())
+                }
+                _ => menu,
+            }
+        })
 }
 
 /// The global swing knob. It commits on release as one undo step.
@@ -155,7 +205,7 @@ fn graph_toggle(
     } else {
         colors.text
     };
-    Button::new("rack-graph-toggle")
+    studio_ui::button("rack-graph-toggle")
         .ghost()
         .xsmall()
         .size(px(HEADER_BUTTON_SIZE))
@@ -176,7 +226,7 @@ fn graph_toggle(
 
 /// Picks the value the graph editor edits.
 fn graph_target(rack: WeakEntity<ChannelRack>, current: GraphTarget) -> impl IntoElement {
-    Button::new("rack-graph-target")
+    studio_ui::button("rack-graph-target")
         .ghost()
         .xsmall()
         .h(px(HEADER_BUTTON_SIZE))
@@ -198,20 +248,20 @@ fn graph_target(rack: WeakEntity<ChannelRack>, current: GraphTarget) -> impl Int
 }
 
 /// The menu arrow: channel options built from the rack commands.
-fn options_menu(rack: WeakEntity<ChannelRack>, color: gpui::Hsla) -> impl IntoElement {
+fn options_menu(
+    rack: WeakEntity<ChannelRack>,
+    auto_length: bool,
+    color: gpui::Hsla,
+) -> impl IntoElement {
     let glyph = FlGlyph::new(FlIcon::ChannelOptions)
         .size(px(HEADER_GLYPH_SIZE))
         .color(color);
-    Button::new("rack-options")
+    studio_ui::button("rack-options")
         .ghost()
         .xsmall()
         .size(px(HEADER_BUTTON_SIZE))
-        .child(
-            div()
-                .id("rack-options-glyph")
-                .tip(CHANNEL_OPTIONS)
-                .child(glyph),
-        )
+        .tip(CHANNEL_OPTIONS)
+        .child(glyph)
         .dropdown_menu(move |menu, _, _| {
             let sampler = rack.clone();
             let menu = menu
@@ -236,6 +286,8 @@ fn options_menu(rack: WeakEntity<ChannelRack>, color: gpui::Hsla) -> impl IntoEl
                 (MENU_PASTE, RackCommand::Paste),
                 (MENU_SHIFT_LEFT, RackCommand::Shift(-1)),
                 (MENU_SHIFT_RIGHT, RackCommand::Shift(1)),
+                (MENU_REVERSE, RackCommand::Reverse),
+                (MENU_RANDOMIZE, RackCommand::Randomize),
             ]
             .into_iter()
             .fold(menu.separator(), |menu, item| {
@@ -252,6 +304,16 @@ fn options_menu(rack: WeakEntity<ChannelRack>, color: gpui::Hsla) -> impl IntoEl
                         });
                     }))
                 });
+            let length = rack.clone();
+            let menu = menu.separator().item(
+                PopupMenuItem::new(MENU_AUTO_LENGTH)
+                    .checked(auto_length)
+                    .on_click(move |_, window, cx| {
+                        let _ = length.update(cx, |this, cx| {
+                            this.command(&RackCommand::AutoLength, window, cx)
+                        });
+                    }),
+            );
             command_item(
                 menu.separator(),
                 &rack,

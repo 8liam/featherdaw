@@ -26,6 +26,59 @@ struct Cache {
 
 static CACHE: LazyLock<Mutex<Cache>> = LazyLock::new(Mutex::default);
 
+fn lock() -> std::sync::MutexGuard<'static, Cache> {
+    CACHE.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// A clip buffer the cache does not hold yet. `run` makes it, so the next
+/// compile finds it ready. Safe to run on any thread.
+#[derive(Debug, Clone)]
+pub struct PendingStretch {
+    sample: SampleId,
+    buffer: Arc<SampleBuffer>,
+    ratio_ppm: u32,
+    reverse: bool,
+}
+
+impl PendingStretch {
+    /// Stretches the buffer into the cache.
+    pub fn run(self) {
+        drop(stretched(
+            self.sample,
+            &self.buffer,
+            self.ratio_ppm,
+            self.reverse,
+        ));
+    }
+}
+
+/// The buffer `stretched` would make, when the cache does not hold it.
+pub(crate) fn pending(
+    sample: SampleId,
+    buffer: &Arc<SampleBuffer>,
+    ratio_ppm: u32,
+    reverse: bool,
+) -> Option<PendingStretch> {
+    let key = Key {
+        sample,
+        sample_rate: buffer.sample_rate,
+        frames: buffer.frames,
+        ratio_ppm,
+        reverse,
+    };
+    (!lock().entries.contains_key(&key)).then(|| PendingStretch {
+        sample,
+        buffer: Arc::clone(buffer),
+        ratio_ppm,
+        reverse,
+    })
+}
+
+/// Whether `count` new buffers fit the cache without evicting each other.
+pub(crate) fn fits(count: usize) -> bool {
+    count <= STRETCH_CACHE_ENTRIES
+}
+
 /// `buffer` of `sample` stretched to `ratio_ppm / 1_000_000` of its length,
 /// then played backwards when `reverse` is set.
 pub(crate) fn stretched(
@@ -41,7 +94,6 @@ pub(crate) fn stretched(
         ratio_ppm,
         reverse,
     };
-    let lock = || CACHE.lock().unwrap_or_else(PoisonError::into_inner);
     {
         let mut cache = lock();
         cache.clock += 1;
@@ -86,5 +138,26 @@ fn reversed(buffer: &mut SampleBuffer) {
     }
     for channel in buffer.data.chunks_exact_mut(buffer.frames) {
         channel.reverse();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reversing_twice_gives_the_sample_back() {
+        let frames = 1_001;
+        let sample = SampleBuffer {
+            sample_rate: 48_000,
+            channels: 2,
+            frames,
+            data: (0..frames * 2).map(|index| index as f32).collect(),
+        };
+        let backwards = stretched(SampleId(90_001), &sample, STRETCH_UNITY_PPM, true);
+        assert_eq!(backwards.data[0], (frames - 1) as f32);
+        assert_eq!(backwards.data[frames], (frames * 2 - 1) as f32);
+        let again = stretched(SampleId(90_002), &backwards, STRETCH_UNITY_PPM, true);
+        assert_eq!(*again.data, *sample.data);
     }
 }

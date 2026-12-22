@@ -5,17 +5,18 @@ use gpui::{
     ScrollEvent, Window, px,
 };
 use studio_core::{
-    Clip, ClipId, ClipSource, Edit, EngineCommand, Note, NoteId, PatternId, PlaylistTrackField,
-    Snap, SnapRound, Tick,
+    Clip, ClipId, ClipSource, Edit, EngineCommand, ExpressionKind, Note, NoteId, PatternId,
+    PlaylistTrackField, PlaylistTrackId, Snap, SnapRound, Tick,
 };
 use studio_state::{AppState, EditTool};
 
 use super::{Editor, edits::apply_batch};
 use crate::piano_roll::chord::stamp;
 use crate::piano_roll::config::LANE_EDIT_LABEL;
+use crate::piano_roll::curve_lane;
 use crate::piano_roll::velocity_lane;
+use crate::playlist::config::GAIN;
 use crate::shared::resize::{ResizeEdge, edge_at};
-use crate::shared::snap::snap_tick;
 use crate::shared::{
     config::*,
     types::{Change, Gesture, Item, Kind, Mode, Preview},
@@ -25,12 +26,31 @@ mod gesture;
 
 impl Editor {
     /// Makes `pattern` current and opens it in the piano roll or channel
-    /// rack, as FL Studio's "Edit patterns in > Automatic" does.
-    pub(super) fn edit_pattern(pattern: PatternId, alternate: bool, cx: &mut Context<Self>) {
+    /// rack, as FL Studio's "Edit patterns in > Automatic" does. `at` is the
+    /// pattern tick "Scroll to position" brings into view.
+    pub(super) fn edit_pattern(
+        pattern: PatternId,
+        alternate: bool,
+        at: Option<Tick>,
+        cx: &mut Context<Self>,
+    ) {
         let workspace = AppState::global(cx).workspace.clone();
         workspace.update(cx, |workspace, cx| {
-            workspace.edit_pattern(pattern, alternate, cx);
+            workspace.edit_pattern_at(pattern, alternate, at, cx);
         });
+    }
+
+    /// The pattern tick under `position` inside pattern clip `clip`, wrapped
+    /// into the pattern's loop.
+    fn pattern_tick(&self, clip: &Clip, position: Point<Pixels>, cx: &App) -> Option<Tick> {
+        let ClipSource::Pattern { pattern, offset } = clip.source else {
+            return None;
+        };
+        let project = AppState::global(cx).project.read(cx).project();
+        let length =
+            crate::shared::types::pattern_length(project.pattern(pattern)?, project.time_signature);
+        let inside = self.content_tick(position).0.saturating_sub(clip.start.0);
+        Some(Tick((inside + offset.0) % length.0.max(1)))
     }
 
     fn content_tick(&self, position: Point<Pixels>) -> Tick {
@@ -45,12 +65,9 @@ impl Editor {
         rounding: SnapRound,
     ) -> Tick {
         let snap = if bypass { Snap::None } else { self.snap() };
-        snap_tick(
-            self.content_tick(position),
-            snap,
-            self.model.signature,
-            rounding,
-        )
+        self.model
+            .meter
+            .snap(self.content_tick(position), snap, rounding)
     }
 
     pub(super) fn row_at(&self, position: Point<Pixels>) -> Option<usize> {
@@ -150,7 +167,14 @@ impl Editor {
             && position.y < grid.bottom()
         {
             if let Some(row) = self.row_at(position) {
-                self.open_track_menu(row, position, window, cx);
+                if self.on_mute_switch(position) {
+                    // FL: right-click on the mute switch solos; Alt solos
+                    // the track's group.
+                    self.selected_row = row;
+                    self.solo_track(row, event.modifiers.alt, cx);
+                } else {
+                    self.open_track_menu(row, position, window, cx);
+                }
             }
             return;
         }
@@ -163,8 +187,51 @@ impl Editor {
                 if self.kind == Kind::PianoRoll && event.modifiers.secondary(cx) {
                     self.select_key(MAX_KEY - row as u8, event.modifiers.shift);
                 } else {
-                    self.press_header(row, position, cx);
+                    self.press_header(row, position, event.modifiers, cx);
                 }
+            }
+            self.redraw(cx);
+            return;
+        }
+        if self.velocity
+            && matches!(event.button, MouseButton::Left | MouseButton::Right)
+            && velocity_lane::bounds(layout).contains(&position)
+            && let Some(param) = self.piano.lane.automation()
+        {
+            if self.settings.channel.is_some() {
+                self.preview.envelope = Some(self.lane_events(param).to_vec());
+                self.gesture = Some(Gesture {
+                    button: event.button,
+                    origin: position,
+                    last: position,
+                    mode: Mode::Envelope {
+                        param,
+                        erase: event.button == MouseButton::Right,
+                    },
+                });
+                self.update_gesture(position, event.modifiers, cx);
+            }
+            self.redraw(cx);
+            return;
+        }
+        if self.velocity
+            && matches!(event.button, MouseButton::Left | MouseButton::Right)
+            && velocity_lane::bounds(layout).contains(&position)
+            && let Some(kind) = self.piano.lane.curve()
+        {
+            if let Some((note, span)) = self.curve_hit(kind, position) {
+                self.gesture = Some(Gesture {
+                    button: event.button,
+                    origin: position,
+                    last: position,
+                    mode: Mode::Curve {
+                        note,
+                        kind,
+                        erase: event.button == MouseButton::Right,
+                        span,
+                    },
+                });
+                self.update_gesture(position, event.modifiers, cx);
             }
             self.redraw(cx);
             return;
@@ -194,7 +261,7 @@ impl Editor {
             && event.button == MouseButton::Right
             && event.click_count >= 2
             && hit.is_none()
-            && self.piano.ghosts
+            && self.settings.ghosts
             && let Some(channel) = self.model.ghost_hit(position, layout, self.viewport)
         {
             let workspace = AppState::global(cx).workspace.clone();
@@ -205,15 +272,15 @@ impl Editor {
         }
         if event.button == MouseButton::Left
             && !event.modifiers.secondary(cx)
-            && let Some(item) = hit
+            && let Some(item) = &hit
             && self.clip_menu_hit(item, position)
         {
-            self.open_clip_menu(item, position, window, cx);
+            self.open_clip_menu(item.clone(), position, window, cx);
             return;
         }
         if event.button == MouseButton::Left
             && !event.modifiers.secondary(cx)
-            && let Some(item) = hit
+            && let Some(item) = &hit
             && let Some(edge) = self.fade_hit(item, position)
         {
             self.selection.clear();
@@ -222,27 +289,63 @@ impl Editor {
                 button: event.button,
                 origin: position,
                 last: position,
-                mode: Mode::Fade { item, edge },
+                mode: Mode::Fade {
+                    item: item.clone(),
+                    edge,
+                },
+            });
+            self.redraw(cx);
+            return;
+        }
+        if event.button == MouseButton::Left
+            && !event.modifiers.secondary(cx)
+            && let Some(item) = &hit
+            && let Item::Clip { clip, row } = *item
+            && self.gain_hit(item, position)
+        {
+            if event.click_count >= 2 {
+                let clip = crate::playlist::gain::reset(clip);
+                self.replace_changed(GAIN, item.clone(), vec![Item::Clip { clip, row }], cx);
+                return;
+            }
+            self.selection.clear();
+            self.selection.insert(item.id());
+            self.gesture = Some(Gesture {
+                button: event.button,
+                origin: position,
+                last: position,
+                mode: Mode::Gain(item.clone()),
             });
             self.redraw(cx);
             return;
         }
         if event.button == MouseButton::Left
             && event.click_count >= 2
-            && let Some(item) = hit
+            && let Some(item) = &hit
         {
             // FL: a pattern clip opens its pattern for editing; Alt picks
-            // the other editor. Other items open their properties.
-            match item {
+            // the other editor. An audio clip's title bar opens its
+            // channel's settings. Other items open their properties.
+            if let Some(channel) = self.title_bar_channel(item, position) {
+                let workspace = AppState::global(cx).workspace.clone();
+                workspace.update(cx, |workspace, cx| {
+                    workspace.open_channel_settings(channel, cx)
+                });
+                return;
+            }
+            match *item {
                 Item::Clip {
                     clip:
-                        Clip {
+                        clip @ Clip {
                             source: ClipSource::Pattern { pattern, .. },
                             ..
                         },
                     ..
-                } => Self::edit_pattern(pattern, event.modifiers.alt, cx),
-                _ => self.open_properties(item, position, window, cx),
+                } => {
+                    let at = self.pattern_tick(&clip, position, cx);
+                    Self::edit_pattern(pattern, event.modifiers.alt, at, cx)
+                }
+                _ => self.open_properties(item.clone(), position, window, cx),
             }
             return;
         }
@@ -251,6 +354,24 @@ impl Editor {
             (MouseButton::Right, _, _) => EditTool::Delete,
             // The piano roll has no slip; the shared tool falls back to Draw.
             (_, EditTool::Slip, Kind::PianoRoll) => EditTool::Draw,
+            // Alt+drag slips an audio clip without switching tools. Alt
+            // pressed after the drag starts still moves it off the grid.
+            (MouseButton::Left, EditTool::Draw, Kind::Playlist)
+                if event.modifiers.alt
+                    && !event.modifiers.shift
+                    && matches!(
+                        hit,
+                        Some(Item::Clip {
+                            clip: Clip {
+                                source: ClipSource::Audio { .. },
+                                ..
+                            },
+                            ..
+                        })
+                    ) =>
+            {
+                EditTool::Slip
+            }
             (_, tool, _) => tool,
         };
         let resize = (event.button == MouseButton::Left)
@@ -258,7 +379,7 @@ impl Editor {
             .flatten();
         let mode = match (control, tool, hit) {
             _ if let Some((item, edge)) = resize => {
-                self.grab(item);
+                self.grab(&item);
                 Mode::Resize {
                     anchor: item,
                     originals: self.selected(),
@@ -271,7 +392,7 @@ impl Editor {
                 } else {
                     Default::default()
                 },
-                hit: hit.map(Item::id),
+                hit: hit.map(|item| item.id()),
             },
             (false, EditTool::Select, hit) => Mode::Select {
                 base: if event.modifiers.shift {
@@ -279,7 +400,7 @@ impl Editor {
                 } else {
                     Default::default()
                 },
-                hit: hit.map(Item::id),
+                hit: hit.map(|item| item.id()),
             },
             (false, EditTool::Delete | EditTool::Mute | EditTool::Paint, _) => Mode::Brush {
                 tool,
@@ -298,7 +419,7 @@ impl Editor {
             }
             (false, EditTool::Zoom, _) => Mode::Zoom,
             (false, EditTool::Draw, Some(item)) => {
-                self.grab(item);
+                self.grab(&item);
                 Mode::Move {
                     anchor: item,
                     originals: self.selected(),
@@ -315,11 +436,11 @@ impl Editor {
                     return;
                 };
                 self.selection.clear();
-                let originals = match (anchor, self.piano.chord) {
+                let originals = match (&anchor, self.piano.chord) {
                     (Item::Note(root), Some(chord)) => {
                         stamp(root, chord).into_iter().map(Item::Note).collect()
                     }
-                    _ => vec![anchor],
+                    _ => vec![anchor.clone()],
                 };
                 Mode::Move {
                     anchor,
@@ -339,7 +460,7 @@ impl Editor {
     }
 
     /// Selects `item` for a drag, keeping a selection that already has it.
-    fn grab(&mut self, item: Item) {
+    fn grab(&mut self, item: &Item) {
         if let Item::Note(note) = item {
             self.last_length = note.length.max(Tick(1));
         }
@@ -347,6 +468,7 @@ impl Editor {
             self.selection.clear();
             self.selection.insert(item.id());
         }
+        self.extend_groups();
     }
 
     /// The item edge a left drag from `position` would resize. The clip menu
@@ -367,31 +489,108 @@ impl Editor {
         }
         let layout = self.layout.get();
         let item = self.model.hit(position, layout, self.viewport)?;
-        if self.clip_menu_hit(item, position) || self.fade_hit(item, position).is_some() {
+        if self.clip_menu_hit(&item, position)
+            || self.fade_hit(&item, position).is_some()
+            || self.gain_hit(&item, position)
+        {
             return None;
         }
-        let bounds = self.model.item_bounds(item, layout, self.viewport);
+        let bounds = self.model.item_bounds(&item, layout, self.viewport);
         Some((item, edge_at(bounds, position.x)?))
     }
 
-    fn press_header(&mut self, row: usize, position: Point<Pixels>, cx: &mut Context<Self>) {
-        let layout = self.layout.get();
+    /// Whether `position` is on a playlist track header's mute switch.
+    fn on_mute_switch(&self, position: Point<Pixels>) -> bool {
+        self.kind == Kind::Playlist
+            && position.x >= self.layout.get().grid().left() - px(TRACK_MUTE_WIDTH)
+    }
+
+    /// Ids of track `row`, or of every track in its group with `group`.
+    fn header_tracks(
+        project: &studio_core::Project,
+        row: usize,
+        group: bool,
+    ) -> Vec<PlaylistTrackId> {
+        let rows = if group {
+            studio_core::playlist_track_group(project, row)
+        } else {
+            row..row + 1
+        };
+        project
+            .playlist
+            .tracks
+            .get(rows)
+            .map_or_else(Vec::new, |tracks| {
+                tracks.iter().map(|track| track.id).collect()
+            })
+    }
+
+    /// FL's solo on track `row`, or its whole group: the other unlocked
+    /// tracks mute, or all unmute when it is already soloed.
+    fn solo_track(&mut self, row: usize, group: bool, cx: &mut Context<Self>) {
+        let project = AppState::global(cx).project.clone();
+        project.update(cx, |store, cx| {
+            let ids = Self::header_tracks(store.project(), row, group);
+            if ids.is_empty() {
+                return;
+            }
+            match studio_core::solo_playlist_tracks(store.project(), &ids) {
+                Ok(edits) => {
+                    apply_batch(store, SOLO, edits, cx);
+                }
+                Err(error) => tracing::warn!(%error, "solo failed"),
+            }
+        });
+    }
+
+    fn press_header(
+        &mut self,
+        row: usize,
+        position: Point<Pixels>,
+        modifiers: Modifiers,
+        cx: &mut Context<Self>,
+    ) {
         let state = AppState::global(cx);
         match self.kind {
             Kind::Playlist => {
                 self.selected_row = row;
-                if position.x >= layout.grid().left() - px(TRACK_MUTE_WIDTH)
-                    && let Some(track) = state.project.read(cx).project().playlist.tracks.get(row)
-                {
-                    let edit = Edit::SetPlaylistTrack {
-                        id: track.id,
-                        field: PlaylistTrackField::Muted(!track.muted),
-                    };
-                    let project = state.project.clone();
-                    project.update(cx, |store, cx| {
-                        apply_batch(store, MUTE, vec![edit], cx);
-                    });
+                if !self.on_mute_switch(position) {
+                    return;
                 }
+                // FL: Ctrl+click solos, Shift+click locks the switch and
+                // Alt+click mutes the whole group.
+                if modifiers.secondary(cx) {
+                    self.solo_track(row, false, cx);
+                    return;
+                }
+                let project = state.project.read(cx).project();
+                let Some(track) = project.playlist.tracks.get(row) else {
+                    return;
+                };
+                let (label, edits) = if modifiers.shift {
+                    let field = PlaylistTrackField::MuteLocked(!track.mute_locked);
+                    (
+                        LOCK_MUTE,
+                        vec![Edit::SetPlaylistTrack {
+                            id: track.id,
+                            field,
+                        }],
+                    )
+                } else {
+                    let muted = !track.muted;
+                    let edits = Self::header_tracks(project, row, modifiers.alt)
+                        .into_iter()
+                        .map(|id| Edit::SetPlaylistTrack {
+                            id,
+                            field: PlaylistTrackField::Muted(muted),
+                        })
+                        .collect();
+                    (MUTE, edits)
+                };
+                let project = state.project.clone();
+                project.update(cx, |store, cx| {
+                    apply_batch(store, label, edits, cx);
+                });
             }
             Kind::PianoRoll => {
                 let project = state.project.read(cx).project();
@@ -449,13 +648,13 @@ impl Editor {
             .iter()
             .filter_map(|item| {
                 if let Item::Note(note) = item {
-                    Some(*note)
+                    Some(note.clone())
                 } else {
                     None
                 }
             })
             .min_by(|a, b| {
-                let score = |note: Note| {
+                let score = |note: &Note| {
                     let dx = self.viewport.x(note.start) - x;
                     let bar = velocity_lane::bar(
                         lane,
@@ -465,8 +664,30 @@ impl Editor {
                     let dy = f32::from(bar.top() - position.y).max(0.0);
                     dx.hypot(dy)
                 };
-                score(*a).total_cmp(&score(*b))
+                score(a).total_cmp(&score(b))
             })
+    }
+
+    /// The note whose `kind` curve a press at `position` edits, and the lane's
+    /// bend span. Selected notes win over the others.
+    fn curve_hit(&self, kind: ExpressionKind, position: Point<Pixels>) -> Option<(Note, f32)> {
+        let at = self.content_tick(position);
+        let height = velocity_lane::from_position(self.layout.get(), position);
+        let span = self.model.bend_span();
+        let near = self
+            .model
+            .spans
+            .candidates(&self.model.items, at..at.saturating_add(Tick(1)));
+        let near = &self.model.items[near];
+        let notes = |selected: bool| {
+            near.iter().filter_map(move |item| match item {
+                Item::Note(note) if !selected || self.selection.contains(&item.id()) => Some(note),
+                _ => None,
+            })
+        };
+        curve_lane::pick(notes(true), kind, at, height, span)
+            .or_else(|| curve_lane::pick(notes(false), kind, at, height, span))
+            .map(|note| (note.clone(), span))
     }
 
     pub(super) fn motion(&mut self, event: &MouseMoveEvent, cx: &mut Context<Self>) {
@@ -502,7 +723,10 @@ impl Editor {
             && let Some(Item::Note(note)) = self.model.hit(event.position, layout, self.viewport)
         {
             let target = self.piano.lane;
-            let updated = target.with_value(note, target.value(note) + y.signum() * VELOCITY_WHEEL);
+            let updated = target.with_value(
+                note.clone(),
+                target.value(&note) + y.signum() * VELOCITY_WHEEL,
+            );
             if updated != note {
                 self.apply_items(
                     LANE_EDIT_LABEL,

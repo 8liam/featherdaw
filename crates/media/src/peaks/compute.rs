@@ -10,28 +10,37 @@ type Bin = [MinMax; MAX_OUTPUT_CHANNELS];
 
 /// Builds the peak pyramid of a buffer.
 pub fn compute_peaks(buffer: &SampleBuffer) -> WaveformPeaks {
-    let mut levels = vec![finest_level(buffer)];
+    let planes: Vec<&[f32]> = (0..usize::from(buffer.channels))
+        .map_while(|channel| {
+            let start = channel * buffer.frames;
+            buffer.data.get(start..start + buffer.frames)
+        })
+        .collect();
+    WaveformPeaks {
+        channels: buffer.channels,
+        ..compute_plane_peaks(&planes, buffer.frames)
+    }
+}
+
+/// Builds the peak pyramid of `frames` frames held as one slice per channel.
+pub fn compute_plane_peaks(planes: &[&[f32]], frames: usize) -> WaveformPeaks {
+    let mut levels = vec![finest_level(planes, frames)];
     while let Some(previous) = levels.last()
         && previous.bins.len() > PEAK_TOP_LEVEL_BINS
     {
-        levels.push(coarser_level(previous, usize::from(buffer.channels)));
+        levels.push(coarser_level(previous, planes.len()));
     }
     WaveformPeaks {
-        frames: buffer.frames,
-        channels: buffer.channels,
+        frames,
+        channels: u16::try_from(planes.len()).unwrap_or(u16::MAX),
         levels,
     }
 }
 
-fn finest_level(buffer: &SampleBuffer) -> PeakLevel {
+fn finest_level(planes: &[&[f32]], frames: usize) -> PeakLevel {
     let width = PEAK_BASE_FRAMES_PER_BIN as usize;
-    let mut bins = vec![Bin::default(); buffer.frames.div_ceil(width)];
-    let channels = usize::from(buffer.channels).min(MAX_OUTPUT_CHANNELS);
-    for channel in 0..channels {
-        let start = channel * buffer.frames;
-        let Some(plane) = buffer.data.get(start..start + buffer.frames) else {
-            break;
-        };
+    let mut bins = vec![Bin::default(); frames.div_ceil(width)];
+    for (channel, plane) in planes.iter().take(MAX_OUTPUT_CHANNELS).enumerate() {
         for (bin, chunk) in bins.iter_mut().zip(plane.chunks(width)) {
             bin[channel] = range_of(chunk);
         }

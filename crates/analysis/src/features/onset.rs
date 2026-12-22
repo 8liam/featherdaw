@@ -44,10 +44,7 @@ pub fn onset_analysis(samples: &[f32], sample_rate: u32) -> Result<OnsetAnalysis
         previous = Some(compressed);
     })?;
     let hop_secs = layout.hop_secs(sample_rate);
-    let onset_times = pick_peaks(&envelope, hop_secs)
-        .into_iter()
-        .map(|frame| frame as f32 * hop_secs)
-        .collect();
+    let onset_times = onset_times(&envelope, hop_secs, ONSET_DELTA);
     Ok(OnsetAnalysis {
         envelope,
         hop_secs,
@@ -55,12 +52,21 @@ pub fn onset_analysis(samples: &[f32], sample_rate: u32) -> Result<OnsetAnalysis
     })
 }
 
-pub(crate) fn pick_peaks(envelope: &[f32], hop_secs: f32) -> Vec<usize> {
+/// Onsets of an envelope in seconds. `delta` is the margin a peak needs over
+/// the moving mean, as a fraction of the largest flux.
+pub(crate) fn onset_times(envelope: &[f32], hop_secs: f32, delta: f32) -> Vec<f32> {
+    pick_peaks(envelope, hop_secs, delta)
+        .into_iter()
+        .map(|frame| frame as f32 * hop_secs)
+        .collect()
+}
+
+pub(crate) fn pick_peaks(envelope: &[f32], hop_secs: f32, delta: f32) -> Vec<usize> {
     let largest = envelope.iter().copied().fold(0.0_f32, f32::max);
     if largest <= 0.0 {
         return Vec::new();
     }
-    let delta = ONSET_DELTA * largest;
+    let delta = delta * largest;
     let min_gap = (ONSET_MIN_GAP_SECS / hop_secs).ceil() as usize;
     let mut picked: Vec<usize> = Vec::new();
     for (frame, value) in envelope.iter().copied().enumerate() {

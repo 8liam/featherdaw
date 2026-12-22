@@ -1,5 +1,6 @@
 #![allow(clippy::panic, reason = "test")]
 
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use studio_library::{LibraryConfig, LibraryFolder, LibraryFolderId};
@@ -7,13 +8,13 @@ use studio_plugin::Registry;
 
 use super::*;
 use crate::catalog::CatalogQuery;
-use crate::command::Command;
-use crate::error::ControlError;
+use crate::command::{Command, PresetChange, PresetSpec};
+use crate::error::{ControlError, Invalid};
 use crate::library::{Library, LibraryQuery};
 use crate::model::{PanelSpec, ProcessorKindSpec, ProcessorOwner};
 use crate::protocol::RequestPayload;
 use crate::protocol::config::PROTOCOL_VERSION;
-use crate::test_support::write_wav;
+use crate::test_support::{RATE, write_flp, write_wav};
 use crate::view::{EntryKindView, Response};
 
 fn session() -> Session {
@@ -34,15 +35,23 @@ fn live_requests_need_the_app() {
         LiveCommand::OpenPianoRoll {
             channel: studio_core::ChannelId(1),
             pattern: None,
+            at: Some(studio_core::Tick(96)),
+            key: None,
         },
         LiveCommand::EditPattern {
             pattern: studio_core::PatternId(1),
             alternate: false,
+            at: None,
         },
         LiveCommand::SetEditPatternsIn {
             editor: crate::PatternEditorSpec::ChannelRack,
+            scroll_to_position: Some(false),
         },
         LiveCommand::DumpScoreLog { minutes: Some(5) },
+        LiveCommand::SetGhostNotes {
+            show: Some(false),
+            hidden_channels: None,
+        },
         LiveCommand::SetTheme {
             theme: crate::model::ThemeSpec::Light,
         },
@@ -256,6 +265,57 @@ fn open_and_new_refuse_unsaved_changes() {
 }
 
 #[test]
+fn imports_flp_as_an_untitled_project() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = write_flp(dir.path(), "Old.flp");
+    let mut session = session();
+    let response = session
+        .handle(RequestPayload::Session(SessionCommand::ImportFlp {
+            path: path.clone(),
+            discard_unsaved: false,
+        }))
+        .unwrap();
+    let Response::FlpImported {
+        channels,
+        patterns,
+        clips,
+        ..
+    } = response
+    else {
+        panic!("unexpected {response:?}");
+    };
+    assert_eq!((channels, patterns, clips), (1, 1, 0));
+    assert_eq!(session.path(), None);
+    assert!(!session.is_dirty());
+    assert_eq!(session.project().tempo.0, 120.0);
+    assert_eq!(session.project().channels[0].name, "Kick");
+
+    session
+        .handle(RequestPayload::Command(Command::SetTempo { bpm: 90.0 }))
+        .unwrap();
+    let refused = session.handle(RequestPayload::Session(SessionCommand::ImportFlp {
+        path: path.clone(),
+        discard_unsaved: false,
+    }));
+    assert!(matches!(refused, Err(ControlError::UnsavedNew)));
+    session
+        .handle(RequestPayload::Session(SessionCommand::ImportFlp {
+            path,
+            discard_unsaved: true,
+        }))
+        .unwrap();
+    for bad in ["Old.flp", "/nowhere/song.osp"] {
+        let error = session
+            .handle(RequestPayload::Session(SessionCommand::ImportFlp {
+                path: bad.into(),
+                discard_unsaved: true,
+            }))
+            .unwrap_err();
+        assert!(error.to_string().contains(".flp"), "{error}");
+    }
+}
+
+#[test]
 fn midi_export_then_import_round_trips_through_the_session() {
     let dir = tempfile::tempdir().unwrap();
     let mut session = session();
@@ -267,24 +327,14 @@ fn midi_export_then_import_round_trips_through_the_session() {
             length: studio_core::Tick(96),
             key: 60,
             velocity: Some(0.5),
-            pan: None,
-            release: None,
-            mod_x: None,
-            mod_y: None,
-            glide: None,
-            color: None,
+            ..Default::default()
         },
         crate::NoteSpec {
             start: studio_core::Tick(192),
             length: studio_core::Tick(48),
             key: 67,
             velocity: Some(1.0),
-            pan: None,
-            release: None,
-            mod_x: None,
-            mod_y: None,
-            glide: None,
-            color: None,
+            ..Default::default()
         },
     ];
     session
@@ -470,4 +520,286 @@ fn new_discards_only_when_asked_and_undo_clears_dirty() {
         .unwrap();
     assert_eq!(session.project().meta.name, "Fresh");
     assert!(!session.is_dirty());
+}
+
+#[test]
+fn save_rename_star_and_delete_a_user_preset() {
+    studio_utils::paths::isolate_config_dir();
+    let mut session = session();
+    let Ok(Response::ChannelAdded { channel, .. }) =
+        session.handle(RequestPayload::Command(Command::AddInstrumentChannel {
+            processor: studio_plugin::builtin::FM_ID.into(),
+            name: None,
+            mixer_track: None,
+            preset: None,
+        }))
+    else {
+        panic!("no channel");
+    };
+    let owner = ProcessorOwner::Channel { channel };
+    let saved = session
+        .handle(RequestPayload::Session(SessionCommand::SavePreset {
+            owner,
+            name: "Session Bell".into(),
+            tags: vec!["Bell".into()],
+        }))
+        .unwrap();
+    let Response::PresetSaved { name, path } = saved else {
+        panic!("unexpected {saved:?}");
+    };
+    assert_eq!(name, "Session Bell");
+    assert_eq!(studio_project::load_preset(&path).unwrap().tags, ["bell"]);
+    let edit = |session: &mut Session, preset: PresetSpec, change| {
+        session.handle(RequestPayload::Session(SessionCommand::EditPreset {
+            preset,
+            change,
+        }))
+    };
+    let file = |path: &std::path::Path| PresetSpec::File {
+        path: path.to_path_buf(),
+    };
+    edit(
+        &mut session,
+        file(&path),
+        PresetChange::Favourite { favourite: true },
+    )
+    .unwrap();
+    let Ok(Response::PresetSaved { path: renamed, .. }) = edit(
+        &mut session,
+        file(&path),
+        PresetChange::Rename {
+            name: "Session Bell 2".into(),
+        },
+    ) else {
+        panic!("no rename");
+    };
+    let fm = studio_plugin::ProcessorId::new(studio_plugin::builtin::FM_ID);
+    let entry = studio_project::list_presets(&fm)
+        .into_iter()
+        .find(|entry| entry.name == "Session Bell 2")
+        .unwrap();
+    assert!(entry.favourite);
+    let factory = PresetSpec::Factory {
+        id: "Instruments/Synth/Clean Sine Sub".into(),
+    };
+    assert!(edit(&mut session, factory.clone(), PresetChange::Delete).is_err());
+    edit(
+        &mut session,
+        factory,
+        PresetChange::Favourite { favourite: false },
+    )
+    .unwrap();
+    edit(&mut session, file(&renamed), PresetChange::Delete).unwrap();
+    assert!(!renamed.exists());
+}
+
+/// A pitch request on `clip` or `source` with no edits.
+fn pitch(op: PitchOpSpec, clip: Option<studio_core::ClipId>, source: Option<PathBuf>) -> PitchSpec {
+    PitchSpec {
+        op,
+        clip,
+        source,
+        root: None,
+        scale: None,
+        correction: None,
+        transition_ms: None,
+        edits: Vec::new(),
+        dir: None,
+        channel: None,
+        name: None,
+    }
+}
+
+fn edit_pitch(session: &mut Session, spec: PitchSpec) -> Result<Response, ControlError> {
+    session.handle(RequestPayload::Session(SessionCommand::EditPitch { spec }))
+}
+
+#[test]
+fn pitch_edits_render_beside_the_source_and_swap_one_clip() {
+    let dir = tempfile::tempdir().unwrap();
+    // A4 for one second, so 192 ticks at 120 BPM.
+    let wav = write_wav(dir.path(), "vox.wav", RATE);
+    let bytes = std::fs::read(&wav).unwrap();
+    let mut session = session();
+    let track = session.project().playlist.tracks[0].id;
+    let placed = session.handle(RequestPayload::Command(Command::PlaceAudioClip {
+        track,
+        sample: wav.clone(),
+        start: studio_core::Tick(0),
+        length: None,
+        mixer_track: None,
+    }));
+    let Ok(Response::AudioClipPlaced { clip, channel, .. }) = placed else {
+        panic!("{placed:?}");
+    };
+    let before = session.project().clone();
+    let steps = session.history.undo_len();
+
+    let found = edit_pitch(&mut session, pitch(PitchOpSpec::Detect, Some(clip), None)).unwrap();
+    let Response::Pitch { notes, source, .. } = found else {
+        panic!("{found:?}");
+    };
+    assert_eq!((notes.len(), source), (1, wav.clone()));
+    assert!((notes[0].sung - 69.0).abs() < 0.02, "{notes:?}");
+    assert_eq!(session.history.undo_len(), steps);
+
+    let out = dir.path().join("Rendered");
+    let mut spec = pitch(PitchOpSpec::Render, Some(clip), None);
+    assert!(matches!(
+        edit_pitch(&mut session, spec.clone()),
+        Err(ControlError::NoRenderDir)
+    ));
+    spec.dir = Some(out.clone());
+    let refused = edit_pitch(&mut session, spec.clone()).unwrap_err();
+    assert!(
+        matches!(refused, ControlError::Invalid(Invalid::NoPitchEdits)),
+        "{refused}"
+    );
+    spec.edits = vec![
+        PitchEditSpec {
+            note: Some(0),
+            key: Some(72.0),
+            split_at: Some(0.5),
+            ..Default::default()
+        },
+        PitchEditSpec {
+            note: Some(1),
+            semitones: Some(-2.0),
+            ..Default::default()
+        },
+    ];
+    let done = edit_pitch(&mut session, spec.clone()).unwrap();
+    let Response::Pitch {
+        notes,
+        path: Some(path),
+        channel: played,
+        ..
+    } = done
+    else {
+        panic!("{done:?}");
+    };
+    assert_eq!(path, out.join("vox tuned.wav"));
+    assert_eq!(played, Some(channel));
+    let pitches: Vec<i32> = notes.iter().map(|n| n.pitch.round() as i32).collect();
+    assert_eq!(pitches, [72, 67]);
+    assert_eq!(std::fs::read(&wav).unwrap(), bytes);
+    let (_, file) = studio_core::clip_file(session.project(), clip).unwrap();
+    assert_eq!(file, path);
+    // The render sings what was asked.
+    let rendered = pitch(PitchOpSpec::Detect, None, Some(path));
+    let heard = edit_pitch(&mut session, rendered).unwrap();
+    let Response::Pitch { notes, .. } = heard else {
+        panic!("{heard:?}");
+    };
+    let sung: Vec<i32> = notes.iter().map(|n| n.sung.round() as i32).collect();
+    assert_eq!(sung, [72, 67]);
+    // The clip keeps its edits and the recording they belong to.
+    let saved = edit_pitch(&mut session, pitch(PitchOpSpec::Detect, Some(clip), None)).unwrap();
+    let Response::Pitch { notes, source, .. } = saved else {
+        panic!("{saved:?}");
+    };
+    let of = |value: fn(&crate::PitchNoteView) -> f64| {
+        let values = notes.iter().map(value);
+        values.map(|value| value.round() as i32).collect::<Vec<_>>()
+    };
+    assert_eq!((source, of(|n| n.sung)), (wav.clone(), vec![69, 69]));
+    assert_eq!(of(|n| n.pitch), [72, 67]);
+    // Taking them all back is a render too.
+    let mut clean = pitch(PitchOpSpec::Render, Some(clip), None);
+    clean.dir = Some(out.clone());
+    clean.edits = vec![PitchEditSpec {
+        reset: true,
+        ..Default::default()
+    }];
+    edit_pitch(&mut session, clean).unwrap();
+    session
+        .handle(RequestPayload::Session(SessionCommand::Undo))
+        .unwrap();
+
+    session
+        .handle(RequestPayload::Session(SessionCommand::Undo))
+        .unwrap();
+    assert_eq!(session.project().playlist, before.playlist);
+    assert_eq!(session.project().channels, before.channels);
+
+    // A second render never replaces the first.
+    let again = edit_pitch(&mut session, spec).unwrap();
+    assert!(
+        matches!(&again, Response::Pitch { path: Some(p), .. } if p.ends_with("vox tuned 3.wav")),
+        "{again:?}"
+    );
+}
+
+#[test]
+fn sung_notes_become_a_pattern() {
+    let dir = tempfile::tempdir().unwrap();
+    let wav = write_wav(dir.path(), "vox.wav", RATE);
+    let mut session = session();
+    session
+        .handle(RequestPayload::Command(Command::SetTempo { bpm: 120.0 }))
+        .unwrap();
+    let mut spec = pitch(PitchOpSpec::ToMidi, None, Some(wav));
+    spec.edits = vec![PitchEditSpec {
+        semitones: Some(3.0),
+        ..Default::default()
+    }];
+    let made = edit_pitch(&mut session, spec).unwrap();
+    let Response::Pitch {
+        pattern: Some(pattern),
+        channel: Some(channel),
+        midi_notes: Some(1),
+        path: None,
+        ..
+    } = made
+    else {
+        panic!("{made:?}");
+    };
+    let pattern = session.project().pattern(pattern).unwrap();
+    assert_eq!(pattern.name, "vox");
+    let note = &pattern.lane(channel).unwrap().notes[0];
+    assert_eq!(note.key, 72);
+    assert!((186..=192).contains(&note.length.0), "{note:?}");
+}
+
+#[test]
+fn bad_pitch_requests_name_the_edit_and_change_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let wav = write_wav(dir.path(), "vox.wav", RATE / 2);
+    let mut session = session();
+    let before = session.project().clone();
+    let bad = [
+        PitchEditSpec {
+            note: Some(4),
+            ..Default::default()
+        },
+        PitchEditSpec {
+            join: true,
+            ..Default::default()
+        },
+        PitchEditSpec {
+            note: Some(0),
+            key: Some(60.0),
+            semitones: Some(1.0),
+            ..Default::default()
+        },
+        PitchEditSpec {
+            formant: Some(40.0),
+            ..Default::default()
+        },
+    ];
+    for edit in bad {
+        let mut spec = pitch(PitchOpSpec::Render, None, Some(wav.clone()));
+        spec.dir = Some(dir.path().join("out"));
+        spec.edits = vec![PitchEditSpec::default(), edit];
+        let error = edit_pitch(&mut session, spec).unwrap_err();
+        assert!(error.to_string().starts_with("edits[1]: "), "{error}");
+        assert_eq!(error.code(), crate::protocol::ErrorCode::InvalidArgument);
+    }
+    let missing = pitch(PitchOpSpec::Detect, Some(studio_core::ClipId(9_999)), None);
+    let error = edit_pitch(&mut session, missing).unwrap_err();
+    assert_eq!(error.code(), crate::protocol::ErrorCode::NotFound);
+    let both = pitch(PitchOpSpec::Detect, None, None);
+    assert!(edit_pitch(&mut session, both).is_err());
+    assert_eq!(session.project(), &before);
+    assert!(!dir.path().join("out").exists());
 }

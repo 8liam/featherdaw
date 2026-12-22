@@ -8,6 +8,7 @@ pub(super) use bank::{Bank, Field, same_default};
 pub(super) use playhead::Playhead;
 
 use std::path::Path;
+use std::sync::Arc;
 
 use super::sampler::sample::Sample;
 use super::sampler::sample_blob;
@@ -43,6 +44,8 @@ pub(super) fn balance(pan: f64) -> [f64; 2] {
 pub(super) struct BlobController {
     pub params: Vec<ParamDescriptor>,
     pub blob: StateBlob,
+    /// Peaks of the kit's one sample, if it plays a single one.
+    pub overview: Option<Arc<[f32]>>,
 }
 
 impl Controller for BlobController {
@@ -52,5 +55,9 @@ impl Controller for BlobController {
 
     fn save_blob(&mut self) -> Option<StateBlob> {
         Some(self.blob.clone())
+    }
+
+    fn sample_overview(&self) -> Option<Arc<[f32]>> {
+        self.overview.clone()
     }
 }

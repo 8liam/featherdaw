@@ -4,7 +4,12 @@ use studio_core::config::DEFAULT_CHANNEL_COLOR;
 use studio_core::{ArpChord, ArpDirection, Rgb};
 
 pub(super) const KEY_CONTEXT: &str = "ChannelRack";
+/// Name a screen reader speaks for the panel.
+pub(super) const PANEL_LABEL: &str = "Channel rack";
 pub(super) const PATTERN_LENGTH: &str = "Pattern length in steps";
+/// Length readout tip while the pattern follows its notes.
+pub(super) const PATTERN_LENGTH_AUTO: &str = "Pattern length in steps (auto)";
+pub(super) const MENU_AUTO_LENGTH: &str = "Auto pattern length";
 pub(super) const PAN: &str = "Pan";
 pub(super) const VOLUME: &str = "Volume";
 pub(super) const UNMUTED_HINT: &str = "Mute channel";
@@ -35,10 +40,53 @@ pub(super) const MENU_RENAME: &str = "Rename...";
 pub(super) const SELECT_HINT: &str = "Select channel";
 pub(super) const MENU_GRAPH_EDITOR: &str = "Graph editor";
 pub(super) const MENU_COLOR: &str = "Color";
+pub(super) const MENU_RANDOM_COLOR: &str = "Random color";
+pub(super) const MENU_ICON: &str = "Change icon";
+pub(super) const SET_ICON: &str = "Change channel icon";
+/// Rename field keys, as FL's name dialog: a random color, or the last one used.
+pub(super) const RENAME_RANDOM_COLOR_KEY: &str = "f2";
+pub(super) const RENAME_LAST_COLOR_KEY: &str = "f3";
 pub(super) const MENU_FILL: &str = "Fill each";
 pub(super) const MENU_FILL_ITEM: &str = "steps";
 pub(super) const MENU_FILL_FROM: &str = "from step";
 pub(super) const FILL_STEPS: &str = "Fill steps";
+pub(super) const MENU_REVERSE: &str = "Reverse steps";
+pub(super) const MENU_RANDOMIZE: &str = "Randomize steps";
+pub(super) const REVERSE_STEPS: &str = "Reverse steps";
+pub(super) const RANDOMIZE_STEPS: &str = "Randomize steps";
+/// Share of steps a rack Randomize turns on.
+pub(super) const RANDOM_STEP_DENSITY: f32 = 0.4;
+pub(super) const MENU_LOOP: &str = "Channel steps";
+pub(super) const MENU_LOOP_PATTERN: &str = "Pattern length";
+/// Bar and beat loop lengths offered by the channel menu.
+pub(super) const LOOP_BAR_CHOICES: [u32; 3] = [1, 2, 4];
+pub(super) const LOOP_BEAT_CHOICES: [u32; 3] = [1, 2, 3];
+pub(super) const LOOP_BAR: &str = "bar";
+pub(super) const LOOP_BEAT: &str = "beat";
+pub(super) const LOOP_STEP: &str = "step";
+/// Channel settings Loop section: the loop length as Bar:Beat:Step.
+pub(super) const SETTINGS_LOOP: &str = "Loop";
+pub(super) const SETTINGS_LOOP_BAR: &str = "Bar";
+pub(super) const SETTINGS_LOOP_BEAT: &str = "Beat";
+pub(super) const SETTINGS_LOOP_STEP: &str = "Step";
+pub(super) const SETTINGS_LOOP_HINT: &str =
+    "Loop length in every pattern; all at 0 follows the pattern";
+pub(super) const SET_LOOP: &str = "Change channel steps";
+/// Channel loop lengths offered by the channel menu: odd counts make
+/// polyrhythms against a 16-step pattern.
+pub(super) const LOOP_CHOICES: [u32; 12] = [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14, 16];
+pub(super) const MENU_GROUP: &str = "Filter group";
+pub(super) const MENU_GROUP_NONE: &str = "Unsorted";
+pub(super) const SET_GROUP: &str = "Change filter group";
+pub(super) const MENU_GROUP_SELECT: &str = "Select channels in";
+pub(super) const MENU_GROUP_RENAME: &str = "Rename";
+pub(super) const MENU_GROUP_DELETE: &str = "Delete group";
+pub(super) const RENAME_GROUP: &str = "Rename filter group";
+pub(super) const DELETE_GROUP: &str = "Delete filter group";
+/// Width of the group name field in the rack title bar.
+pub(super) const GROUP_NAME_WIDTH: f32 = 110.0;
+/// Filter groups the channel menu always offers, besides groups in use.
+pub(super) const GROUP_CHOICES: [&str; 6] = ["Drums", "Bass", "Keys", "Leads", "FX", "Vocals"];
 pub(super) const SET_COLOR: &str = "Color channels";
 pub(super) const GRAPH_EDIT: &str = "Edit step values";
 /// FL's "Fill each N steps" spacings as (every, first step), with the
@@ -66,7 +114,15 @@ pub(super) const GRAPH_PAN: &str = "Pan";
 pub(super) const GRAPH_RELEASE: &str = "Release";
 pub(super) const GRAPH_MOD_X: &str = "Mod X";
 pub(super) const GRAPH_MOD_Y: &str = "Mod Y";
-pub(super) const GRAPH_HINT: &str = "Step values";
+pub(super) const GRAPH_FINE_PITCH: &str = "Fine pitch";
+pub(super) const GRAPH_NOTE: &str = "Note";
+pub(super) const GRAPH_SHIFT: &str = "Shift";
+pub(super) const GRAPH_SLIDE: &str = "Slide";
+pub(super) const GRAPH_ACCENT: &str = "Accent";
+/// A toggle lane bar at or above this height is on.
+pub(super) const GRAPH_TOGGLE_ON: f32 = 0.5;
+pub(super) const GRAPH_HINT: &str =
+    "Step values: drag to draw, Ctrl+drag scales all, right-drag draws a ramp, Alt+click resets";
 pub(super) const SETTINGS_SAMPLE: &str = "Sample";
 pub(super) const SETTINGS_NO_SAMPLE: &str = "No sample. Drop one on the channel.";
 pub(super) const SETTINGS_ROOT_KEY: &str = "Root key";
@@ -74,11 +130,14 @@ pub(super) const SET_ROOT_KEY: &str = "Change root key";
 pub(super) const CHANNEL_OPTIONS: &str = "Channel options";
 pub(super) const DISPLAY_FILTER: &str = "Display filter";
 pub(super) const FILTER_ALL: &str = "All";
+pub(super) const FILTER_UNSORTED: &str = "Unsorted";
 pub(super) const MENU_ADD_SAMPLER: &str = "Add sampler channel";
 pub(super) const MENU_CLONE: &str = "Clone selected";
 pub(super) const MENU_DELETE: &str = "Delete selected";
 pub(super) const MENU_MOVE_UP: &str = "Move selected up";
 pub(super) const MENU_MOVE_DOWN: &str = "Move selected down";
+pub(super) const MENU_RESAMPLE: &str = "Resample to audio";
+pub(super) const MENU_RESAMPLE_REPLACE: &str = "Replace with audio";
 pub(super) const MENU_ROUTE: &str = "Assign selected to free mixer tracks";
 pub(super) const MENU_COPY: &str = "Copy steps";
 pub(super) const MENU_CUT: &str = "Cut steps";
@@ -103,7 +162,15 @@ pub(super) const SOLO_RING: f32 = 2.0;
 pub(super) const MUTED_OPACITY: f32 = 0.5;
 pub(super) const LED_THRESHOLD: f32 = 0.001;
 pub(super) const STEP_BORDER: f32 = 1.0;
+/// Line around the step the keyboard edits.
+pub(super) const STEP_CURSOR_WIDTH: f32 = 2.0;
+/// Hint bar text for the step under the cursor, before its number and state.
+pub(super) const STEP_CURSOR_HINT: &str = "Step";
+pub(super) const STEP_IS_ON: &str = "on";
+pub(super) const STEP_IS_OFF: &str = "off";
 pub(super) const STEP_GAP: f32 = 2.0;
+/// Steps past a channel's loop are drawn faded.
+pub(super) const STEP_OUTSIDE_LOOP_OPACITY: f32 = 0.35;
 pub(super) const NAME_TEXT: f32 = 13.0;
 /// Darkest name button, so every channel color reads as a tint.
 pub(super) const NAME_LIGHTNESS: f32 = 0.73;
@@ -121,6 +188,8 @@ pub(super) const GRAPH_HEIGHT: f32 = 56.0;
 pub(super) const GRAPH_BAR_INSET: f32 = 1.0;
 /// Velocity a reset step gets, and the pan it centers on.
 pub(super) const GRAPH_DEFAULT_PAN: f32 = 0.0;
+/// Semitones from the root key to the top or bottom of the note lane.
+pub(super) const GRAPH_NOTE_RANGE: f32 = 24.0;
 /// Channel settings dialog.
 pub(super) const SETTINGS_WIDTH: f32 = 320.0;
 pub(super) const ROOT_KEY_CHARS: usize = 3;
@@ -153,6 +222,11 @@ pub(super) const SETTINGS_SLIDE: &str = "Slide";
 pub(super) const SETTINGS_SLIDE_HINT: &str = "Glide time (ms)";
 pub(super) const SETTINGS_SWING_MIX: &str = "Swing";
 pub(super) const SETTINGS_SWING_MIX_HINT: &str = "Swing mix";
+/// Channel settings MIDI out section: where the notes also go.
+pub(super) const SETTINGS_MIDI_OUT: &str = "MIDI out";
+pub(super) const SETTINGS_NOTE_TARGET: &str = "FX";
+pub(super) const SETTINGS_NOTE_TARGET_HINT: &str =
+    "Mixer track whose effects also get these notes (pitch corrector in MIDI mode)";
 pub(super) const SETTINGS_ON: &str = "On";
 pub(super) const SETTINGS_OFF: &str = "Off";
 pub(super) const SETTINGS_ARP_DIRECTION: &str = "Dir";
@@ -172,6 +246,12 @@ pub(super) const SET_VOICE: &str = "Change channel voice";
 pub(super) const SLIDE_STEP_MS: f32 = 10.0;
 /// Swing mix change per drag step, as a share of 1.
 pub(super) const SWING_MIX_STEP: f32 = 0.05;
+/// Channel settings Time section: swing mix and time shift.
+pub(super) const SETTINGS_TIME: &str = "Time";
+pub(super) const SETTINGS_TIME_SHIFT: &str = "Shift";
+pub(super) const SETTINGS_TIME_SHIFT_HINT: &str = "Time shift: play late, in % of a step";
+/// Time shift change per drag step, as a share of a step.
+pub(super) const TIME_SHIFT_STEP: f32 = 0.05;
 /// Gate percent one drag step moves.
 pub(super) const GATE_STEP: f32 = 0.05;
 pub(super) const VOICE_CHARS: usize = 4;
@@ -212,4 +292,9 @@ pub(super) const SETTINGS_SET_CHILDREN_HINT: &str = "Set layer children";
 pub(super) const SET_CHILDREN: &str = "Set layer children";
 pub(super) const ADD_MENU_LAYER: &str = "Layer";
 pub(super) const LAYER_PREFIX: &str = "Layer";
+pub(super) const MENU_EDIT_SAMPLE: &str = "Edit sample";
 pub(super) const MENU_CHANNEL_SETTINGS: &str = "Channel settings...";
+
+/// Mute LED right-click menu entries.
+pub(super) const MUTE_MENU_SOLO: &str = "Solo";
+pub(super) const MUTE_MENU_LOCK: &str = "Lock state";

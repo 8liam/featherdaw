@@ -26,12 +26,12 @@ fn processor_mut(
     project: &mut Project,
     target: ProcessorKey,
 ) -> Result<&mut ProcessorConfig, EditError> {
-    let missing = match target {
+    let missing = match target.host() {
         ProcessorKey::Channel(id) if project.channel(id).is_none() => {
             EditError::ChannelNotFound(id)
         }
         ProcessorKey::Effect(id) if project.effect(id).is_none() => EditError::EffectNotFound(id),
-        ProcessorKey::Channel(_) | ProcessorKey::Effect(_) => EditError::NoProcessor(target),
+        _ => EditError::NoProcessor(target),
     };
     project.processor_mut(target).ok_or(missing)
 }
@@ -121,12 +121,29 @@ pub(super) fn set_param(
 pub(super) fn set_processor(
     project: &mut Project,
     target: ProcessorKey,
-    config: ProcessorConfig,
+    mut config: ProcessorConfig,
 ) -> Result<Edit, EditError> {
     let processor = processor_mut(project, target)?;
+    // Presets and state changes carry no sandbox choice of their own.
+    if processor.processor == config.processor {
+        config.sandbox = processor.sandbox;
+    }
     let previous = std::mem::replace(processor, config);
     Ok(Edit::SetProcessor {
         target,
         config: previous,
+    })
+}
+
+pub(super) fn set_sandbox(
+    project: &mut Project,
+    target: ProcessorKey,
+    sandbox: Option<bool>,
+) -> Result<Edit, EditError> {
+    let processor = processor_mut(project, target)?;
+    let previous = std::mem::replace(&mut processor.sandbox, sandbox);
+    Ok(Edit::SetProcessorSandbox {
+        target,
+        sandbox: previous,
     })
 }

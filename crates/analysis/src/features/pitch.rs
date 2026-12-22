@@ -5,7 +5,7 @@ use crate::config::{
     A4_HZ, A4_MIDI, EPSILON, PITCH_CLASS_NAMES, PITCH_CLASSES, PITCH_DECIMATED_RATE,
     PITCH_FRAME_SECS, PITCH_HOP_SECS, PITCH_MAX_HZ, PITCH_MAX_SECS, PITCH_MIN_CONFIDENCE,
     PITCH_MIN_HZ, PITCH_MIN_STABLE_FRAMES, PITCH_SILENCE_DB, PITCH_STABLE_CENTS,
-    PITCH_YIN_THRESHOLD, SEMITONES,
+    PITCH_YIN_THRESHOLD, SEGMENT_PITCH_MIN_HZ, SEMITONES,
 };
 use crate::types::RootPitch;
 
@@ -27,6 +27,19 @@ const MIDI_OCTAVE_OFFSET: i32 = 1;
 /// periodicity. Noisy hits (hats, snares, claps) find no long run and get
 /// `None`. Octave errors are possible on sounds with a weak fundamental.
 pub fn root_pitch(samples: &[f32], sample_rate: u32) -> Option<RootPitch> {
+    pitch_above(samples, sample_rate, PITCH_MIN_HZ)
+}
+
+/// `root_pitch` of a cut-out part of a sound. A part too short to hold the
+/// lowest root pitch is searched again from `SEGMENT_PITCH_MIN_HZ`, which
+/// takes about 120 ms.
+pub fn segment_pitch(samples: &[f32], sample_rate: u32) -> Option<RootPitch> {
+    root_pitch(samples, sample_rate)
+        .or_else(|| pitch_above(samples, sample_rate, SEGMENT_PITCH_MIN_HZ))
+}
+
+/// `root_pitch` looking no lower than `min_hz`.
+fn pitch_above(samples: &[f32], sample_rate: u32, min_hz: f32) -> Option<RootPitch> {
     let factor = (sample_rate / PITCH_DECIMATED_RATE).max(1) as usize;
     let rate = sample_rate as f32 / factor as f32;
     let limit = ((PITCH_MAX_SECS * sample_rate as f32) as usize).min(samples.len());
@@ -35,7 +48,7 @@ pub fn root_pitch(samples: &[f32], sample_rate: u32) -> Option<RootPitch> {
         .chunks(factor)
         .map(|chunk| chunk.iter().sum::<f32>() / chunk.len() as f32)
         .collect();
-    let max_lag = (rate / PITCH_MIN_HZ).ceil() as usize;
+    let max_lag = (rate / min_hz).ceil() as usize;
     let min_lag = ((rate / PITCH_MAX_HZ).floor() as usize).max(2);
     let window = ((PITCH_FRAME_SECS * rate) as usize).max(max_lag + 1);
     let hop = ((PITCH_HOP_SECS * rate) as usize).max(1);

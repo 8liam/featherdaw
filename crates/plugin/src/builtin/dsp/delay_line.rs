@@ -18,6 +18,12 @@ impl DelayLine {
         self.buffer.fill(0.0);
     }
 
+    /// Every sample held, for tests that check the state settles.
+    #[cfg(test)]
+    pub(in crate::builtin) fn samples(&self) -> &[f32] {
+        &self.buffer
+    }
+
     /// Longest delay that can be read, in frames.
     pub(in crate::builtin) fn capacity(&self) -> usize {
         self.buffer.len().saturating_sub(1)
@@ -30,7 +36,11 @@ impl DelayLine {
             return;
         }
         self.buffer[self.write] = sample;
-        self.write = (self.write + 1) % self.buffer.len();
+        // A compare instead of `%`: this runs per sample, and division is slow.
+        self.write += 1;
+        if self.write == self.buffer.len() {
+            self.write = 0;
+        }
     }
 
     /// The sample pushed `delay` frames ago (1 is the last one pushed).
@@ -41,7 +51,13 @@ impl DelayLine {
             return 0.0;
         }
         let delay = delay.clamp(1, length);
-        self.buffer[(self.write + length - delay) % length]
+        // `write < length` and `delay >= 1`, so one subtraction wraps it.
+        let index = self.write + length - delay;
+        self.buffer[if index >= length {
+            index - length
+        } else {
+            index
+        }]
     }
 
     /// Linear interpolation between two frames.

@@ -3,22 +3,30 @@
 use gpui::component::Sizable as _;
 use gpui::component::WindowExt as _;
 use gpui::component::button::Button;
+use gpui::component::checkbox::Checkbox;
 use gpui::{
     AnyElement, App, AppContext as _, Context, InteractiveElement as _, IntoElement,
     ParentElement as _, Render, StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 use studio_host_common::{PluginFormat, PluginKind};
-use studio_ui::{ThemeColors, theme};
+use studio_hosting::Sandbox;
+use studio_state::AppState;
+use studio_ui::{ThemeColors, TooltipExt as _, theme};
 
 use super::config::*;
 use super::types::PluginsView;
-use crate::plugins::PluginLibrary;
+use crate::plugins::{PluginLibrary, set_sandbox_default};
 
 /// Opens the dialog in `window`.
 pub(crate) fn open(window: &mut Window, cx: &mut App) {
     let library = PluginLibrary::global(cx);
+    let engine = AppState::global(cx).engine.clone();
     let view = cx.new(|cx| PluginsView {
-        _subscription: cx.observe(&library, |_, _, cx| cx.notify()),
+        _subscriptions: [
+            cx.observe(&library, |_, _, cx| cx.notify()),
+            // The sandbox default lives in the engine's registry.
+            cx.observe(&engine, |_, _, cx| cx.notify()),
+        ],
     });
     window.open_dialog(cx, move |dialog, _, _| {
         dialog.title(TITLE).w(px(WIDTH)).child(view.clone())
@@ -147,6 +155,24 @@ impl Render for PluginsView {
                     .items_center()
                     .gap_2()
                     .child(div().flex_1().child(status))
+                    .children(Sandbox::SUPPORTED.then(|| {
+                        let on = AppState::global(cx)
+                            .engine
+                            .read(cx)
+                            .processors()
+                            .registry()
+                            .sandbox_default();
+                        div().id("sandbox-tip").tip(SANDBOX_TIP).child(
+                            Checkbox::new("sandbox-default")
+                                .label(SANDBOX)
+                                .checked(on)
+                                .on_click(|on, _, cx| {
+                                    if let Err(error) = set_sandbox_default(*on, cx) {
+                                        tracing::warn!(%error, "sandbox default not saved");
+                                    }
+                                }),
+                        )
+                    }))
                     .child(
                         Button::new("rescan-plugins")
                             .small()

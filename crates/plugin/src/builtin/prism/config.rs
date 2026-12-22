@@ -11,9 +11,6 @@ pub(super) const POLYPHONY: usize = 16;
 pub(super) const MAX_UNISON: usize = 16;
 /// Wavetable oscillators: A, B and C.
 pub(super) const OSCILLATORS: usize = 3;
-/// Oscillators that import their own wavetable file (A and B). C's
-/// imported table plays A's file.
-pub(super) const IMPORTED: usize = 2;
 /// Filters per voice.
 pub(super) const FILTERS: usize = 2;
 /// Envelopes; the first one shapes the amplitude.
@@ -39,8 +36,6 @@ pub(super) const MIP_LEVELS: usize = 11;
 pub(super) const MIN_MIP_LEN: usize = 64;
 /// Frames in each generated table.
 pub(super) const BUILTIN_FRAMES: usize = 32;
-/// Most frames read from an imported file.
-pub(super) const MAX_USER_FRAMES: usize = 256;
 /// Fundamental assumed when placing vowel formants on harmonics, in hertz.
 pub(super) const FORMANT_FUNDAMENTAL: f64 = 110.0;
 /// Formant frequencies and bandwidths (hertz) of the vowels a, e, i, o, u.

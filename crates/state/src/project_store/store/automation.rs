@@ -4,9 +4,9 @@ use gpui::App;
 use studio_core::{
     Automation, AutomationId, AutomationTarget, ChannelAutomation, Clip, ClipSource, Edit,
     EditLabel, MixerAutomation, PlayMode, PlaylistTrack, PlaylistTrackId, ProcessorKey, Project,
-    Tick, labels, ticks_per_bar,
+    SlotAutomation, Tick, labels, ticks_per_bar,
 };
-use studio_project::{ProcessorHost, automation_scale};
+use studio_project::{ProcessorHost, automation_current};
 
 use super::ProjectStore;
 use crate::app_state::AppState;
@@ -20,45 +20,60 @@ pub fn automation_source(
     host: &ProcessorHost,
     target: AutomationTarget,
 ) -> Option<(String, f32)> {
-    let (name, plain) = match target {
+    let mut descriptor = None;
+    let name = match target {
         AutomationTarget::Channel { channel, param } => {
-            let channel = project.channel(channel)?;
-            let (part, value) = match param {
-                ChannelAutomation::Volume => (VOLUME_NAME, f64::from(channel.volume)),
-                ChannelAutomation::Pan => (PAN_NAME, f64::from(channel.pan)),
-                ChannelAutomation::Pitch => (PITCH_NAME, 0.0),
+            let part = match param {
+                ChannelAutomation::Volume => VOLUME_NAME,
+                ChannelAutomation::Pan => PAN_NAME,
+                ChannelAutomation::Pitch => PITCH_NAME,
             };
-            (format!("{} {part}", channel.name), value)
+            format!("{} {part}", project.channel(channel)?.name)
         }
         AutomationTarget::MixerTrack { track, param } => {
-            let strip = project.mixer_track(track)?;
-            let (part, value) = match param {
-                MixerAutomation::Volume => (VOLUME_NAME, f64::from(strip.volume)),
-                MixerAutomation::Pan => (PAN_NAME, f64::from(strip.pan)),
+            let part = match param {
+                MixerAutomation::Volume => VOLUME_NAME,
+                MixerAutomation::Pan => PAN_NAME,
             };
-            (format!("{} {part}", strip.name), value)
+            format!("{} {part}", project.mixer_track(track)?.name)
+        }
+        AutomationTarget::SendLevel { track, to } => {
+            let strip = project.mixer_track(track)?;
+            let destination = project.mixer_track(to)?;
+            format!("{} {SEND_NAME} {}", strip.name, destination.name)
+        }
+        AutomationTarget::EffectSlot { slot, param } => {
+            let effect = project.effect(slot)?;
+            let part = match param {
+                SlotAutomation::Mix => MIX_NAME,
+                SlotAutomation::Enabled => ENABLED_NAME,
+            };
+            let label = match &effect.name {
+                Some(name) => name.clone(),
+                None => effect.processor.processor.0.rsplit('.').next()?.to_owned(),
+            };
+            format!("{label} {part}")
         }
         AutomationTarget::Processor { owner, param } => {
-            let descriptor = host
+            let found = host
                 .controller(owner)?
                 .params()
                 .iter()
                 .find(|descriptor| descriptor.id == param)?
                 .clone();
             let config = project.processor(owner)?;
-            let value = config.state.param(param).unwrap_or(descriptor.default);
             let owner_name = match owner {
                 ProcessorKey::Channel(id) => project.channel(id)?.name.clone(),
-                ProcessorKey::Effect(_) => config.processor.0.rsplit('.').next()?.to_owned(),
+                _ => config.processor.0.rsplit('.').next()?.to_owned(),
             };
-            let scale = automation_scale(target, Some(&descriptor))?;
-            let name = format!("{owner_name} {}", descriptor.name.to_lowercase());
-            return Some((name, scale.to_normalized(value) as f32));
+            let name = format!("{owner_name} {}", found.name.to_lowercase());
+            descriptor = Some(found);
+            name
         }
-        AutomationTarget::Tempo => (TEMPO_NAME.to_owned(), project.tempo.0),
+        AutomationTarget::Tempo => TEMPO_NAME.to_owned(),
     };
-    let scale = automation_scale(target, None)?;
-    Some((name, scale.to_normalized(plain) as f32))
+    let value = automation_current(project, target, descriptor.as_ref())?;
+    Some((name, value))
 }
 
 /// The first playlist track with no clip between `start` and `end`.

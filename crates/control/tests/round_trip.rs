@@ -13,6 +13,7 @@ use std::sync::Arc;
 
 use studio_control::*;
 use studio_core::{ChannelId, MixerTrackIndex, PatternId, PlaylistTrackId, Project, Tick};
+use studio_engine::LevelMode;
 use studio_plugin::Registry;
 use studio_plugin::builtin::{CONVOLVER_ID, PRISM_ID, REVERB_ID, SYNTH_ID};
 use studio_project::{load_project, save_project};
@@ -208,6 +209,7 @@ fn mix(project: &mut Project, kick: ChannelId, automation_track: PlaylistTrackId
                 track: automation_track,
                 start: Tick::ZERO,
             }),
+            pattern: None,
         },
     );
 }
@@ -269,6 +271,14 @@ fn build(dir: &Path) -> Song {
         Command::SetTimeSignature {
             numerator: 4,
             denominator: 4,
+        },
+    );
+    run(
+        &mut project,
+        Command::SetMpe {
+            mode: Some(MpeModeSpec::Lower),
+            members: Some(5),
+            bend_range: None,
         },
     );
     let (kick, lead) = channels(&mut project, &kick_wav);
@@ -461,6 +471,9 @@ fn render_formats_come_from_the_extension() {
             range: None,
             mp3_kbps: None,
             ogg_quality: None,
+            dither: None,
+            level: None,
+            pattern: None,
         };
         let settings = spec.settings(RATE).unwrap();
         let report = render_wav(&song.project, Arc::clone(&registry), &settings).expect(name);
@@ -482,6 +495,9 @@ fn render_formats_come_from_the_extension() {
         range: None,
         mp3_kbps: None,
         ogg_quality: None,
+        dither: None,
+        level: None,
+        pattern: None,
     };
     assert!(matches!(
         unknown.settings(RATE),
@@ -496,8 +512,17 @@ fn render_formats_come_from_the_extension() {
         },
     };
     assert!(matches!(
-        render_wav(&song.project, registry, &float_flac),
+        render_wav(&song.project, Arc::clone(&registry), &float_flac),
         Err(ControlError::Invalid(Invalid::FloatDepth(_)))
+    ));
+    // Built-in filters panic far below audio rates, so a tiny rate is refused.
+    let one_hertz = RenderSettings {
+        path: dir.path().join("one-hertz.wav"),
+        options: RenderOptions::new(1),
+    };
+    assert!(matches!(
+        render_wav(&song.project, registry, &one_hertz),
+        Err(ControlError::Invalid(Invalid::SampleRate(_)))
     ));
 }
 
@@ -668,6 +693,9 @@ fn stretch(project: &mut Project, clip: studio_core::ClipId, semitones: i16, rev
             resize: None,
             reverse: Some(reverse),
             varispeed: Some(semitones != 0),
+            stretch_mode: None,
+            source_bpm: None,
+            follow_tempo: None,
         },
     );
 }
@@ -724,12 +752,175 @@ fn varispeed_up_an_octave_halves_the_length_and_doubles_the_pitch() {
     assert!(loudest < 1e-4, "silent after half a second: {loudest}");
 }
 
+/// Frames up to the last one louder than -60 dBFS.
+fn audible_frames(samples: &[f32]) -> usize {
+    samples
+        .iter()
+        .rposition(|sample| sample.abs() > 1e-3)
+        .map_or(0, |last| last + 1)
+}
+
+/// Sets `stretch`, `semitones` and `mode` on `clip`, keeping the pitch
+/// independent of the length.
+fn restretch(
+    project: &mut Project,
+    clip: studio_core::ClipId,
+    stretch: ClipStretchSpec,
+    semitones: i16,
+    mode: StretchModeSpec,
+) {
+    run(
+        project,
+        Command::SetAudioClipStretch {
+            clip,
+            stretch: Some(stretch),
+            semitones: Some(semitones),
+            cents: Some(0),
+            resize: None,
+            reverse: None,
+            varispeed: Some(false),
+            stretch_mode: Some(mode),
+            source_bpm: None,
+            follow_tempo: None,
+        },
+    );
+}
+
+/// Renders the first `seconds` of `project` with every clip audible.
+fn render_seconds(project: &Project, path: PathBuf, seconds: u64) -> Vec<f32> {
+    // 120 bpm: two beats a second.
+    let range = RangeSpec::Ticks {
+        start: Tick::ZERO,
+        end: Tick(seconds * 2 * 96),
+    };
+    render_left(project, path, range)
+}
+
+#[test]
+fn a_pitch_shift_keeps_the_length_and_moves_f0_by_the_interval() {
+    let dir = tempfile::tempdir().unwrap();
+    let wav = write_wav(dir.path(), "tone.wav", 1.0, 440.0);
+    let (mut project, clip) = one_audio_clip(&wav);
+    restretch(
+        &mut project,
+        clip,
+        ClipStretchSpec::Off,
+        7,
+        StretchModeSpec::KeepPitch,
+    );
+    assert_eq!(
+        project.clip(clip).unwrap().length,
+        Tick(2 * 96),
+        "same length"
+    );
+    let left = render_seconds(&project, dir.path().join("fifth.wav"), 2);
+    let frames = RATE as usize;
+    let length = audible_frames(&left) as f64 / frames as f64;
+    assert!((length - 1.0).abs() < 0.01, "length {length} s");
+    let rate = crossing_rate(&left[frames / 10..frames - frames / 10]);
+    let expected = 440.0 * 2.0_f64.powf(7.0 / 12.0);
+    assert!(
+        (rate / expected - 1.0).abs() < 0.01,
+        "a fifth up: {rate} Hz, want {expected}"
+    );
+}
+
+#[test]
+fn a_time_stretch_hits_the_target_length_and_keeps_the_pitch() {
+    let dir = tempfile::tempdir().unwrap();
+    let wav = write_wav(dir.path(), "tone.wav", 1.0, 440.0);
+    let (mut project, clip) = one_audio_clip(&wav);
+    restretch(
+        &mut project,
+        clip,
+        ClipStretchSpec::Ratio { ratio: 1.5 },
+        0,
+        StretchModeSpec::KeepPitch,
+    );
+    assert_eq!(project.clip(clip).unwrap().length, Tick(3 * 96));
+    let left = render_seconds(&project, dir.path().join("long.wav"), 3);
+    let length = audible_frames(&left) as f64 / f64::from(RATE);
+    assert!((length / 1.5 - 1.0).abs() < 0.01, "length {length} s");
+    let rate = crossing_rate(&left[RATE as usize / 10..RATE as usize * 14 / 10]);
+    assert!((rate / 440.0 - 1.0).abs() < 0.01, "pitch kept: {rate} Hz");
+}
+
+#[test]
+fn a_resampled_stretch_plays_slower_and_lower() {
+    let dir = tempfile::tempdir().unwrap();
+    let wav = write_wav(dir.path(), "tone.wav", 1.0, 440.0);
+    let (mut project, clip) = one_audio_clip(&wav);
+    restretch(
+        &mut project,
+        clip,
+        ClipStretchSpec::Ratio { ratio: 2.0 },
+        0,
+        StretchModeSpec::Resample,
+    );
+    assert_eq!(project.clip(clip).unwrap().length, Tick(4 * 96));
+    let left = render_seconds(&project, dir.path().join("tape.wav"), 3);
+    let length = audible_frames(&left) as f64 / f64::from(RATE);
+    assert!((length / 2.0 - 1.0).abs() < 0.01, "length {length} s");
+    let rate = crossing_rate(&left[RATE as usize / 10..RATE as usize * 19 / 10]);
+    assert!(
+        (rate / 220.0 - 1.0).abs() < 0.01,
+        "an octave down: {rate} Hz"
+    );
+}
+
+#[test]
+fn clip_gain_scales_the_render_and_a_muted_clip_is_silent() {
+    let dir = tempfile::tempdir().unwrap();
+    let wav = write_wav(dir.path(), "tone.wav", 1.0, 440.0);
+    let (mut project, clip) = one_audio_clip(&wav);
+    let peak = |samples: &[f32]| samples.iter().fold(0.0_f32, |peak, s| peak.max(s.abs()));
+    let full = peak(&render_seconds(&project, dir.path().join("full.wav"), 1));
+    run(
+        &mut project,
+        Command::SetAudioClipGain {
+            clip,
+            gain_db: -6.02,
+        },
+    );
+    let quiet = peak(&render_seconds(&project, dir.path().join("quiet.wav"), 1));
+    assert!((quiet / full - 0.5).abs() < 0.01, "{quiet} vs {full}");
+    assert!(
+        apply(
+            &mut project,
+            Command::SetAudioClipGain {
+                clip,
+                gain_db: 30.0,
+            },
+        )
+        .is_err(),
+        "over +24 dB"
+    );
+    run(
+        &mut project,
+        Command::SetClipsMuted {
+            clips: vec![clip],
+            muted: true,
+        },
+    );
+    assert!(project.clip(clip).unwrap().muted);
+    let muted = peak(&render_seconds(&project, dir.path().join("muted.wav"), 1));
+    assert_eq!(muted, 0.0);
+}
+
 #[test]
 fn a_bounced_pattern_nulls_against_the_pattern() {
     let dir = tempfile::tempdir().unwrap();
     let kick_wav = write_wav(dir.path(), "kick.wav", 0.2, 60.0);
     let mut project = Project::new_default();
     run(&mut project, Command::SetTempo { bpm: 120.0 });
+    run(
+        &mut project,
+        Command::SetMpe {
+            mode: Some(MpeModeSpec::Lower),
+            members: Some(5),
+            bend_range: None,
+        },
+    );
     let (kick, lead) = channels(&mut project, &kick_wav);
     let pattern = patterns(&mut project, kick, lead);
     let tracks: Vec<PlaylistTrackId> = project.playlist.tracks.iter().map(|t| t.id).collect();
@@ -794,4 +985,306 @@ fn a_bounced_pattern_nulls_against_the_pattern() {
         .zip(&audio)
         .fold(0.0_f32, |worst, (a, b)| worst.max((a - b).abs()));
     assert!(residue < peak * 1e-3, "residue {residue} of peak {peak}");
+}
+
+/// Renders the test song with `options` to `name` and returns the report.
+fn render_as(dir: &Path, song: &Song, name: &str, options: RenderOptions) -> RenderReport {
+    let settings = RenderSettings {
+        path: dir.join(name),
+        options,
+    };
+    render_wav(
+        &song.project,
+        Arc::new(Registry::with_builtins()),
+        &settings,
+    )
+    .unwrap_or_else(|error| panic!("{name}: {error}"))
+}
+
+/// A decoded file, interleaved.
+fn decoded(path: &Path) -> Vec<f32> {
+    let buffer = studio_media::decode_file(path, RATE).unwrap();
+    assert_eq!(buffer.channels, 2);
+    let (left, right) = buffer.data.split_at(buffer.frames);
+    left.iter().zip(right).flat_map(|(l, r)| [*l, *r]).collect()
+}
+
+fn loudness_of(samples: &[f32]) -> f32 {
+    studio_engine::measure_loudness(samples, 2, RATE)
+        .integrated_lufs
+        .unwrap()
+}
+
+#[test]
+fn every_format_decodes_back_to_the_render() {
+    let dir = tempfile::tempdir().unwrap();
+    let song = build(dir.path());
+    let base = RenderOptions {
+        tail: TailSpec::Cut,
+        ..RenderOptions::new(RATE)
+    };
+    let reference = {
+        let options = RenderOptions {
+            bit_depth: BitDepthSpec::Float32,
+            ..base.clone()
+        };
+        let report = render_as(dir.path(), &song, "reference.wav", options);
+        read_float(&report.path)
+    };
+    let lossless = [
+        (
+            "pcm16.wav",
+            AudioFormatSpec::Wav,
+            BitDepthSpec::Pcm16,
+            32_767.0,
+        ),
+        (
+            "pcm24.wav",
+            AudioFormatSpec::Wav,
+            BitDepthSpec::Pcm24,
+            8_388_607.0,
+        ),
+        (
+            "pcm16.flac",
+            AudioFormatSpec::Flac,
+            BitDepthSpec::Pcm16,
+            32_767.0,
+        ),
+        (
+            "pcm24.flac",
+            AudioFormatSpec::Flac,
+            BitDepthSpec::Pcm24,
+            8_388_607.0,
+        ),
+    ];
+    for (name, format, bit_depth, scale) in lossless {
+        let options = RenderOptions {
+            format,
+            bit_depth,
+            ..base.clone()
+        };
+        render_as(dir.path(), &song, name, options);
+        let samples = decoded(&dir.path().join(name));
+        assert_eq!(samples.len(), reference.len(), "{name}");
+        // Rounding is half a step and the dither at most one more; the
+        // decoder divides by 2^(bits-1), one step more at full scale.
+        // Integer files clip at full scale.
+        let worst = samples
+            .iter()
+            .zip(&reference)
+            .map(|(a, b)| (a - b.clamp(-1.0, 1.0)).abs() * scale)
+            .fold(0.0_f32, f32::max);
+        assert!(worst <= 2.6, "{name}: {worst} steps off");
+    }
+    let wanted = loudness_of(&reference);
+    for (name, format) in [
+        ("song.mp3", AudioFormatSpec::Mp3),
+        ("song.ogg", AudioFormatSpec::Ogg),
+    ] {
+        let options = RenderOptions {
+            format,
+            ..base.clone()
+        };
+        render_as(dir.path(), &song, name, options);
+        let samples = decoded(&dir.path().join(name));
+        // Encoder delay and padding add a few frames at most.
+        assert!(
+            samples.len().abs_diff(reference.len()) <= 2 * 3 * 1_152,
+            "{name}"
+        );
+        let lufs = loudness_of(&samples);
+        assert!((lufs - wanted).abs() < 0.5, "{name}: {lufs} vs {wanted}");
+    }
+}
+
+#[test]
+fn a_loudness_target_is_reported_and_measured_in_the_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let song = build(dir.path());
+    let options = RenderOptions {
+        bit_depth: BitDepthSpec::Float32,
+        level: LevelMode::Loudness {
+            lufs: -16.0,
+            true_peak_db: -1.0,
+        },
+        ..RenderOptions::new(RATE)
+    };
+    let report = render_as(dir.path(), &song, "loud.wav", options);
+    let lufs = report.loudness.integrated_lufs.unwrap();
+    let true_peak = report.loudness.true_peak_dbtp.unwrap();
+    assert!(true_peak <= -1.0 + 1e-3, "{true_peak}");
+    assert!(
+        (lufs - -16.0).abs() < 0.01 || (true_peak - -1.0).abs() < 0.01,
+        "{:?}",
+        report.loudness
+    );
+    let file = loudness_of(&read_float(&report.path));
+    assert!((file - lufs).abs() < 0.01, "{file} vs {lufs}");
+
+    let normalized = RenderOptions {
+        bit_depth: BitDepthSpec::Float32,
+        level: LevelMode::Normalize { ceiling_db: 0.0 },
+        ..RenderOptions::new(RATE)
+    };
+    let report = render_as(dir.path(), &song, "normal.wav", normalized);
+    assert!((report.peak - 1.0).abs() < 1e-4, "{}", report.peak);
+
+    let bad = RenderOptions {
+        level: LevelMode::Loudness {
+            lufs: 3.0,
+            true_peak_db: -1.0,
+        },
+        ..RenderOptions::new(RATE)
+    };
+    let settings = RenderSettings {
+        path: dir.path().join("bad.wav"),
+        options: bad,
+    };
+    let error = render_wav(
+        &song.project,
+        Arc::new(Registry::with_builtins()),
+        &settings,
+    )
+    .expect_err("too loud");
+    assert!(matches!(
+        error,
+        ControlError::Invalid(Invalid::Level { name: "lufs", .. })
+    ));
+}
+
+#[test]
+fn normalized_stems_keep_the_master_gain_and_still_sum() {
+    let dir = tempfile::tempdir().unwrap();
+    let song = build(dir.path());
+    let out = dir.path().join("stems");
+    std::fs::create_dir(&out).unwrap();
+    let settings = StemSettings {
+        dir: out,
+        name: "Song".into(),
+        options: RenderOptions {
+            bit_depth: BitDepthSpec::Float32,
+            level: LevelMode::Normalize { ceiling_db: -1.0 },
+            ..RenderOptions::new(RATE)
+        },
+    };
+    let report = render_stems(
+        &song.project,
+        Arc::new(Registry::with_builtins()),
+        &settings,
+    )
+    .expect("stems");
+    // One file per active insert, plus the master.
+    assert_eq!(report.stems.len(), stem_tracks(&song.project).len() + 1);
+    let gain = report.stems[0].loudness.gain_db;
+    assert!(gain != 0.0);
+    assert!(
+        report
+            .stems
+            .iter()
+            .all(|stem| stem.loudness.gain_db == gain)
+    );
+    let master = read_float(&report.stems[0].path);
+    let mut sum = vec![0.0_f32; master.len()];
+    for stem in &report.stems[1..] {
+        for (total, sample) in sum.iter_mut().zip(read_float(&stem.path)) {
+            *total += sample;
+        }
+    }
+    let worst = master
+        .iter()
+        .zip(&sum)
+        .map(|(a, b)| (a - b).abs())
+        .fold(0.0_f32, f32::max);
+    assert!(worst < 1e-3, "stems differ from the master by {worst}");
+}
+
+#[test]
+fn pattern_mode_renders_only_the_pattern() {
+    let dir = tempfile::tempdir().unwrap();
+    let song = build(dir.path());
+    let options = RenderOptions {
+        bit_depth: BitDepthSpec::Float32,
+        tail: TailSpec::Cut,
+        pattern: Some(song.drums),
+        ..RenderOptions::new(RATE)
+    };
+    let report = render_as(dir.path(), &song, "drums.wav", options);
+    // One bar of 16 steps at 120 bpm is two seconds.
+    assert!((report.seconds - 2.0).abs() < 0.01, "{}", report.seconds);
+    assert!(report.peak > 0.01);
+    let missing = RenderOptions {
+        pattern: Some(PatternId(9_999)),
+        ..RenderOptions::new(RATE)
+    };
+    let settings = RenderSettings {
+        path: dir.path().join("none.wav"),
+        options: missing,
+    };
+    assert!(
+        render_wav(
+            &song.project,
+            Arc::new(Registry::with_builtins()),
+            &settings
+        )
+        .is_err()
+    );
+}
+
+/// A plugin whose helper process ends while it loads.
+struct Failing(studio_plugin::ProcessorInfo);
+
+impl studio_plugin::ProcessorFactory for Failing {
+    fn info(&self) -> &studio_plugin::ProcessorInfo {
+        &self.0
+    }
+
+    fn create(
+        &self,
+        _: &studio_plugin::ProcessorState,
+    ) -> Result<studio_plugin::ProcessorInstance, studio_plugin::PluginError> {
+        Err(studio_plugin::PluginError::CreateFailed {
+            id: self.0.id.clone(),
+            reason: "killed by signal 11".into(),
+        })
+    }
+
+    fn can_sandbox(&self) -> bool {
+        true
+    }
+}
+
+#[test]
+fn a_render_with_a_crashed_sandboxed_plugin_fails_and_leaves_no_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut song = build(dir.path());
+    let id = studio_plugin::ProcessorId::new("clap:test.failing");
+    let mut registry = Registry::with_builtins();
+    let info = studio_plugin::ProcessorInfo {
+        id: id.clone(),
+        name: "Failing".into(),
+        vendor: String::new(),
+        kind: studio_plugin::ProcessorKind::Effect,
+    };
+    assert!(registry.register(Arc::new(Failing(info))).is_ok());
+    let slot = song.project.allocate_effect_slot_id();
+    song.project.mixer.tracks[0]
+        .effects
+        .push(studio_core::EffectSlot::new(
+            slot,
+            studio_plugin::ProcessorConfig {
+                sandbox: Some(true),
+                ..studio_plugin::ProcessorConfig::new(id)
+            },
+        ));
+    let settings = RenderSettings {
+        path: dir.path().join("crashed.wav"),
+        options: RenderOptions::new(RATE),
+    };
+    let error = render_wav(&song.project, Arc::new(registry), &settings).unwrap_err();
+    assert!(
+        matches!(error, ControlError::PluginCrashed { .. }),
+        "{error}"
+    );
+    assert!(error.to_string().contains("killed by signal 11"), "{error}");
+    assert!(!settings.path.exists());
 }

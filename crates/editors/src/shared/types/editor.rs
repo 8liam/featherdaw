@@ -6,12 +6,13 @@ use std::rc::Rc;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     App, AppContext as _, Bounds, ContentMask, Context, Entity, FocusHandle,
-    InteractiveElement as _, IntoElement, ParentElement as _, Render, StyleRefinement, Styled as _,
-    Subscription, WeakEntity, Window, canvas, div, point, px, size,
+    InteractiveElement as _, IntoElement, ParentElement as _, Render,
+    StatefulInteractiveElement as _, StyleRefinement, Styled as _, Subscription, WeakEntity,
+    Window, canvas, div, point, px, size,
 };
 use studio_core::time::ticks_per_step;
 use studio_core::{EngineCommand, PlayMode, Tick};
-use studio_state::{AppState, ChangeScope, EngineEvent, ProjectEvent};
+use studio_state::{AppState, ChangeScope, EngineEvent, ProjectEvent, WorkspaceEvent};
 use studio_ui::theme;
 
 use super::{
@@ -24,9 +25,10 @@ use crate::playlist::preview::PreviewCache;
 use crate::playlist::ruler::RulerMode;
 use crate::{piano_roll, playlist};
 mod arrangement;
-mod audio_menu;
+pub(super) mod audio_menu;
 mod controls;
 pub(crate) mod edits;
+mod envelope;
 mod pointer;
 use crate::shared::{config::*, selection::Selection, viewport::Viewport};
 
@@ -119,6 +121,8 @@ impl Editor {
         let playhead = cx.new(|cx| Playhead::new(owner, cx));
         let focus = cx.focus_handle();
         let subscriptions = vec![
+            // The surface is cached and paints this view's state.
+            cx.observe_self(|this, cx| this.surface.update(cx, |_, cx| cx.notify())),
             cx.subscribe(&project, |this, _, event, cx| {
                 this.previews.invalidate(*event);
                 this.clips.invalidate(*event);
@@ -132,6 +136,13 @@ impl Editor {
                         this.stop_audition(cx);
                     }
                     this.refresh_model(cx);
+                } else if *event == ProjectEvent::Changed(ChangeScope::Channels) {
+                    // Only a new loop length changes what the piano roll
+                    // shows; a refresh would end a drag in progress.
+                    let project = AppState::global(cx).project.read(cx).project();
+                    if Model::lane_loop(this.kind, this.settings, project) != this.model.lane_loop {
+                        this.refresh_model(cx);
+                    }
                 }
             }),
             cx.observe(&workspace, |this, _, cx| {
@@ -145,9 +156,19 @@ impl Editor {
                     this.stop_audition(cx);
                     this.settings = settings;
                     this.refresh_model(cx);
+                } else if this.settings.ghost_revision != settings.ghost_revision {
+                    this.settings = settings;
+                    this.refresh_model(cx);
                 } else if this.settings != settings {
                     this.settings = settings;
                     cx.notify();
+                }
+            }),
+            cx.subscribe(&workspace, |this, _, event, cx| {
+                if let WorkspaceEvent::RevealPianoRoll { at, key } = *event
+                    && this.kind == Kind::PianoRoll
+                {
+                    this.reveal(at, key, cx);
                 }
             }),
             cx.subscribe(&engine, |this, _, event, cx| {
@@ -197,9 +218,14 @@ impl Editor {
             ProjectEvent::Changed(ChangeScope::Pattern(pattern)) => {
                 self.kind == Kind::Playlist || pattern == self.settings.pattern
             }
-            ProjectEvent::Changed(
-                ChangeScope::Playlist | ChangeScope::Samples | ChangeScope::Channels,
-            ) => self.kind == Kind::Playlist,
+            // Automation edits come as playlist changes; the event lane
+            // shows pattern automation on its channel targets.
+            ProjectEvent::Changed(ChangeScope::Playlist) => {
+                self.kind == Kind::Playlist || self.piano.lane.automation().is_some()
+            }
+            ProjectEvent::Changed(ChangeScope::Samples | ChangeScope::Channels) => {
+                self.kind == Kind::Playlist
+            }
             _ => false,
         }
     }
@@ -221,7 +247,6 @@ impl Editor {
     }
 
     pub(in crate::shared) fn redraw(&self, cx: &mut Context<Self>) {
-        self.surface.update(cx, |_, cx| cx.notify());
         cx.notify();
     }
 
@@ -236,6 +261,25 @@ impl Editor {
         if let Some((channel, key)) = self.audition.take() {
             Self::send(EngineCommand::NoteOff { channel, key }, cx);
         }
+    }
+
+    /// Scrolls so `at` sits near the left edge and `key`'s row is centered.
+    pub(in crate::shared) fn reveal(&mut self, at: Tick, key: Option<u8>, cx: &mut Context<Self>) {
+        let layout = self.layout.get();
+        let width = f64::from(layout.width());
+        self.viewport.left =
+            (at.0 as f64 - width * PLAYHEAD_FOLLOW_INSET / self.viewport.scale).max(0.0);
+        if let Some(key) = key {
+            let height = match f32::from(layout.grid().size.height) {
+                height if height > 0.0 => height,
+                _ => REVEAL_FALLBACK_ROWS * PIANO_ROW_HEIGHT,
+            };
+            let row = f32::from(MAX_KEY.saturating_sub(key)) * PIANO_ROW_HEIGHT;
+            let centered = row + PIANO_ROW_HEIGHT / 2.0 - height / 2.0;
+            let max = (f32::from(MAX_KEY) + 1.0) * PIANO_ROW_HEIGHT - height;
+            self.viewport.scroll_y = centered.clamp(0.0, max.max(0.0));
+        }
+        self.redraw(cx);
     }
 
     fn follow_playhead(&mut self, cx: &mut Context<Self>) {
@@ -260,6 +304,13 @@ impl Editor {
         (state.mode == mode && (!require_playing || state.playing)).then_some(state.playhead)
     }
 
+    /// The pixel column of the playhead, right of the grid's left edge, while
+    /// it is in view.
+    fn playhead_column(&self, cx: &App) -> Option<f32> {
+        let x = self.viewport.x(self.playhead_tick(cx, false)?);
+        (x >= 0.0 && x < self.layout.get().width()).then_some(x.floor())
+    }
+
     pub(in crate::shared) fn current_playhead(&self, cx: &App) -> Tick {
         self.playhead_tick(cx, false).unwrap_or(Tick::ZERO)
     }
@@ -271,6 +322,10 @@ impl Render for Editor {
         let key_context = match self.kind {
             Kind::Playlist => playlist::actions::editor_context(self.settings.typing_piano),
             Kind::PianoRoll => piano_roll::actions::editor_context(self.settings.typing_piano),
+        };
+        let title = match self.kind {
+            Kind::Playlist => PLAYLIST_TITLE,
+            Kind::PianoRoll => PIANO_TITLE,
         };
         let element = div()
             .size_full()
@@ -306,12 +361,16 @@ impl Render for Editor {
                     .child(self.render_timeline(window, cx)),
             )
             .children(self.render_menu());
-        match self.kind {
+        let element = match self.kind {
             Kind::Playlist => {
                 playlist::clip_properties::listen(playlist::actions::listen(element, cx), cx)
             }
             Kind::PianoRoll => piano_roll::actions::listen(element, cx),
-        }
+        };
+        element
+            .id("editor")
+            .role(gpui::Role::Group)
+            .aria_label(title)
     }
 }
 
@@ -350,22 +409,31 @@ impl Render for Surface {
 
 pub(super) struct Playhead {
     owner: WeakEntity<Editor>,
+    /// The pixel column drawn last, if the playhead was in view.
+    drawn: Rc<Cell<Option<f32>>>,
     _events: Subscription,
 }
 
 impl Playhead {
     fn new(owner: WeakEntity<Editor>, cx: &mut Context<Self>) -> Self {
         let engine = AppState::global(cx).engine.clone();
-        let events = cx.subscribe(&engine, |_, _, event, cx| {
+        let events = cx.subscribe(&engine, |this, _, event, cx| {
             if matches!(
                 event,
                 EngineEvent::PlayheadMoved | EngineEvent::TransportChanged
             ) {
-                cx.notify();
+                let column = this
+                    .owner
+                    .upgrade()
+                    .and_then(|owner| owner.read(cx).playhead_column(cx));
+                if column != this.drawn.get() {
+                    cx.notify();
+                }
             }
         });
         Self {
             owner,
+            drawn: Rc::default(),
             _events: events,
         }
     }
@@ -374,17 +442,16 @@ impl Playhead {
 impl Render for Playhead {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         let owner = self.owner.clone();
+        let drawn = self.drawn.clone();
         canvas(
             |_, _, _| (),
             move |_, (), window, cx| {
                 if let Some(owner) = owner.upgrade() {
                     let editor = owner.read(cx);
-                    let Some(tick) = editor.playhead_tick(cx, false) else {
-                        return;
-                    };
-                    let layout = editor.layout.get();
-                    let x = editor.viewport.x(tick);
-                    if x >= 0.0 && x < layout.width() {
+                    let column = editor.playhead_column(cx);
+                    drawn.set(column);
+                    if let Some(x) = column {
+                        let layout = editor.layout.get();
                         let color = theme(cx).colors.playhead;
                         let grid = layout.grid();
                         let ruler = Bounds::new(

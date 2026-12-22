@@ -1,16 +1,16 @@
 //! Step gestures and keyboard editing.
 
-use gpui::{Context, DispatchPhase, MouseButton, MouseUpEvent, WeakEntity, Window};
-use studio_core::rack::{FillEvery, fill_steps};
+use gpui::{App, Context, DispatchPhase, MouseButton, MouseUpEvent, WeakEntity, Window};
+use studio_core::rack::{FillEvery, StepTransform, fill_steps, transform_steps};
 use studio_core::time::{step_to_tick, ticks_per_step};
-use studio_core::{ChannelId, Edit, Note, Pattern, Project};
+use studio_core::{ChannelId, Edit, Note, Pattern, Project, Tick};
 use studio_state::AppState;
-use studio_state::steps::{lane_key, plain_lane, step_index};
+use studio_state::steps::{lane_key, plain_lane, step_cell, step_shift};
 
 use super::super::config::*;
 use super::super::step_grid::pattern_steps;
 use super::super::types::{
-    ChannelRack, StepGesture, apply, batch, clamp_note, edit_project, root_key, select,
+    ChannelRack, StepGesture, apply, batch, clamp_note, edit_project, hint, root_key, select,
 };
 
 impl ChannelRack {
@@ -27,6 +27,8 @@ impl ChannelRack {
         if !self.selection.1.contains(&channel) {
             select([channel].into_iter().collect(), cx);
         }
+        // A step pressed elsewhere takes over from the keyboard.
+        self.step_cursor = self.step_cursor.filter(|cursor| *cursor == step);
         self.gesture = Some(StepGesture {
             pattern: self.selection.0,
             channel,
@@ -35,6 +37,71 @@ impl ChannelRack {
             steps: step..=step,
         });
         cx.notify();
+    }
+
+    /// The first selected channel and, for a lane of plain steps, whether the
+    /// step under the cursor is on.
+    fn cursor_step(&self, step: u32, cx: &App) -> Option<(ChannelId, Option<bool>)> {
+        let channel = *self.selection.1.first()?;
+        let project = AppState::global(cx).project.read(cx).project();
+        let notes = lane_notes(project.pattern(self.selection.0)?, channel);
+        let on = plain_lane(notes).then(|| notes.iter().any(|note| step_cell(note) == Some(step)));
+        Some((channel, on))
+    }
+
+    /// Names the step under the cursor in the hint bar.
+    fn hint_step(&self, step: u32, cx: &mut Context<Self>) {
+        if let Some((_, Some(on))) = self.cursor_step(step, cx) {
+            let state = if on { STEP_IS_ON } else { STEP_IS_OFF };
+            hint(format!("{STEP_CURSOR_HINT} {}: {state}", step + 1), cx);
+        }
+    }
+
+    /// Shows the step cursor, then moves it. It selects a channel when none is.
+    pub(super) fn move_step_cursor(&mut self, delta: i32, cx: &mut Context<Self>) {
+        if self.selection.1.is_empty() {
+            self.select_adjacent(1, cx);
+        }
+        let last = self.steps(cx).saturating_sub(1);
+        let step = self
+            .step_cursor
+            .map_or(0, |step| step.saturating_add_signed(delta).min(last));
+        self.step_cursor = Some(step);
+        self.hint_step(step, cx);
+        cx.notify();
+    }
+
+    /// Turns the step under the cursor on or off. A lane with a melody opens
+    /// in the piano roll, as a click on it does. Without a cursor the key is
+    /// left to the workspace.
+    pub(super) fn toggle_step(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((step, (channel, on))) = self
+            .step_cursor
+            .and_then(|step| Some((step, self.cursor_step(step, cx)?)))
+        else {
+            cx.propagate();
+            return;
+        };
+        match on {
+            Some(on) => {
+                self.start_step(channel, step, !on, MouseButton::Left, window, cx);
+                self.finish_step(cx);
+                self.hint_step(step, cx);
+            }
+            None => {
+                let workspace = AppState::global(cx).workspace.clone();
+                workspace.update(cx, |state, cx| state.toggle_piano_roll(channel, cx));
+            }
+        }
+    }
+
+    /// Hides the step cursor. Without one the key is left to the workspace.
+    pub(super) fn leave_steps(&mut self, cx: &mut Context<Self>) {
+        if self.step_cursor.take().is_some() {
+            cx.notify();
+        } else {
+            cx.propagate();
+        }
     }
 
     pub(in crate::channel_rack) fn extend_step(
@@ -88,17 +155,14 @@ impl ChannelRack {
             };
             let notes = lane_notes(pattern, channel.id);
             let root = lane_key(notes, root_key(&channel.kind));
-            if !plain_lane(notes, root) {
+            if !plain_lane(notes) {
                 return Ok(());
             }
             let max = pattern_steps(pattern, song.time_signature).saturating_sub(1);
             let end = (*gesture.steps.end()).min(max);
             let steps = *gesture.steps.start()..=end;
             if gesture.paint {
-                let enabled = notes
-                    .iter()
-                    .filter_map(|note| step_index(note, root))
-                    .collect::<Vec<_>>();
+                let enabled = notes.iter().filter_map(step_cell).collect::<Vec<_>>();
                 let notes = steps
                     .filter(|step| enabled.binary_search(step).is_err())
                     .map(|step| Note {
@@ -128,7 +192,7 @@ impl ChannelRack {
             } else {
                 let ids = notes
                     .iter()
-                    .filter(|note| step_index(note, root).is_some_and(|step| steps.contains(&step)))
+                    .filter(|note| step_cell(note).is_some_and(|step| steps.contains(&step)))
                     .map(|note| note.id)
                     .collect::<Vec<_>>();
                 if !ids.is_empty() {
@@ -210,7 +274,7 @@ impl ChannelRack {
                 let notes = copied
                     .iter()
                     .filter(|note| note.start.0 < max)
-                    .copied()
+                    .cloned()
                     .collect::<Vec<_>>();
                 pending.push((channel, root, notes));
             }
@@ -248,13 +312,14 @@ impl ChannelRack {
             .step_lanes(song, pattern)
             .into_iter()
             .filter(|(_, _, notes)| !notes.is_empty())
-            .map(|(channel, root, notes)| {
+            .map(|(channel, _, notes)| {
                 let notes = notes
                     .iter()
                     .filter_map(|note| {
-                        let step = i64::from(step_index(note, root)?);
-                        let mut note = *note;
-                        note.start = step_to_tick((step + delta).rem_euclid(length) as u64);
+                        let step = i64::from(step_cell(note)?);
+                        let mut note = note.clone();
+                        note.start = step_to_tick((step + delta).rem_euclid(length) as u64)
+                            .saturating_add(Tick(step_shift(&note)));
                         clamp_note(&mut note);
                         Some(note)
                     })
@@ -304,6 +369,44 @@ impl ChannelRack {
         });
     }
 
+    /// Reverses or randomizes the steps of every selected channel, inside
+    /// each channel's loop, as one undo step.
+    pub(in crate::channel_rack) fn transform_selected(
+        &mut self,
+        transform: StepTransform,
+        cx: &mut Context<Self>,
+    ) {
+        let pattern = self.selection.0;
+        let channels = self.selection.1.clone();
+        if channels.is_empty() {
+            return;
+        }
+        let label = match transform {
+            StepTransform::Randomize { .. } => RANDOMIZE_STEPS,
+            StepTransform::Shift(_) => SHIFT_STEPS,
+            StepTransform::Reverse => REVERSE_STEPS,
+        };
+        edit_project(cx, |store, cx| {
+            let edits = store.plan_with(|project| {
+                let mut edits = Vec::new();
+                for channel in channels.iter().copied() {
+                    let lane = project
+                        .pattern(pattern)
+                        .and_then(|pattern| pattern.lane(channel))
+                        .map_or(&[][..], |lane| lane.notes.as_slice());
+                    if plain_lane(lane) {
+                        edits.extend(transform_steps(project, pattern, channel, transform, None)?);
+                    }
+                }
+                Ok(edits)
+            })?;
+            if !edits.is_empty() {
+                store.apply(batch(label, edits), cx)?;
+            }
+            Ok(())
+        });
+    }
+
     fn step_lanes<'a>(
         &self,
         song: &'a Project,
@@ -317,7 +420,7 @@ impl ChannelRack {
                 let root = root_key(&channel.kind);
                 let notes = lane_notes(pattern, channel.id);
                 let visible = &notes[..notes.partition_point(|note| note.start.0 < length)];
-                plain_lane(notes, root).then_some((channel.id, lane_key(notes, root), visible))
+                plain_lane(notes).then_some((channel.id, lane_key(notes, root), visible))
             })
             .collect()
     }

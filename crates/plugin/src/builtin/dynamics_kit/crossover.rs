@@ -6,7 +6,7 @@
 //! add up to, so all bands keep the same phase and their sum is flat.
 
 use super::config::{CROSSOVER_MAX_RATIO, CROSSOVER_MIN_SPACING, MAX_BANDS, MAX_CROSSOVERS};
-use crate::builtin::dsp::{BUTTERWORTH_Q, Biquad, Coeffs, PI};
+use crate::builtin::dsp::{BUTTERWORTH_Q, Biquad, Coeffs, PI, flush_denormal};
 use crate::config::CHANNELS;
 
 /// Two identical Butterworth biquads in series.
@@ -78,7 +78,7 @@ impl Allpass {
         let y = self.b0 * x + self.z1;
         self.z1 = self.b1 * x - self.b1 * y + self.z2;
         self.z2 = x - self.b0 * y;
-        y as f32
+        flush_denormal(y as f32)
     }
 }
 

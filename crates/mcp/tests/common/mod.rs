@@ -9,6 +9,7 @@
 //! A raw JSON-RPC client that drives the `featherdaw-mcp` binary over stdio.
 
 pub mod checks;
+pub mod chop;
 
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
@@ -648,6 +649,12 @@ pub fn check_verse_and_drop(client: &mut Client, pad_track: u64, lead_track: u64
     assert_eq!(track(verse, lead_track)["playing"], false, "{report}");
     assert_eq!(track(drop, lead_track)["playing"], true, "{report}");
     assert!(report["whole_song"]["peak_dbfs"].as_f64().unwrap() > -20.0);
+
+    // The master alone measures the same, without the track levels.
+    let master = client.call("render_report", json!({"tracks": false}));
+    assert_eq!(master["whole_song"], report["whole_song"], "{master}");
+    assert_eq!(master["sections"][1]["master"], sections[1]["master"]);
+    assert_eq!(master["sections"][1]["tracks"], json!([]), "{master}");
 }
 
 /// `render_wav` and `render_report` measure the same song to the same
@@ -669,4 +676,51 @@ pub fn check_render_loudness_matches_report(sandbox: &Sandbox, client: &mut Clie
         (measured - reported).abs() < 0.1,
         "render_wav {measured} LUFS vs render_report {reported} LUFS"
     );
+}
+
+/// Writes a small FL Studio 9 project: 120 BPM, a sampler "Kick" whose
+/// sample is `sample` (an FL-style Windows path), a 3x Osc channel "Lead"
+/// with one note in pattern 1, and pattern 1 placed once as an FL 9
+/// pattern block.
+pub fn write_flp(path: &Path, sample: &str) {
+    fn data(events: &mut Vec<u8>, id: u8, payload: &[u8]) {
+        events.push(id);
+        events.push(u8::try_from(payload.len()).unwrap());
+        events.extend(payload);
+    }
+    fn text(events: &mut Vec<u8>, id: u8, value: &str) {
+        let mut bytes = value.as_bytes().to_vec();
+        bytes.push(0);
+        data(events, id, &bytes);
+    }
+    let mut events = Vec::new();
+    text(&mut events, 199, "9.0.0");
+    events.extend([66, 120, 0]);
+    events.extend([64, 0, 0, 21, 0]);
+    text(&mut events, 196, sample);
+    text(&mut events, 192, "Kick");
+    events.extend([64, 1, 0, 21, 2]);
+    text(&mut events, 201, "3x Osc");
+    text(&mut events, 192, "Lead");
+    let mut note = 0u32.to_le_bytes().to_vec();
+    note.extend([0, 0x40, 1, 0]);
+    note.extend(96u32.to_le_bytes());
+    note.extend([60, 0, 0, 0, 120, 0, 64, 0, 64, 100, 128, 128]);
+    events.extend([65, 1, 0]);
+    data(&mut events, 224, &note);
+    let mut item = 0u32.to_le_bytes().to_vec();
+    item.extend([0, 0, 0, 0x60]);
+    item.extend(384u32.to_le_bytes());
+    item.extend(998u16.to_le_bytes());
+    item.extend([0, 0, 120, 0, 0x40, 0, 64, 100, 128, 128]);
+    item.extend((-1.0f32).to_le_bytes());
+    item.extend((-1.0f32).to_le_bytes());
+    data(&mut events, 233, &item);
+    let mut file = b"FLhd".to_vec();
+    file.extend(6u32.to_le_bytes());
+    file.extend([0, 0, 2, 0, 96, 0]);
+    file.extend(b"FLdt");
+    file.extend(u32::try_from(events.len()).unwrap().to_le_bytes());
+    file.extend(events);
+    std::fs::write(path, file).unwrap();
 }

@@ -11,11 +11,18 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context as _, Result, bail};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+use studio_engine::monitor::{PrintFeeder, PrintReader, print_ring};
+use studio_engine::{StreamEvent, stream_event};
 use studio_project::AudioSettings;
 
 const PACKET_FRAMES: usize = 256;
 const QUEUE_PACKETS: usize = 512;
 const PREROLL: Duration = Duration::from_secs(1);
+/// Seconds of printed audio the ring between the engine and the writer
+/// holds.
+const PRINT_RING_SECONDS: usize = 4;
+/// How long the writer sleeps when the ring is empty.
+const WRITER_IDLE: Duration = Duration::from_millis(3);
 
 pub(crate) struct AudioTake {
     pub(crate) path: PathBuf,
@@ -27,6 +34,12 @@ pub(crate) struct InputCapture {
     stream: Option<cpal::Stream>,
     origin: Arc<OnceLock<Instant>>,
     writer: Option<JoinHandle<Result<Option<AudioTake>>>>,
+    /// The input device went away during the take.
+    lost: Arc<AtomicBool>,
+    /// Tells a print writer the engine has stopped feeding it.
+    stop: Option<Arc<AtomicBool>>,
+    /// The user's round-trip correction, in microseconds.
+    offset_us: i32,
 }
 
 struct Packet {
@@ -103,38 +116,59 @@ impl InputCapture {
         let first = usize::from(pair_start);
         let (producer, consumer) = rtrb::RingBuffer::new(QUEUE_PACKETS);
         let failed = Arc::new(AtomicBool::new(false));
+        let lost = Arc::new(AtomicBool::new(false));
         let attempted = match supported.sample_format() {
-            cpal::SampleFormat::F32 => {
-                stream::<f32>(&device, config, first, producer, failed.clone())
-            }
-            cpal::SampleFormat::F64 => {
-                stream::<f64>(&device, config, first, producer, failed.clone())
-            }
-            cpal::SampleFormat::I16 => {
-                stream::<i16>(&device, config, first, producer, failed.clone())
-            }
-            cpal::SampleFormat::I24 => {
-                stream::<cpal::I24>(&device, config, first, producer, failed.clone())
-            }
-            cpal::SampleFormat::I32 => {
-                stream::<i32>(&device, config, first, producer, failed.clone())
-            }
-            cpal::SampleFormat::U16 => {
-                stream::<u16>(&device, config, first, producer, failed.clone())
-            }
+            cpal::SampleFormat::F32 => stream::<f32>(
+                &device,
+                config,
+                first,
+                producer,
+                failed.clone(),
+                lost.clone(),
+            ),
+            cpal::SampleFormat::F64 => stream::<f64>(
+                &device,
+                config,
+                first,
+                producer,
+                failed.clone(),
+                lost.clone(),
+            ),
+            cpal::SampleFormat::I16 => stream::<i16>(
+                &device,
+                config,
+                first,
+                producer,
+                failed.clone(),
+                lost.clone(),
+            ),
+            cpal::SampleFormat::I24 => stream::<cpal::I24>(
+                &device,
+                config,
+                first,
+                producer,
+                failed.clone(),
+                lost.clone(),
+            ),
+            cpal::SampleFormat::I32 => stream::<i32>(
+                &device,
+                config,
+                first,
+                producer,
+                failed.clone(),
+                lost.clone(),
+            ),
+            cpal::SampleFormat::U16 => stream::<u16>(
+                &device,
+                config,
+                first,
+                producer,
+                failed.clone(),
+                lost.clone(),
+            ),
             format => bail!("Unsupported audio input format {format:?}"),
         }?;
-        let dir = match project
-            .and_then(Path::parent)
-            .filter(|path| !path.as_os_str().is_empty())
-        {
-            Some(path) => path.to_path_buf(),
-            None => studio_utils::paths::config_dir()?,
-        }
-        .join("recordings");
-        fs::create_dir_all(&dir)?;
-        let stamp = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
-        let path = dir.join(format!("Take {stamp}.wav"));
+        let path = take_path(project)?;
         let spec = hound::WavSpec {
             channels: (config.channels - pair_start).min(2),
             sample_rate: config.sample_rate,
@@ -151,15 +185,60 @@ impl InputCapture {
             stream: Some(attempted),
             origin,
             writer: Some(writer),
+            lost,
+            stop: None,
+            offset_us: settings.record_offset_us,
         })
     }
 
+    /// Starts writing a printed take: a track after its effects, at
+    /// `sample_rate`, as the engine feeds it through the returned sink.
+    /// The engine aligns the first frame with the take's start.
+    pub(crate) fn print(sample_rate: u32, project: Option<&Path>) -> Result<(Self, PrintFeeder)> {
+        let path = take_path(project)?;
+        let spec = hound::WavSpec {
+            channels: 2,
+            sample_rate,
+            bits_per_sample: 32,
+            sample_format: hound::SampleFormat::Float,
+        };
+        let capacity = sample_rate as usize * 2 * PRINT_RING_SECONDS;
+        let (feeder, reader) = print_ring(capacity);
+        let stop = Arc::new(AtomicBool::new(false));
+        let stopped = stop.clone();
+        let writer = thread::Builder::new()
+            .name("FeatherDAW print capture".into())
+            .spawn(move || write_print(path, spec, reader, &stopped))?;
+        Ok((
+            Self {
+                stream: None,
+                origin: Arc::new(OnceLock::new()),
+                writer: Some(writer),
+                lost: Arc::default(),
+                stop: Some(stop),
+                // The engine prints in step with the transport: no round trip.
+                offset_us: 0,
+            },
+            feeder,
+        ))
+    }
+
+    /// Sets when the take's first frame was heard, the playback time of the
+    /// first recorded transport frame.
     pub(crate) fn mark_start(&self, time: Instant) {
-        let _ = self.origin.set(time);
+        let _ = self.origin.set(aligned_origin(time, self.offset_us));
+    }
+
+    /// Whether the input device went away. The take ends there.
+    pub(crate) fn lost(&self) -> bool {
+        self.lost.load(Ordering::Acquire)
     }
 
     pub(crate) fn finish(mut self) -> Result<Option<AudioTake>> {
         self.stream.take();
+        if let Some(stop) = &self.stop {
+            stop.store(true, Ordering::Release);
+        }
         self.writer.take().map_or(Ok(None), |writer| {
             writer
                 .join()
@@ -171,7 +250,98 @@ impl InputCapture {
 impl Drop for InputCapture {
     fn drop(&mut self) {
         self.stream.take();
+        if let Some(stop) = &self.stop {
+            stop.store(true, Ordering::Release);
+        }
     }
+}
+
+/// The capture time that lines up with transport frame zero. Device
+/// timestamps already carry the latency the input and output devices
+/// report (cpal adds the CoreAudio device latency and safety offset), so
+/// sound played at `start` and looped back is stamped `start`. `offset_us`
+/// corrects what the devices leave out: positive when takes land late.
+pub(crate) fn aligned_origin(start: Instant, offset_us: i32) -> Instant {
+    let offset = Duration::from_micros(u64::from(offset_us.unsigned_abs()));
+    if offset_us >= 0 {
+        start + offset
+    } else {
+        start.checked_sub(offset).unwrap_or(start)
+    }
+}
+
+/// A new take file in a recordings folder beside the project, or in the
+/// config folder for an unsaved project.
+fn take_path(project: Option<&Path>) -> Result<PathBuf> {
+    let dir = match project
+        .and_then(Path::parent)
+        .filter(|path| !path.as_os_str().is_empty())
+    {
+        Some(path) => path.to_path_buf(),
+        None => studio_utils::paths::config_dir()?,
+    }
+    .join("recordings");
+    fs::create_dir_all(&dir)?;
+    let stamp = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
+    Ok(dir.join(format!("Take {stamp}.wav")))
+}
+
+/// Writes what the engine prints until `stop` is set and the ring is
+/// empty. A take with no samples leaves no file.
+fn write_print(
+    path: PathBuf,
+    spec: hound::WavSpec,
+    mut reader: PrintReader,
+    stop: &AtomicBool,
+) -> Result<Option<AudioTake>> {
+    let mut writer: Option<hound::WavWriter<BufWriter<File>>> = None;
+    let mut samples = Vec::new();
+    let mut written = 0_usize;
+    let result = (|| {
+        loop {
+            let stopping = stop.load(Ordering::Acquire);
+            samples.clear();
+            if reader.drain_into(&mut samples) == 0 {
+                if stopping {
+                    break;
+                }
+                thread::park_timeout(WRITER_IDLE);
+                continue;
+            }
+            if writer.is_none() {
+                let file = File::options().write(true).create_new(true).open(&path)?;
+                writer = Some(hound::WavWriter::new(BufWriter::new(file), spec)?);
+            }
+            if let Some(wav) = writer.as_mut() {
+                for &sample in &samples {
+                    wav.write_sample(sample)?;
+                }
+            }
+            written += samples.len();
+        }
+        let Some(wav) = writer.take() else {
+            return Ok(None);
+        };
+        wav.finalize()?;
+        Ok(Some(AudioTake {
+            path: path.clone(),
+            sample_rate: spec.sample_rate,
+            frames: written / usize::from(spec.channels),
+        }))
+    })();
+    if result.is_err() {
+        drop(writer);
+        let _ = fs::remove_file(&path);
+    }
+    result
+}
+
+/// Whether a cpal error means the stream delivers nothing more.
+pub(super) fn ends_stream(error: &cpal::Error) -> bool {
+    matches!(
+        stream_event(error),
+        Some(StreamEvent::DeviceLost | StreamEvent::FormatChanged)
+    )
 }
 
 fn stream<T>(
@@ -180,6 +350,7 @@ fn stream<T>(
     skipped: usize,
     mut producer: rtrb::Producer<Packet>,
     failed: Arc<AtomicBool>,
+    lost: Arc<AtomicBool>,
 ) -> Result<cpal::Stream>
 where
     T: cpal::SizedSample,
@@ -188,7 +359,6 @@ where
     let channels = usize::from(config.channels);
     let saved = (channels - skipped).min(2);
     let rate = f64::from(config.sample_rate);
-    let callback_failed = failed.clone();
     Ok(device.build_input_stream(
         config,
         move |samples: &[T], info: &cpal::InputCallbackInfo| {
@@ -212,12 +382,17 @@ where
                     }
                 }
                 if producer.push(packet).is_err() {
-                    callback_failed.store(true, Ordering::Release);
+                    failed.store(true, Ordering::Release);
                     break;
                 }
             }
         },
-        move |_| failed.store(true, Ordering::Release),
+        // An underrun or a reroute does not end the take.
+        move |error| {
+            if ends_stream(&error) {
+                lost.store(true, Ordering::Release);
+            }
+        },
         None,
     )?)
 }
@@ -264,7 +439,7 @@ fn write_take(
             thread::park_timeout(Duration::from_millis(3));
         }
         if failed.load(Ordering::Acquire) {
-            bail!("Audio input stopped or lost samples");
+            bail!("The audio input lost samples");
         }
         if let Some(writer) = writer.take() {
             writer.finalize()?;
@@ -359,4 +534,135 @@ pub(crate) fn test_take(dir: &Path) -> AudioTake {
         [0.3, 0.4]
     );
     take
+}
+
+#[cfg(test)]
+pub(crate) fn test_print(dir: &Path) -> AudioTake {
+    use studio_core::PrintSink as _;
+    let project = dir.join("song.osp");
+    let (capture, mut feeder) = InputCapture::print(1_000, Some(&project)).unwrap();
+    assert_eq!(feeder.push(&[0.1, 0.2, 0.3, 0.4]), 4);
+    let take = capture.finish().unwrap().unwrap();
+    assert_eq!(take.frames, 2);
+    assert!(take.path.starts_with(dir.join("recordings")));
+    let mut wav = hound::WavReader::open(&take.path).unwrap();
+    assert_eq!(wav.spec().channels, 2);
+    assert_eq!(
+        wav.samples::<f32>().collect::<Result<Vec<_>, _>>().unwrap(),
+        [0.1, 0.2, 0.3, 0.4]
+    );
+    take
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const RATE: u32 = 48_000;
+    /// One beat at 120 BPM.
+    const GRID_FRAME: usize = 24_000;
+    const TAKE_FRAMES: usize = 32_768;
+
+    fn seconds(value: f64) -> Duration {
+        Duration::from_secs_f64(value)
+    }
+
+    /// A click played on transport frame `GRID_FRAME`, sent from the
+    /// output straight back into the input, as a loopback cable does. The
+    /// devices report part of their latency (cpal folds that into the
+    /// timestamps) and leave `hidden` seconds unreported. The input clock
+    /// runs `phase` frames off the output clock. Returns the frame the
+    /// click lands on in the written take.
+    fn loopback(dir: &Path, hidden: f64, phase: f64, offset_us: i32) -> usize {
+        let base = Instant::now();
+        let output_reported = 0.005;
+        let rate = f64::from(RATE);
+        // The output callback runs at `base`; cpal stamps its playback
+        // `output_reported` later, and the engine starts the take there.
+        let started_at = base + seconds(output_reported);
+        // The converters really take `hidden` longer than reported.
+        let heard = output_reported + hidden / 2.0 + GRID_FRAME as f64 / rate;
+        // Input frame n is sampled at `input_start + n / rate`.
+        let input_start = 0.002 + phase / rate;
+        let click = ((heard - input_start) * rate).round() as usize;
+        // cpal stamps a capture as its callback time less the reported
+        // input latency (4 ms here), which cancels that part exactly; the
+        // hidden input half shows up as a late stamp.
+        let stamp_error = hidden / 2.0;
+        let (mut producer, consumer) = rtrb::RingBuffer::new(QUEUE_PACKETS);
+        for start in (0..TAKE_FRAMES).step_by(PACKET_FRAMES) {
+            let mut packet = Packet {
+                time: base + seconds(input_start + stamp_error + start as f64 / rate),
+                samples: [0.0; PACKET_FRAMES * 2],
+                len: PACKET_FRAMES,
+            };
+            if (start..start + PACKET_FRAMES).contains(&click) {
+                packet.samples[click - start] = 1.0;
+            }
+            assert!(producer.push(packet).is_ok());
+        }
+        drop(producer);
+        let spec = hound::WavSpec {
+            channels: 1,
+            sample_rate: RATE,
+            bits_per_sample: 32,
+            sample_format: hound::SampleFormat::Float,
+        };
+        let path = dir.join(format!("loopback {hidden} {phase} {offset_us}.wav"));
+        let origin = OnceLock::from(aligned_origin(started_at, offset_us));
+        let take = write_take(path, spec, consumer, &origin, &AtomicBool::new(false))
+            .unwrap()
+            .unwrap();
+        let mut wav = hound::WavReader::open(&take.path).unwrap();
+        let samples: Vec<f32> = wav.samples::<f32>().collect::<Result<_, _>>().unwrap();
+        samples.iter().position(|&sample| sample == 1.0).unwrap()
+    }
+
+    #[test]
+    fn a_looped_back_click_lands_on_the_grid_within_one_sample() {
+        let dir = tempfile::tempdir().unwrap();
+        // 1.3 ms the devices do not report, corrected by the user offset.
+        let hidden = 0.0013;
+        for phase in [0.0, 0.25, 0.5, 0.83] {
+            let frame = loopback(dir.path(), hidden, phase, 1_300);
+            assert!(
+                frame.abs_diff(GRID_FRAME) <= 1,
+                "phase {phase}: landed on {frame}"
+            );
+        }
+        // Reported latency alone is compensated without any offset.
+        let frame = loopback(dir.path(), 0.0, 0.4, 0);
+        assert!(frame.abs_diff(GRID_FRAME) <= 1, "landed on {frame}");
+        // Without the offset, the unreported part makes the take late.
+        let late = loopback(dir.path(), hidden, 0.0, 0);
+        assert_eq!(
+            late - GRID_FRAME,
+            (hidden * f64::from(RATE)).round() as usize
+        );
+    }
+
+    #[test]
+    fn an_underrun_does_not_end_a_take_but_a_lost_device_does() {
+        use cpal::ErrorKind;
+        for kind in [
+            ErrorKind::Xrun,
+            ErrorKind::DeviceChanged,
+            ErrorKind::RealtimeDenied,
+        ] {
+            assert!(!ends_stream(&kind.into()), "{kind:?}");
+        }
+        for kind in [ErrorKind::DeviceNotAvailable, ErrorKind::StreamInvalidated] {
+            assert!(ends_stream(&kind.into()), "{kind:?}");
+        }
+    }
+
+    #[test]
+    fn a_negative_offset_moves_the_origin_earlier() {
+        let start = Instant::now() + Duration::from_secs(1);
+        assert_eq!(
+            aligned_origin(start, -2_000),
+            start - Duration::from_millis(2)
+        );
+        assert_eq!(aligned_origin(start, 0), start);
+    }
 }

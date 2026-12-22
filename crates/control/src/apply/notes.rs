@@ -1,9 +1,11 @@
 //! Step sequencer and piano roll commands.
 
+use std::sync::Arc;
+
 use studio_core::time::{step_to_tick, ticks_per_step};
 use studio_core::{
-    ChannelId, ChannelKind, DEFAULT_ROOT_KEY, Edit, Note, NoteExpression, NoteId, PatternId,
-    Project,
+    ChannelId, ChannelKind, CurvePoint, DEFAULT_ROOT_KEY, Edit, Note, NoteCurves, NoteExpression,
+    NoteId, PatternId, Project, Tick,
 };
 
 use super::types::Built;
@@ -14,7 +16,7 @@ use crate::error::{ControlError, Invalid};
 use crate::view::Response;
 
 /// The lane's notes, after checking that the pattern and channel exist.
-fn lane_notes(
+pub(super) fn lane_notes(
     project: &Project,
     pattern: PatternId,
     channel: ChannelId,
@@ -69,13 +71,21 @@ pub(super) fn set_steps(
     let velocity = validate::velocity(velocity.unwrap_or(DEFAULT_VELOCITY))?;
     let existing = lane_notes(project, pattern, channel)?;
     let key = root_key(project, channel);
+    // In a step lane, a step pitched or shifted by the graph editor is still
+    // that step; elsewhere only a plain step on the root key is.
+    let steps_only = studio_core::rack::plain_lane(&existing);
     let mut removed = Vec::new();
     let mut added = Vec::new();
     for (index, on) in steps.iter().enumerate() {
         let start = step_to_tick(index as u64);
-        let mut at_step = existing
-            .iter()
-            .filter(|note| note.start == start && note.key == key);
+        let cell = u32::try_from(index).ok();
+        let mut at_step = existing.iter().filter(|note| {
+            if steps_only {
+                studio_core::rack::step_cell(note) == cell
+            } else {
+                note.start == start && note.key == key
+            }
+        });
         if *on {
             if at_step.next().is_none() {
                 added.push(Note {
@@ -102,6 +112,7 @@ pub(super) fn set_steps(
 }
 
 fn note_from(project: &mut Project, spec: &NoteSpec) -> Result<Note, Invalid> {
+    validate::song_end(spec.start, spec.length)?;
     Ok(Note {
         id: project.allocate_note_id(),
         start: spec.start,
@@ -123,7 +134,32 @@ fn expression(spec: &NoteSpec) -> Result<NoteExpression, Invalid> {
         mod_y: validate::modulation(spec.mod_y.unwrap_or(base.mod_y))?,
         glide: spec.glide.map_or(base.glide, Into::into),
         color: spec.color.map_or(Ok(base.color), validate::note_color)?,
+        fine_pitch: validate::fine_pitch(spec.fine_pitch.unwrap_or(base.fine_pitch))?,
+        group: spec.group,
+        accent: spec.accent,
+        curves: curves(spec)?,
     })
+}
+
+fn curves(spec: &NoteSpec) -> Result<Option<Arc<NoteCurves>>, Invalid> {
+    let points = |points: &[(u64, f32)]| {
+        points
+            .iter()
+            .map(|&(at, value)| CurvePoint {
+                at: Tick(at),
+                value,
+            })
+            .collect()
+    };
+    let curves = NoteCurves {
+        bend: points(&spec.bend),
+        pressure: points(&spec.pressure),
+        timbre: points(&spec.timbre),
+    };
+    if !curves.is_valid() {
+        return Err(Invalid::NoteCurves);
+    }
+    Ok(curves.shared())
 }
 
 pub(super) fn write(
@@ -152,6 +188,18 @@ pub(super) fn write(
     Ok(Built::new(edits, response))
 }
 
+/// `start..end`, or an error when it holds no tick.
+pub(super) fn tick_range(start: Tick, end: Tick) -> Result<std::ops::Range<Tick>, Invalid> {
+    if end <= start {
+        Err(Invalid::EmptyRange {
+            start: start.0,
+            end: end.0,
+        })
+    } else {
+        Ok(start..end)
+    }
+}
+
 pub(super) fn clear(
     project: &Project,
     pattern: PatternId,
@@ -162,16 +210,10 @@ pub(super) fn clear(
     let removed: Vec<NoteId> = match selection {
         NoteSelection::All => existing.iter().map(|note| note.id).collect(),
         NoteSelection::Range { start, end } => {
-            if end <= start {
-                return Err(Invalid::EmptyRange {
-                    start: start.0,
-                    end: end.0,
-                }
-                .into());
-            }
+            let range = tick_range(start, end)?;
             existing
                 .iter()
-                .filter(|note| (start..end).contains(&note.start))
+                .filter(|note| range.contains(&note.start))
                 .map(|note| note.id)
                 .collect()
         }

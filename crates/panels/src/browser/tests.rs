@@ -7,6 +7,16 @@ use studio_state::LibraryStore;
 
 use super::*;
 
+/// A browser with no starred or recent files. Every test in this process
+/// shares one config directory, so the lists another test saved (a sample it
+/// previewed lands in Recent) would otherwise add rows above the tree.
+fn empty_browser(window: &mut Window, cx: &mut Context<Browser>) -> Browser {
+    let mut browser = Browser::new(window, cx);
+    browser.lists = BrowserLists::default();
+    browser.refresh_rows(cx);
+    browser
+}
+
 #[gpui::test]
 fn browser_search_keeps_text_input_shortcuts(cx: &mut TestAppContext) {
     cx.update(|cx| {
@@ -17,7 +27,7 @@ fn browser_search_keeps_text_input_shortcuts(cx: &mut TestAppContext) {
         cx.bind_keys(crate::key_bindings());
     });
     let (browser, cx) = cx.add_window_view(|window, cx| {
-        let browser = Browser::new(window, cx);
+        let browser = empty_browser(window, cx);
         window.focus(&browser.focus_handle, cx);
         browser
     });
@@ -41,7 +51,7 @@ fn arrow_keys_walk_rows_and_open_folders(cx: &mut TestAppContext) {
         cx.bind_keys(crate::key_bindings());
     });
     let (browser, cx) = cx.add_window_view(|window, cx| {
-        let browser = Browser::new(window, cx);
+        let browser = empty_browser(window, cx);
         window.focus(&browser.focus_handle, cx);
         browser
     });
@@ -83,7 +93,7 @@ fn backspace_steps_back_and_forward_through_visits(cx: &mut TestAppContext) {
         cx.bind_keys(crate::key_bindings());
     });
     let (browser, cx) = cx.add_window_view(|window, cx| {
-        let browser = Browser::new(window, cx);
+        let browser = empty_browser(window, cx);
         window.focus(&browser.focus_handle, cx);
         browser
     });
@@ -143,7 +153,7 @@ fn middle_click_sends_a_sample_to_the_selected_channel(cx: &mut TestAppContext) 
         AppState::init_demo(cx);
         cx.bind_keys(crate::key_bindings());
     });
-    let (browser, cx) = cx.add_window_view(Browser::new);
+    let (browser, cx) = cx.add_window_view(empty_browser);
     // Open the folders down to the first sample so its row is on screen.
     let (sample, name, path) = cx.update(|_, cx| {
         let index = AppState::global(cx).library.read(cx).index();

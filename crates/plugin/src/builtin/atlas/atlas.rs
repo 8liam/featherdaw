@@ -103,6 +103,8 @@ impl Atlas {
     /// Starts every region of every layer that `note` plays.
     fn start(&mut self, note: NoteEvent, glide_from: Option<f64>) {
         let key = note.key.min(MAX_KEY);
+        // The played pitch: the key plus the note's fine pitch.
+        let played = f64::from(key) + (note.pitch() - f64::from(note.key));
         let velocity = (note.velocity.clamp(0.0, 1.0) * MAX_VELOCITY)
             .round()
             .clamp(1.0, MAX_VELOCITY) as u8;
@@ -132,7 +134,7 @@ impl Atlas {
                         }
                     }
                 }
-                let target = f64::from(key) + transpose;
+                let target = played + transpose;
                 let pitch = match glide_from {
                     Some(from) if glide => from + transpose,
                     _ => target,
@@ -157,7 +159,7 @@ impl Atlas {
                 };
             }
         }
-        self.last_key = Some(f64::from(key));
+        self.last_key = Some(played);
     }
 
     /// Moves every sounding voice to `note` without retriggering.
@@ -166,14 +168,14 @@ impl Atlas {
         for voice in &mut self.voices {
             if voice.active() && !voice.env.released() {
                 let transpose = self.params[LAYER_BASE + voice.layer * LAYER_STRIDE + L_TRANSPOSE];
-                voice.target = f64::from(note.key) + transpose;
+                voice.target = note.pitch() + transpose;
                 if self.params[GLIDE] <= 0.0 || from.is_none() {
                     voice.pitch = voice.target;
                 }
                 voice.note = Some(note);
             }
         }
-        self.last_key = Some(f64::from(note.key));
+        self.last_key = Some(note.pitch());
     }
 
     fn sounding(&self) -> bool {
@@ -266,6 +268,7 @@ impl Segmented for Atlas {
                 self.release_all(true);
             }
             EventKind::Param { id, value } => self.set_param(id, value),
+            EventKind::NoteExpression(_) => {}
             EventKind::PitchBend { value, .. } => self.bend = f64::from(value.clamp(-1.0, 1.0)),
         }
     }

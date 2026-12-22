@@ -8,7 +8,10 @@ use studio_core::{
 };
 
 use crate::command::{ControllerLinkSpec, LfoSpec, MonitorModeSpec, PointSpec};
-use crate::model::{AutomationTargetSpec, ClipStretchSpec, FadeCurveSpec, TrackModeSpec};
+use crate::model::{
+    AutomationTargetSpec, ClipStretchSpec, FadeCurveSpec, MpeModeSpec, StretchModeSpec,
+    TrackModeSpec,
+};
 
 /// Song settings and item counts.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -42,6 +45,19 @@ pub struct ProjectInfo {
     pub clips: usize,
     /// Number of automation envelopes.
     pub automation: usize,
+    /// MPE input setting.
+    pub mpe: MpeView,
+}
+
+/// How MIDI input reads MPE controllers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct MpeView {
+    /// How zones are found.
+    pub mode: MpeModeSpec,
+    /// Member channels of a manual zone.
+    pub members: u8,
+    /// Semitones of a full per-note bend.
+    pub bend_range: u8,
 }
 
 /// A compact project summary meant for a language model to read.
@@ -198,6 +214,12 @@ pub struct MarkerSummary {
     pub at: Tick,
     /// Display name.
     pub name: String,
+    /// What song playback does on reaching it.
+    #[serde(default)]
+    pub action: crate::model::MarkerActionSpec,
+    /// Time signature from here, as "3/4"; none keeps the one before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub signature: Option<String>,
 }
 
 /// A stretch of song time selected on the playlist ruler.
@@ -234,6 +256,23 @@ pub struct ChannelSummary {
     /// rule is at its default.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub voice: Option<crate::model::VoiceView>,
+    /// Channel button icon; left out when none is set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<crate::model::ChannelIconSpec>,
+    /// Mute lock.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub mute_locked: bool,
+    /// Steps it loops over in every pattern; left out when it follows the
+    /// pattern.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub loop_steps: Option<u32>,
+    /// Rack filter group; left out when unsorted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<String>,
+    /// Loop Slicer: start of each slice in seconds; left out for any other
+    /// channel.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub slices_secs: Vec<f64>,
 }
 
 /// What a channel plays.
@@ -256,10 +295,13 @@ pub enum ChannelSource {
     Instrument {
         /// Processor id.
         processor: String,
-        /// Atlas: the patch of each layer, null for an empty layer. Prism:
-        /// the wavetable file of oscillators A and B, null for none.
+        /// Atlas: the patch of each layer, null for an empty layer. Prism and
+        /// Wavetable: the wavetable file of each oscillator, null for none.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         layers: Vec<Option<String>>,
+        /// Sandbox setting of a hosted plugin; absent follows the app default.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        sandbox: Option<bool>,
     },
     /// Layer channel: plays each note on its children.
     Layer {
@@ -311,6 +353,15 @@ pub struct TrackSummary {
     /// Track mode.
     #[serde(default)]
     pub mode: TrackModeSpec,
+    /// Mute lock.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub mute_locked: bool,
+    /// Header icon, if set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<crate::model::ChannelIconSpec>,
+    /// Grouped with the track above.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub grouped: bool,
     /// Number of clips on it.
     pub clips: usize,
 }
@@ -363,6 +414,15 @@ pub struct AudioClipView {
     /// The pitch shift also changes the speed.
     #[serde(default)]
     pub varispeed: bool,
+    /// Clip gain in dB.
+    #[serde(default)]
+    pub gain_db: f32,
+    /// How the stretch is made.
+    #[serde(default)]
+    pub stretch_mode: StretchModeSpec,
+    /// Tempo the sample was recorded at, when known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_bpm: Option<f64>,
 }
 
 /// What a clip plays.
@@ -451,6 +511,12 @@ pub struct MixerTrackTools {
     /// When the input plays through the track: off, on or auto.
     #[serde(default, skip_serializing_if = "is_monitor_off")]
     pub monitor: MonitorModeSpec,
+    /// Whether audio takes keep the track's effects (print wet).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub record_wet: bool,
+    /// Icon by the name, if set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<crate::model::ChannelIconSpec>,
 }
 
 fn is_monitor_off(mode: &MonitorModeSpec) -> bool {
@@ -467,6 +533,8 @@ impl From<&studio_core::MixerTrack> for MixerTrackTools {
             armed: track.armed,
             input: track.input,
             monitor: track.monitor.into(),
+            record_wet: track.record_wet,
+            icon: track.icon.map(|icon| Some(icon).into()),
         }
     }
 }
@@ -486,6 +554,9 @@ pub struct EffectSummary {
     /// Name given to the slot, if any.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
+    /// Sandbox setting of a hosted plugin; absent follows the app default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sandbox: Option<bool>,
 }
 
 /// One automation envelope.
@@ -503,4 +574,8 @@ pub struct AutomationSummary {
     /// Time of the last point in ticks.
     #[schemars(with = "u64")]
     pub length: Tick,
+    /// Owning pattern; none for clip envelopes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Option<u32>")]
+    pub pattern: Option<PatternId>,
 }

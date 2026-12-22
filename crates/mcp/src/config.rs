@@ -30,10 +30,6 @@ pub const MIDI_EXTENSION: &str = "mid";
 /// Folder in the cache directory that edited audio goes to when the call
 /// names no output. Registered as a library folder on first use.
 pub const RENDERS_DIR: &str = "Renders";
-/// Added to the source's file stem to name an edited file.
-pub const EDIT_SUFFIX: &str = " edit";
-/// Most numbered names tried for an edited file before giving up.
-pub const EDIT_MAX_FILES: u32 = 10_000;
 /// Zipped project package extension.
 pub const PACKAGE_EXTENSION: &str = "zip";
 /// Result key that holds the state an edit left behind.
@@ -97,6 +93,7 @@ structure (song_plan). Then add sampler channels, create patterns, write the com
 straight into them (write_notes, write_drum_groove), place clips (arrange_sections), mix \
 (set_mixer_track, add_effect, create_automation) and render_wav (WAV, FLAC, MP3 or Ogg), \
 render_stems for one file per mixer track, or consolidate_clips to bounce clips to audio. \
+To flip a sample: analyze_audio, chop_audio, chop_pattern, resample, then chop the result again. \
 Conventions for every tool: \
 Time is in ticks: 96 per quarter note, 24 per step, 384 per 4/4 bar. Volumes are linear gain: \
 channel volume 0 to 1.25, mixer volume 0 to 2. Pan runs -1 to 1. Mixer track 0 is master. \
@@ -122,7 +119,28 @@ pub const SHARED_CONVENTION_PHRASES: [&str; 4] = [
 
 /// Budget for the serialized `tools/list` result, in bytes. The size test
 /// fails past it; raise it on purpose when tools are added.
-pub const TOOL_LIST_BUDGET_BYTES: usize = 400_000;
+/// Raised from 400_000 for the controller link settings (source, range,
+/// curve, pickup, encoder, send and transport targets), then from 410_000
+/// for clip gain, clip mute and the resample stretch mode, then from 415_000
+/// for the note target channel setting, then from 416_000 for controller
+/// link feedback, then from 417_000 for the send level and effect slot
+/// automation targets, which every tool that takes an automation target
+/// repeats, then from 426_000 for note groups, ghost notes and marker
+/// actions, then from 428_000 for `set_stutter_pattern`. Lowered from
+/// 431_000 once `apply_batch` and `mix_apply_suggestions` stopped repeating
+/// the command field descriptions in their `$defs`: about 10_000 over the
+/// measured size. Raised from 367_000 for `transform_notes`, then from
+/// 382_000 for `save_preset`, `edit_preset`, `randomize_processor` and the
+/// user preset filters of `list_presets`, then from 389_000 for the
+/// `double` and `pulse` curves and LFO fills of `set_automation_points`, then
+/// from 393_000 for the plugin sandbox tools (394_553 bytes measured).
+/// Lowered from 405_000 once schemas were compacted on registration and
+/// `mix_apply_suggestions` stopped repeating every command (320_660 bytes
+/// measured), then raised from 331_000 for `replace_sample` and the new
+/// `edit_audio_file` ops (323_411 bytes measured), then from 334_000 for
+/// the final feature wave: chop, resample, pitch editor, Slackline and
+/// `edit_chain` (356_244 bytes measured).
+pub const TOOL_LIST_BUDGET_BYTES: usize = 367_000;
 
 /// Appended to every mix assistant and set builder tool description; the
 /// full mode rules are in `INSTRUCTIONS`.
@@ -134,3 +152,35 @@ pub const MIXASSIST_PROVIDER: &str = "mixassist";
 pub const RENDER_REPORT_DIR_PREFIX: &str = "featherdaw-report";
 /// Start of every file name `render_report` renders.
 pub const RENDER_REPORT_STEM_NAME: &str = "report";
+
+/// Undo label of `set_pitch_correction`.
+pub const PITCH_CORRECTION_UNDO_LABEL: &str = "Set pitch correction";
+/// Pitch corrector parameter names `set_pitch_correction` sets.
+pub const PITCH_KEY_PARAM: &str = "Key";
+pub const PITCH_SCALE_PARAM: &str = "Scale";
+pub const PITCH_SPEED_PARAM: &str = "Speed";
+pub const PITCH_HUMANIZE_PARAM: &str = "Humanize";
+pub const PITCH_FORMANTS_PARAM: &str = "Keep formants";
+pub const PITCH_LOW_LATENCY_PARAM: &str = "Low latency";
+pub const PITCH_RANGE_PARAM: &str = "Range";
+pub const PITCH_MIX_PARAM: &str = "Mix";
+pub const PITCH_TARGET_PARAM: &str = "Target";
+pub const PITCH_NO_NOTE_PARAM: &str = "No note";
+/// The scale choice that takes its notes from the note switches.
+pub const PITCH_CUSTOM_SCALE: &str = "Custom";
+/// Prefix of the twelve note switch names, "Note C" to "Note B".
+pub const PITCH_NOTE_PREFIX: &str = "Note ";
+/// Sharp names of the pitch classes from C, as the Key choice lists them.
+pub const PITCH_CLASS_NAMES: [&str; 12] = [
+    "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B",
+];
+/// Flat spellings and the sharp names they stand for.
+pub const PITCH_FLAT_NAMES: [(&str, &str); 7] = [
+    ("Db", "C#"),
+    ("Eb", "D#"),
+    ("Gb", "F#"),
+    ("Ab", "G#"),
+    ("Bb", "A#"),
+    ("Cb", "B"),
+    ("Fb", "E"),
+];

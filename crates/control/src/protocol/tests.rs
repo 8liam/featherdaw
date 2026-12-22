@@ -87,6 +87,12 @@ fn every_payload_kind_round_trips() {
         RequestPayload::Catalog(crate::catalog::CatalogQuery::Processors { kind: None }),
         RequestPayload::Library(crate::library::LibraryQuery::Folders),
         RequestPayload::Session(crate::session::SessionCommand::Undo),
+        RequestPayload::Session(crate::session::SessionCommand::EditPitch {
+            spec: serde_json::from_str(
+                r#"{"op": "render", "clip": 4, "scale": "minor", "edits": [{"note": 1, "key": 60}]}"#,
+            )
+            .unwrap(),
+        }),
         RequestPayload::Live(LiveCommand::Play),
         RequestPayload::Live(LiveCommand::DescribeUi),
         RequestPayload::Live(LiveCommand::SetTheme {
@@ -175,6 +181,7 @@ fn ui_view_round_trips() {
         open_panels: vec![
             crate::model::PanelSpec::PianoRoll,
             crate::model::PanelSpec::AudioEditor,
+            crate::model::PanelSpec::PitchEditor,
         ],
         play_mode: crate::model::PlayModeSpec::Song,
         playing: true,
@@ -186,16 +193,32 @@ fn ui_view_round_trips() {
             ..Default::default()
         },
         audio_editor_file: Some("/tmp/take.wav".into()),
+        pitch_editor_file: Some("/tmp/vox.wav".into()),
         engine: Some(crate::view::EngineHealth {
             device: Some("Speakers".into()),
             running: true,
             sample_rate: 48_000,
             last_callback_ms: Some(4),
             master_peak_db: -6.0,
+            xruns: 2,
+            missing_device: Some("Interface".into()),
         }),
         theme: crate::view::ThemeView {
             choice: crate::model::ThemeSpec::System,
             shown: crate::model::ThemeSpec::Light,
+        },
+        ghost_notes: crate::view::GhostNotesView {
+            show: false,
+            hidden_channels: vec![ChannelId(3)],
+        },
+        plugins: crate::view::PluginsView {
+            sandbox_default: true,
+            crashed: vec![crate::view::CrashedPluginView {
+                owner: crate::model::ProcessorOwner::Channel {
+                    channel: ChannelId(3),
+                },
+                reason: "ended".into(),
+            }],
         },
     };
     let envelope = ResponseEnvelope::new(RequestId(4), Ok(Response::Ui(view)));

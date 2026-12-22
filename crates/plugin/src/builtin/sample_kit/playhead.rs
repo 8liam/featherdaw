@@ -40,6 +40,17 @@ impl Playhead {
         }
     }
 
+    /// Output frames left before the region ends, counting the next one.
+    pub(in crate::builtin) fn remaining(&self, sample: &Sample) -> f64 {
+        let end = self.end.min(sample.frames.len()) as f64;
+        let left = if self.step < 0.0 {
+            self.position - self.first as f64 + 1.0
+        } else {
+            end - self.position
+        };
+        left / self.step.abs()
+    }
+
     /// The next frame, or `None` once the region or the cut fade has ended.
     pub(in crate::builtin) fn read(&mut self, sample: &Sample) -> Option<[f64; CHANNELS]> {
         let end = self.end.min(sample.frames.len());

@@ -1,19 +1,20 @@
 //! Browser view.
 
 use gpui::component::Sizable as _;
-use gpui::component::button::{Button, ButtonVariants as _};
+use gpui::component::button::ButtonVariants as _;
 use gpui::component::input::{Input, InputEvent, InputState};
 use gpui::component::menu::{DropdownMenu as _, PopupMenuItem};
 use studio_ui::TooltipExt as _;
 
 use gpui::{
     AnyElement, App, AppContext as _, Context, ExternalPaths, FocusHandle, Focusable, FontWeight,
-    InteractiveElement as _, IntoElement, ParentElement as _, PathPromptOptions, Render,
+    InteractiveElement as _, IntoElement, ParentElement as _, PathPromptOptions, Render, Role,
     ScrollStrategy, SharedString, StatefulInteractiveElement as _, Styled as _,
     UniformListScrollHandle, Window, div, px, uniform_list,
 };
 use studio_library::{BrowserLists, EntryKind, load_lists};
 use studio_state::{AppState, ChangeScope, ProjectEvent, ScanProgress};
+use studio_ui::ControlExt as _;
 use studio_ui::{FlGlyph, FlIcon, ToolButton, ToolStyle, theme};
 
 use super::actions;
@@ -21,6 +22,20 @@ use super::config::*;
 use super::history::Step;
 use super::rows::{Sources, all_presets, build_rows};
 use super::types::{Browser, BrowserTab};
+
+/// Whether a dropped file is a project the app opens: `.osp` or FL Studio's
+/// `.flp`.
+fn is_project_file(path: &std::path::Path) -> bool {
+    path.is_file()
+        && path
+            .extension()
+            .and_then(|ext| ext.to_str())
+            .is_some_and(|ext| {
+                studio_library::config::PROJECT_EXTENSIONS
+                    .iter()
+                    .any(|known| ext.eq_ignore_ascii_case(known))
+            })
+}
 
 impl Browser {
     /// Creates the view.
@@ -301,7 +316,7 @@ impl Browser {
             .bg(colors.panel_header)
             .text_xs()
             .child(
-                Button::new("browser-menu")
+                studio_ui::button("browser-menu")
                     .xsmall()
                     .ghost()
                     .child(
@@ -389,6 +404,9 @@ impl Browser {
                     .justify_center()
                     .text_color(ink)
                     .cursor_pointer()
+                    .control(Role::Tab, cx)
+                    .aria_label(label)
+                    .aria_selected(active)
                     .child(FlGlyph::new(icon).size(px(TAB_GLYPH)).color(ink))
                     .on_click(cx.listener(move |this, _, _, cx| this.select_tab(tab, cx)));
                 if active {
@@ -437,6 +455,8 @@ impl Render for Browser {
         div()
             .id("sample-browser")
             .key_context(KEY_CONTEXT)
+            .role(gpui::Role::Group)
+            .aria_label(TITLE)
             .track_focus(&self.focus_handle)
             .on_action(cx.listener(|this, _: &actions::FocusSearch, window, cx| {
                 this.search
@@ -482,11 +502,18 @@ impl Render for Browser {
             }))
             .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| {
                 window.focus(&this.focus_handle, cx);
-                let (midi, folders): (Vec<_>, Vec<_>) = paths
+                let (projects, rest): (Vec<_>, Vec<_>) = paths
                     .paths()
                     .iter()
                     .cloned()
+                    .partition(|path| is_project_file(path));
+                let (midi, folders): (Vec<_>, Vec<_>) = rest
+                    .into_iter()
                     .partition(|path| studio_project::midi::is_midi_file(path));
+                // One project replaces another, so only the first opens.
+                if let Some(path) = projects.into_iter().next() {
+                    studio_state::actions::request_open(path, cx);
+                }
                 for path in midi {
                     studio_state::actions::request_import_midi(path, cx);
                 }

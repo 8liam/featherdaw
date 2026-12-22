@@ -4,9 +4,10 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 use studio_plugin::ProcessorConfig;
+use studio_plugin::chain::NodeId;
 
 use crate::audio_clip::AudioClipParams;
-use crate::automation::{Automation, AutomationTarget};
+use crate::automation::Automation;
 use crate::color::Rgb;
 use crate::ids::{
     AutomationId, ChannelId, ClipId, EffectSlotId, MarkerId, MixerTrackIndex, NoteId, PatternId,
@@ -29,6 +30,10 @@ pub struct Project {
     /// have none and play straight; straight projects leave it out.
     #[serde(default, skip_serializing_if = "is_straight")]
     pub swing: f32,
+    /// How MIDI input reads MPE controllers. Older files have none and
+    /// follow what the controller announces.
+    #[serde(default, skip_serializing_if = "super::MpeSettings::is_default")]
+    pub mpe: super::MpeSettings,
     /// Channels in channel rack order.
     pub channels: Vec<Channel>,
     /// Patterns in selector order.
@@ -47,40 +52,19 @@ pub struct Project {
     /// Sample pool (paths, not audio), sorted by id.
     pub samples: Vec<SampleRef>,
     /// Floating panel geometry.
-    pub panels: PanelLayout,
+    pub panels: super::panels::PanelLayout,
     /// Hardware controls linked to project values, FL's per-project links.
     /// Older files have none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub controller_links: Vec<ControllerLink>,
+    pub controller_links: Vec<super::link::ControllerLink>,
     /// Loop recording takes. Older files have none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub takes: Vec<super::takes::TakeGroup>,
+    /// Pitch editor notes of audio clips, sorted by clip. Older files have
+    /// none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pitch_edits: Vec<super::pitch::PitchEdit>,
     pub(super) next_id: u64,
-}
-
-/// A MIDI control change linked to a project value, as FL Studio's "Link to
-/// controller". Links whose target is gone stay saved and do nothing.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ControllerLink {
-    /// MIDI channel, 0 to 15, or `None` for any channel.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub midi_channel: Option<u8>,
-    /// Controller number, 0 to 127.
-    pub cc: u8,
-    /// The value the controller moves.
-    pub target: AutomationTarget,
-}
-
-impl ControllerLink {
-    /// Whether a control change on `channel` with number `cc` drives this link.
-    pub fn matches(&self, channel: u8, cc: u8) -> bool {
-        self.cc == cc && self.midi_channel.is_none_or(|own| own == channel)
-    }
-
-    /// Whether both links listen to the same control.
-    pub fn same_control(&self, other: &Self) -> bool {
-        self.cc == other.cc && self.midi_channel == other.midi_channel
-    }
 }
 
 /// Descriptive data about a project.
@@ -147,6 +131,57 @@ pub struct Channel {
     /// Cut groups, mono, portamento and arpeggiator. Older files have none.
     #[serde(default, skip_serializing_if = "super::ChannelVoice::is_default")]
     pub voice: super::ChannelVoice,
+    /// Icon drawn on the channel button, FL's "Change icon". Older files have none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<ChannelIcon>,
+    /// FL's mute lock (Shift+click the mute LED): solos leave it alone.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub mute_locked: bool,
+    /// Steps the channel loops over in every pattern, so lanes of different
+    /// lengths play against each other (polyrhythm). `None` follows the
+    /// pattern length. Older files have none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub loop_steps: Option<u32>,
+    /// Display filter group (FL's channel rack filter groups). `None` is
+    /// unsorted. Older files have none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<String>,
+}
+
+/// A channel button icon, picked from the channel menu.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ChannelIcon {
+    /// Keyboard instrument.
+    Keys,
+    /// Sample or loop.
+    Sample,
+    /// Drums and percussion.
+    Drums,
+    /// Synthesizer or plugin.
+    Synth,
+    /// Vocal or recorded audio.
+    Voice,
+    /// Effect or sound design.
+    Fx,
+    /// Pattern or step part.
+    Steps,
+    /// A favourite.
+    Star,
+}
+
+impl ChannelIcon {
+    /// Every icon, in menu order.
+    pub const ALL: [Self; 8] = [
+        Self::Keys,
+        Self::Sample,
+        Self::Drums,
+        Self::Synth,
+        Self::Voice,
+        Self::Fx,
+        Self::Steps,
+        Self::Star,
+    ];
 }
 
 /// What a channel plays.
@@ -214,7 +249,7 @@ pub struct PatternLane {
 }
 
 /// One note. A step in the step sequencer is a note one step long.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Note {
     /// Stable id.
     pub id: NoteId,
@@ -261,7 +296,7 @@ impl NoteColor {
 }
 
 /// Note properties past velocity and pan, as in FL's Note Properties dialog.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct NoteExpression {
     /// Note-off velocity, 0.0 to 1.0.
@@ -274,6 +309,25 @@ pub struct NoteExpression {
     pub glide: Glide,
     /// Color group.
     pub color: NoteColor,
+    /// Detune in cents, -`NOTE_FINE_PITCH_MAX` to `NOTE_FINE_PITCH_MAX`
+    /// (FL's note fine pitch). Older files have none.
+    pub fine_pitch: f32,
+    /// Note group (FL's Shift+G): clicking one note of a group selects
+    /// them all. `None` for an ungrouped note. Older files have none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub group: Option<u32>,
+    /// Accent (a 303-style step accent): the note plays
+    /// `ACCENT_VELOCITY_BOOST` louder. Older files have none.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub accent: bool,
+    /// Bend, pressure and timbre over the note, shared between copies of
+    /// it. Older files have none.
+    #[serde(
+        skip_serializing_if = "Option::is_none",
+        serialize_with = "super::curve::serialize",
+        deserialize_with = "super::curve::deserialize"
+    )]
+    pub curves: Option<std::sync::Arc<super::NoteCurves>>,
 }
 
 impl Default for NoteExpression {
@@ -284,6 +338,10 @@ impl Default for NoteExpression {
             mod_y: crate::config::DEFAULT_NOTE_MOD,
             glide: Glide::Off,
             color: NoteColor::default(),
+            fine_pitch: crate::config::DEFAULT_NOTE_FINE_PITCH,
+            group: None,
+            accent: false,
+            curves: None,
         }
     }
 }
@@ -320,6 +378,34 @@ pub struct TimeMarker {
     pub at: Tick,
     /// Display name.
     pub name: String,
+    /// What song playback does on reaching it. Older files have none.
+    #[serde(default, skip_serializing_if = "MarkerAction::is_none")]
+    pub action: MarkerAction,
+    /// The time signature the playlist grid and bar numbers follow from
+    /// here, FL's time signature marker; none keeps the one before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub signature: Option<TimeSignature>,
+}
+
+/// What a time marker does when song playback reaches it, as FL's marker
+/// menu.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MarkerAction {
+    /// Nothing; the marker only names a point.
+    #[default]
+    None,
+    /// Jump to the next marker.
+    Skip,
+    /// Stop playback at the marker, keeping the playhead there.
+    Pause,
+}
+
+impl MarkerAction {
+    /// Whether the marker does nothing, so files can leave it out.
+    pub fn is_none(&self) -> bool {
+        *self == Self::None
+    }
 }
 
 /// A stretch of song time selected on the playlist ruler. `end` is after
@@ -383,6 +469,17 @@ pub struct PlaylistTrack {
     /// Track mode. Older files have none.
     #[serde(default, skip_serializing_if = "TrackMode::is_normal")]
     pub mode: TrackMode,
+    /// FL's mute lock (Shift+click the mute switch): clicks and solos leave
+    /// the mute state alone.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub mute_locked: bool,
+    /// Header icon, from the channel icon set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<ChannelIcon>,
+    /// FL's "Group with above track": a sub-track of the nearest track
+    /// above that is not grouped. Alt+click mutes and solos the group.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub grouped: bool,
 }
 
 /// Playlist row height. Pixel values live in the UI theme.
@@ -497,6 +594,13 @@ pub struct MixerTrack {
     /// When the track's input is heard through its effects.
     #[serde(default, skip_serializing_if = "MonitorMode::is_off")]
     pub monitor: MonitorMode,
+    /// Whether an audio take keeps the track's effects ("print wet"),
+    /// instead of the dry input. Needs the input monitored.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub record_wet: bool,
+    /// Icon by the name, from the channel icon set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<ChannelIcon>,
 }
 
 /// When a mixer track plays its live input through its effects.
@@ -608,6 +712,20 @@ pub enum ProcessorKey {
     Channel(ChannelId),
     /// An effect slot.
     Effect(EffectSlotId),
+    /// A plugin inside the chain an instrument channel plays.
+    ChannelNode {
+        /// The channel.
+        channel: ChannelId,
+        /// The plugin's node.
+        node: NodeId,
+    },
+    /// A plugin inside the chain in an effect slot.
+    EffectNode {
+        /// The slot.
+        slot: EffectSlotId,
+        /// The plugin's node.
+        node: NodeId,
+    },
 }
 
 /// A sample used by the project.
@@ -636,6 +754,8 @@ pub enum PanelKind {
     Browser,
     /// Destructive editor for one audio file.
     AudioEditor,
+    /// Note-by-note pitch editor for one voice.
+    PitchEditor,
 }
 
 /// Position, size and visibility of one panel, in pixels.
@@ -653,11 +773,4 @@ pub struct PanelGeometry {
     pub height: f32,
     /// Whether the panel is shown.
     pub visible: bool,
-}
-
-/// Geometry of all panels.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-pub struct PanelLayout {
-    /// One entry per panel.
-    pub panels: Vec<PanelGeometry>,
 }

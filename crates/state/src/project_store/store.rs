@@ -24,7 +24,11 @@ use crate::error::StateError;
 use crate::types::{ChangeScope, ProjectEvent};
 pub use audio_clip::audio_length;
 pub use automation::{automation_source, create_automation_clip, free_track};
-pub use controllers::{ScoreDumpError, control_change, dump_score_log, start_controller_learn};
+pub use controllers::{
+    ControlOutcome, FeedbackMemory, LinkFeedback, ScoreDumpError, accept_controller_learn,
+    control_change, control_input, controller_feedback, dump_score_log, remove_controller_link,
+    set_global_links, start_controller_learn, start_last_tweaked_learn, update_controller_learn,
+};
 
 type HistoryStep = fn(&mut History, &mut Project) -> Result<Option<EditLabel>, ProjectError>;
 
@@ -97,6 +101,13 @@ impl ProjectStore {
     /// The open project.
     pub fn project(&self) -> &Project {
         &self.project
+    }
+
+    /// Folder for audio rendered from the project, next to its file. `None`
+    /// until the project is saved.
+    pub fn rendered_dir(&self) -> Option<std::path::PathBuf> {
+        let folder = self.path()?.parent()?;
+        Some(folder.join(studio_core::RENDERED_DIR))
     }
 
     /// Applies an edit, records its inverse and announces the change.
@@ -335,17 +346,19 @@ pub(crate) fn change_scope(edit: &Edit) -> ChangeScope {
         | Edit::AddController { .. }
         | Edit::RemoveController { .. }
         | Edit::SetController { .. } => ChangeScope::Mixer,
-        Edit::SetProcessorParam { target, .. } | Edit::SetProcessor { target, .. } => {
-            match target {
-                ProcessorKey::Channel(_) => ChangeScope::Channels,
-                ProcessorKey::Effect(_) => ChangeScope::Mixer,
-            }
-        }
+        Edit::SetProcessorParam { target, .. }
+        | Edit::SetProcessor { target, .. }
+        | Edit::SetProcessorSandbox { target, .. } => match target {
+            ProcessorKey::Channel(_) | ProcessorKey::ChannelNode { .. } => ChangeScope::Channels,
+            ProcessorKey::Effect(_) | ProcessorKey::EffectNode { .. } => ChangeScope::Mixer,
+        },
         Edit::SetTempo { .. } | Edit::SetTimeSignature { .. } => ChangeScope::Tempo,
         Edit::SetSwing { .. } => ChangeScope::Patterns,
         Edit::AddSample { .. } | Edit::RemoveSample { .. } => ChangeScope::Samples,
         Edit::SetProjectInfo { .. }
         | Edit::SetControllerLinks { .. }
+        | Edit::SetMpe { .. }
+        | Edit::SetPitchEdit { .. }
         | Edit::AddTakeGroup { .. }
         | Edit::RemoveTakeGroup { .. } => ChangeScope::Info,
         // Removals cascade into notes and clips.

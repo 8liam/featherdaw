@@ -14,12 +14,13 @@ use gpui::{
     StatefulInteractiveElement as _, Styled as _, div, prelude::FluentBuilder as _, px,
 };
 use studio_plugin::builtin::tideline_view::{self as view, BANDS, BandView, Field};
-use studio_plugin::layout::Tab;
+use studio_plugin::layout::{ParamLayout, Tab};
 use studio_plugin::{EqualizerReadout, ParamDescriptor, ProcessorConfig};
 use studio_state::AppState;
 use studio_ui::ThemeColors;
 
 use super::layout_view::{led, param_text};
+use super::live::LiveParams;
 use super::types::ParamEditor;
 use config::*;
 use graph::Drag;
@@ -34,12 +35,12 @@ pub(crate) struct TidelineState {
 }
 
 impl ParamEditor {
-    /// Tideline's editor for `params`, whose controls come from `pages`.
+    /// Tideline's editor for `params`, whose controls come from `layout`.
     pub(super) fn tideline_body(
         &mut self,
         config: &ProcessorConfig,
         params: &[ParamDescriptor],
-        pages: &[Tab],
+        layout: &ParamLayout,
         colors: ThemeColors,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -51,8 +52,13 @@ impl ParamEditor {
             .and_then(|controller| controller.equalizer())
             .unwrap_or_default();
         let drag = self.tideline.drag;
+        let moving = LiveParams::of(cx, self.key);
         let bands = view::bands(&|id| {
             drag.and_then(|drag| drag.value(id))
+                .or_else(|| {
+                    let held = moving.iter().find(|(held, _)| *held == id);
+                    held.map(|(_, value)| *value)
+                })
                 .or_else(|| config.state.param(id))
                 .unwrap_or_else(|| {
                     params
@@ -62,12 +68,17 @@ impl ParamEditor {
                 })
         });
         let selected = self.tideline.selected.min(BANDS - 1);
-        let mut page = pages.get(selected + 1).cloned().unwrap_or_else(|| Tab {
-            title: Default::default(),
-            sections: Vec::new(),
-        });
+        let mut page = layout
+            .tabs
+            .get(selected + 1)
+            .cloned()
+            .unwrap_or_else(|| Tab {
+                title: Default::default(),
+                sections: Vec::new(),
+            });
         page.sections.extend(
-            pages
+            layout
+                .tabs
                 .get(GLOBAL_PAGE)
                 .and_then(|page| page.sections.get(GLOBAL_SECTION))
                 .cloned(),
@@ -78,7 +89,7 @@ impl ParamEditor {
             .gap(px(super::config::GAP))
             .child(self.tideline_graph(bands, &live, selected, colors, cx))
             .child(self.tideline_chips(&bands, &live, selected, colors, cx))
-            .child(self.page_sections(config, params, &page, colors, cx))
+            .child(self.page_sections(config, params, &page, layout.width, colors, cx))
             .into_any_element()
     }
 
@@ -104,6 +115,7 @@ impl ParamEditor {
                     (CHIP_LED_ID, index),
                     self.key,
                     view::param_id(index, Field::On),
+                    format!("Band {} on", index + 1).into(),
                     f64::from(u8::from(band.on)),
                     colors,
                 ))

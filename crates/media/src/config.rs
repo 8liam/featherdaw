@@ -16,6 +16,11 @@ pub const PEAK_TOP_LEVEL_BINS: usize = 256;
 pub const MAX_OUTPUT_CHANNELS: usize = 2;
 /// Weight of each channel beyond the first two when downmixing to stereo.
 pub const DOWNMIX_EXTRA_GAIN: f32 = 0.5;
+/// Most frames reserved per file byte before decoding. A header's frame
+/// count is trusted only up to this, so a damaged header cannot reserve
+/// far more memory than the file could fill; a file that decodes longer
+/// still grows as needed.
+pub const MAX_RESERVED_FRAMES_PER_BYTE: u64 = 4;
 /// Input frames per resampler chunk.
 pub const RESAMPLE_CHUNK_FRAMES: usize = 1024;
 
@@ -49,5 +54,6 @@ pub const STRETCH_MIN_WINDOW: usize = 64;
 pub const STRETCH_TOLERANCE_DIVISOR: usize = 8;
 /// Every this many frames take part in the grain match, to keep it fast.
 pub const STRETCH_MATCH_STRIDE: usize = 4;
-/// Smallest window sum divided out, so the fade in at the start stays quiet.
+/// Smallest window sum divided out, where the input is too short to fill
+/// the output.
 pub const STRETCH_WEIGHT_FLOOR: f32 = 0.1;

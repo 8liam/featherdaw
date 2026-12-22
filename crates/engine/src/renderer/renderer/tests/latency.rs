@@ -1,7 +1,13 @@
 //! Plugin delay compensation across inserts, buses and sends.
 
+use crate::config::MAX_BLOCK_FRAMES;
 use studio_core::{EngineCommand, ProcessorBox, RenderEffect, RenderSend, RenderSong};
-use studio_plugin::{EventKind, ParamId, ProcessBlock, ProcessSetup, Processor};
+use studio_plugin::builtin::{COMPRESSOR_ID, WEAVE_ID};
+use studio_plugin::chain::{CableEnds, Chain, NodeId};
+use studio_plugin::{
+    EventKind, ParamId, ProcessBlock, ProcessSetup, Processor, ProcessorConfig, ProcessorId,
+    Registry,
+};
 
 use super::fixture::{LEVEL, RATE, Rig, channel, note, song, track};
 use super::processors::install;
@@ -11,14 +17,14 @@ const LATENT_MAX: usize = 256;
 
 /// An effect that plays its input `delay` frames late and reports it.
 /// Parameter 0 sets the delay.
-struct Latent {
+pub(super) struct Latent {
     history: Vec<[f32; 2]>,
     delay: usize,
     at: usize,
 }
 
 impl Latent {
-    fn boxed(delay: usize) -> ProcessorBox {
+    pub(super) fn boxed(delay: usize) -> ProcessorBox {
         Self::with_room(delay, LATENT_MAX)
     }
 
@@ -66,8 +72,8 @@ impl Processor for Latent {
     }
 }
 
-fn effect(slot: u32) -> Option<RenderEffect> {
-    Some(RenderEffect { slot, mix: 1.0 })
+pub(super) fn effect(slot: u32) -> Option<RenderEffect> {
+    Some(RenderEffect::on(slot, 1.0))
 }
 
 /// One sampler channel per insert, every note starting together:
@@ -259,7 +265,10 @@ fn recording_starts_when_the_first_frame_is_heard() {
     const DELAY: usize = 120;
     let mut rig = Rig::new(latent_master());
     install(&mut rig, 10, Latent::boxed(DELAY));
-    rig.send(EngineCommand::StartRecording { count_in: false });
+    rig.send(EngineCommand::StartRecording {
+        count_in_bars: 0,
+        loop_song: false,
+    });
     let start = std::time::Instant::now();
     let mut block = [0.0; 256];
     rig.renderer.render_at(&mut block, start);
@@ -390,7 +399,7 @@ fn a_latent_instrument_lines_up_with_sampler_channels() {
 fn the_dry_half_of_a_latent_effect_waits_for_the_wet_half() {
     const DELAY: usize = 90;
     let mut source = two_inserts();
-    source.mixer[2].effects[0] = Some(RenderEffect { slot: 10, mix: 0.5 });
+    source.mixer[2].effects[0] = Some(RenderEffect::on(10, 0.5));
     let mut rig = Rig::new(source);
     install(&mut rig, 10, Latent::boxed(DELAY));
     rig.send(EngineCommand::Play);
@@ -402,4 +411,43 @@ fn the_dry_half_of_a_latent_effect_waits_for_the_wet_half() {
     for (frame, sample) in out.iter().enumerate().skip(DELAY) {
         assert!((sample - 2.0 * note).abs() < 1e-5, "{frame}: {sample}");
     }
+}
+
+#[test]
+fn a_chain_rewired_live_moves_the_compensation() {
+    let compressor = |lookahead_ms: f64| {
+        let mut config = ProcessorConfig::new(ProcessorId::new(COMPRESSOR_ID));
+        // Threshold 0 dB, ratio 1: it only delays.
+        for (id, value) in [(0, 0.0), (1, 1.0), (6, lookahead_ms)] {
+            config.state.set_param(ParamId(id), Some(value));
+        }
+        config
+    };
+    let mut chain = Chain::through();
+    let mut config = ProcessorConfig::new(ProcessorId::new(WEAVE_ID));
+    let registry = Registry::with_builtins();
+    let setup = ProcessSetup {
+        sample_rate: RATE,
+        max_block_frames: MAX_BLOCK_FRAMES,
+    };
+    let mut made = registry.instantiate(&config, &setup).unwrap();
+    let mut rig = Rig::new(latent_song());
+    install(&mut rig, 10, ProcessorBox(made.processor));
+    rig.left(256);
+    // The dry path is joined by one that is 2 ms late.
+    let late = chain.add_plugin(compressor(2.0), [0.0; 2]).unwrap();
+    for (from, to) in [(NodeId::INPUT, late), (late, NodeId::OUTPUT)] {
+        chain.connect(CableEnds::audio(from, to), 0.0).unwrap();
+    }
+    config.state.chain = Some(Box::new(chain));
+    let controller = made.controller.chain_mut().unwrap();
+    assert!(controller.update(&registry, &config.state));
+    rig.left(2_048);
+    rig.send(EngineCommand::Play);
+    let out = rig.left(1_000);
+    let wait = RATE as usize / 500;
+    let note = LEVEL * std::f32::consts::FRAC_1_SQRT_2;
+    assert!(out[..wait].iter().all(|sample| *sample == 0.0));
+    // Insert 2 plays twice as loud, the four other paths as they were.
+    assert!((out[wait] - 7.0 * note).abs() < 1e-4, "{}", out[wait]);
 }

@@ -12,7 +12,7 @@ pub(crate) const CLIP_PROPERTIES_KEY: &str = "f2";
 /// Inset of the clip body from the clip edges.
 pub(super) const CLIP_INSET: f32 = 4.0;
 /// Height of the clip caption strip that holds the name.
-pub(super) const CAPTION_HEIGHT: f32 = 15.0;
+pub(crate) const CAPTION_HEIGHT: f32 = 15.0;
 /// Gap that separates a clip from the next one.
 pub(super) const CLIP_SEAM: f32 = 1.0;
 /// Darkest caption strip, so every project color reads as a tint.
@@ -115,6 +115,8 @@ pub(super) const MAX_ENVELOPE_SAMPLES: usize = 8192;
 pub(super) const MAX_WAVE_COLUMNS: usize = 8192;
 /// Waveform lanes drawn: left and right.
 pub(super) const MAX_WAVE_LANES: usize = 2;
+/// Silence as a share of the lane height.
+pub(super) const LANE_CENTER: f32 = 0.5;
 /// Thinnest waveform mark, in pixels.
 pub(super) const WAVE_MIN_MARK: f32 = 1.0;
 
@@ -157,6 +159,8 @@ pub(crate) const LOOP_GRID_ALPHA: f32 = 0.08;
 
 /// The playlist menu's "Edit patterns in" submenu.
 pub(crate) const EDIT_PATTERNS_IN: &str = "Edit patterns in";
+/// "Edit patterns in" toggle: open the piano roll at the clicked time.
+pub(crate) const SCROLL_TO_POSITION_ITEM: &str = "Scroll to position";
 /// Its choices, in FL order.
 pub(crate) const PATTERN_EDIT_TARGETS: [(PatternEditTarget, &str); 3] = [
     (PatternEditTarget::Automatic, "Automatic"),
@@ -166,6 +170,18 @@ pub(crate) const PATTERN_EDIT_TARGETS: [(PatternEditTarget, &str); 3] = [
 
 /// Undo labels and menu entries of the arrangement tools.
 pub(crate) const MAKE_UNIQUE: &str = "Make unique";
+/// Audio clip menu entry that opens the clip channel's settings.
+pub(crate) const CHANNEL_SETTINGS_ITEM: &str = "Channel settings";
+/// Clip menu entry that auditions the clip.
+pub(crate) const PREVIEW_ITEM: &str = "Preview";
+/// Clip menu submenu and undo label that cut clips on a grid.
+pub(crate) const CHOP_ITEM: &str = "Chop";
+/// Its grids, in FL order.
+pub(crate) const CHOP_GRIDS: [(studio_core::ChopGrid, &str); 3] = [
+    (studio_core::ChopGrid::Bar, "Bar"),
+    (studio_core::ChopGrid::Beat, "Beat"),
+    (studio_core::ChopGrid::Step, "Step"),
+];
 /// Clip menu entry that renders the clip, or the selection, to audio.
 pub(crate) const CONSOLIDATE_ITEM: &str = "Consolidate";
 pub(crate) const SLIP: &str = "Slip";
@@ -178,6 +194,12 @@ pub(crate) const SELECT_SIMILAR_ITEM: &str = "Select all similar";
 pub(crate) const DELETE_ITEM: &str = "Delete";
 pub(crate) const RENAME_TRACK_ITEM: &str = "Rename and color...";
 pub(crate) const TRACK_MODE_SUBMENU: &str = "Track mode";
+pub(crate) const TRACK_ICON_SUBMENU: &str = "Change icon";
+pub(crate) const TRACK_ICON: &str = "Track icon";
+pub(crate) const AUTO_NAME_TRACK_ITEM: &str = "Auto name";
+pub(crate) const AUTO_NAME_TRACK: &str = "Auto name track";
+pub(crate) const GROUP_TRACK_ITEM: &str = "Group with above track";
+pub(crate) const GROUP_TRACK: &str = "Group track";
 pub(crate) const TRACK_MODES: [(studio_core::TrackMode, &str); 3] = [
     (studio_core::TrackMode::Normal, "Normal"),
     (studio_core::TrackMode::Audio, "Audio track"),
@@ -188,6 +210,27 @@ pub(crate) const CLONE_TRACK_ITEM: &str = "Clone";
 pub(crate) const DELETE_TRACK_ITEM: &str = "Delete track";
 pub(crate) const RENAME_MARKER_ITEM: &str = "Rename...";
 pub(crate) const LOOP_MARKER_ITEM: &str = "Loop to next marker";
+/// Marker actions in the marker menu, FL's Skip and Pause.
+pub(crate) const MARKER_ACTION_ITEMS: [(&str, studio_core::MarkerAction); 2] = [
+    ("Skip to next marker", studio_core::MarkerAction::Skip),
+    ("Pause", studio_core::MarkerAction::Pause),
+];
+pub(crate) const MARKER_ACTION: &str = "Change marker action";
+/// The marker menu's time signature submenu, its "no change" entry and the
+/// signatures it offers, as `(numerator, denominator)`.
+pub(crate) const MARKER_SIGNATURE_SUBMENU: &str = "Time signature";
+pub(crate) const MARKER_NO_SIGNATURE_ITEM: &str = "None";
+pub(crate) const MARKER_SIGNATURES: [(u8, u8); 8] = [
+    (2, 4),
+    (3, 4),
+    (4, 4),
+    (5, 4),
+    (6, 8),
+    (7, 8),
+    (9, 8),
+    (12, 8),
+];
+pub(crate) const MARKER_SIGNATURE: &str = "Change marker time signature";
 pub(crate) const INSERT_TRACK: &str = "Insert track";
 pub(crate) const CLONE_TRACK: &str = "Clone track";
 pub(crate) const DELETE_TRACK: &str = "Delete track";
@@ -210,9 +253,27 @@ pub(crate) const FADE_SHADE_ALPHA: f32 = 0.28;
 pub(crate) const FADE_STEP: f32 = 2.0;
 pub(crate) const FADE: &str = "Fade";
 pub(crate) const STRETCH: &str = "Stretch clip";
-pub(crate) const FADE_CURVE_SUBMENU: &str = "Fade curve";
+/// Width of the gain handle in the middle of an audio clip.
+pub(crate) const GAIN_HANDLE_WIDTH: f32 = 14.0;
+pub(crate) const GAIN_HANDLE_HEIGHT: f32 = 3.0;
+/// Gap between the caption strip and the gain handle.
+pub(crate) const GAIN_HANDLE_INSET: f32 = 2.0;
+/// Extra reach around the gain handle that still grabs it.
+pub(crate) const GAIN_HANDLE_SLOP: f32 = 2.0;
+/// Narrowest clip, in pixels, that shows the gain handle.
+pub(crate) const GAIN_HANDLE_MIN_CLIP: f32 = 64.0;
+/// Gain change per pixel dragged, in millibels.
+pub(crate) const GAIN_PER_PIXEL: f32 = 20.0;
+/// Gain drags move in steps of this many millibels.
+pub(crate) const GAIN_DRAG_STEP: f32 = 10.0;
+/// Narrowest clip part, in pixels, that shows the gain readout.
+pub(crate) const GAIN_LABEL_MIN_CLIP: f32 = 56.0;
+pub(crate) const GAIN_LABEL_HEIGHT: f32 = 14.0;
+pub(crate) const FADE_IN_CURVE_SUBMENU: &str = "Fade in curve";
+pub(crate) const FADE_OUT_CURVE_SUBMENU: &str = "Fade out curve";
 /// Opens the clip's file in the audio editor.
 pub(crate) const EDIT_AUDIO_ITEM: &str = "Edit audio...";
+pub(crate) const EDIT_PITCH_ITEM: &str = "Edit pitch...";
 pub(crate) const FADE_CURVES: [(studio_core::FadeCurve, &str); 5] = [
     (studio_core::FadeCurve::Linear, "Linear"),
     (studio_core::FadeCurve::EqualPower, "Equal power"),
@@ -232,8 +293,47 @@ pub(crate) const PITCH_STEPS: [(&str, i16); 4] = [
     ("Pitch -10 cents", -10),
 ];
 pub(crate) const FIT_TO_TEMPO_ITEM: &str = "Fit length to tempo grid";
+pub(crate) const TEMPO_SUBMENU: &str = "Clip tempo";
+/// Stretches the clip from its own tempo to the project's.
+pub(crate) const FOLLOW_TEMPO_ITEM: &str = "Follow project tempo";
+pub(crate) const DETECT_TEMPO_ITEM: &str = "Detect tempo";
+pub(crate) const PROJECT_TEMPO_ITEM: &str = "Recorded at project tempo";
+/// Clip menu entries that fix a tempo read an octave off.
+pub(crate) const TEMPO_FACTORS: [(&str, f64); 2] = [("Double tempo", 2.0), ("Halve tempo", 0.5)];
+pub(crate) const TYPE_TEMPO_ITEM: &str = "Set tempo...";
+pub(crate) const UNKNOWN_TEMPO: &str = "Tempo not set";
+pub(crate) const CLIP_TEMPO: &str = "Change clip tempo";
+/// Clip fields of the audio properties popover.
+pub(crate) const GAIN_FIELD: &str = "Clip gain (dB)";
+pub(crate) const TEMPO_FIELD: &str = "Clip tempo (BPM, empty if unknown)";
 pub(crate) const RESET_STRETCH_ITEM: &str = "Reset stretch and pitch";
 /// Plays the clip's sample backwards.
 pub(crate) const REVERSE_ITEM: &str = "Reverse";
 /// Ties the clip's speed to its pitch, like a tape machine.
 pub(crate) const VARISPEED_ITEM: &str = "Varispeed (pitch changes speed)";
+/// Stretches by resampling, so the length also changes the pitch.
+pub(crate) const RESAMPLE_ITEM: &str = "Resample (stretch changes pitch)";
+pub(crate) const GAIN_SUBMENU: &str = "Gain";
+/// Clip menu gain entries: label and millibels added.
+pub(crate) const GAIN_STEPS: [(&str, i16); 4] = [
+    ("Gain +3 dB", 300),
+    ("Gain -3 dB", -300),
+    ("Gain +1 dB", 100),
+    ("Gain -1 dB", -100),
+];
+pub(crate) const RESET_GAIN_ITEM: &str = "Reset gain";
+pub(crate) const GAIN: &str = "Change clip gain";
+
+/// Picker pattern menu entries.
+pub(crate) const PICKER_RENAME_ITEM: &str = "Rename...";
+pub(crate) const PICKER_TRANSPOSE_SUBMENU: &str = "Transpose";
+pub(crate) const PICKER_DELETE_ITEM: &str = "Delete";
+/// Undo label of a picker transpose.
+pub(crate) const PICKER_TRANSPOSE_LABEL: &str = "Transpose pattern";
+/// Transpose choices: an octave or a semitone either way.
+pub(crate) const PICKER_TRANSPOSE_STEPS: [(&str, i8); 4] = [
+    ("Up an octave", 12),
+    ("Up a semitone", 1),
+    ("Down a semitone", -1),
+    ("Down an octave", -12),
+];

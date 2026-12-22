@@ -26,6 +26,7 @@ impl Project {
             tempo: Default::default(),
             time_signature: Default::default(),
             swing: 0.0,
+            mpe: Default::default(),
             channels: Vec::new(),
             patterns: Vec::new(),
             playlist: Playlist::default(),
@@ -33,11 +34,12 @@ impl Project {
             mixer: Mixer::new_default(),
             controllers: Vec::new(),
             samples: Vec::new(),
-            panels: PanelLayout {
+            panels: super::PanelLayout {
                 panels: DEFAULT_PANELS.to_vec(),
             },
             controller_links: Vec::new(),
             takes: Vec::new(),
+            pitch_edits: Vec::new(),
             next_id: 1,
         };
         for name in DEFAULT_CHANNEL_NAMES {
@@ -153,6 +155,10 @@ impl Channel {
             muted: false,
             mixer_track: MixerTrackIndex::MASTER,
             voice: ChannelVoice::default(),
+            icon: None,
+            mute_locked: false,
+            loop_steps: None,
+            group: None,
         }
     }
 
@@ -227,6 +233,9 @@ impl PlaylistTrack {
             muted: false,
             height: TrackHeight::Normal,
             mode: TrackMode::Normal,
+            mute_locked: false,
+            icon: None,
+            grouped: false,
         }
     }
 }
@@ -251,6 +260,8 @@ impl MixerTrack {
             armed: false,
             input: None,
             monitor: MonitorMode::Off,
+            record_wet: false,
+            icon: None,
         }
     }
 }
@@ -292,6 +303,7 @@ impl Automation {
             color: DEFAULT_AUTOMATION_COLOR,
             target,
             points: vec![point(Tick::ZERO), point(length)],
+            pattern: None,
         }
     }
 }

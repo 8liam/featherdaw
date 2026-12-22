@@ -9,7 +9,7 @@ use gpui::{
     ParentElement as _, Render, Styled as _, Window, div,
 };
 use studio_core::{PanelKind, PlayMode};
-use studio_editors::{AudioEditor, PianoRoll, Playlist};
+use studio_editors::{AudioEditor, PianoRoll, PitchEditor, Playlist};
 use studio_panels::{Browser, ChannelRack, Mixer, Toolbar};
 use studio_state::{AppState, EngineEvent, ProjectEvent, WorkspaceEvent};
 use studio_ui::theme;
@@ -20,7 +20,7 @@ use crate::audio;
 use crate::components::debug_overlay::DebugOverlay;
 
 /// Identifies the audio notification, so a new one replaces it.
-struct AudioNotice;
+pub(super) struct AudioNotice;
 
 impl Workspace {
     /// Builds the child views, follows the stores and applies the launch options.
@@ -35,10 +35,14 @@ impl Workspace {
                 PanelKind::Mixer,
                 PanelKind::Browser,
                 PanelKind::AudioEditor,
+                PanelKind::PitchEditor,
             ] {
                 state.set_panel_visible(kind, visible.contains(&kind), cx);
             }
             state.set_hint(FIRST_HINT, cx);
+            state
+                .global_links
+                .clone_from(&launch.settings.controller_links);
         });
         let mut this = Self {
             focus_handle: cx.focus_handle(),
@@ -49,14 +53,18 @@ impl Workspace {
             piano_roll: cx.new(|cx| PianoRoll::new(window, cx)),
             mixer: cx.new(|cx| Mixer::new(window, cx)),
             audio_editor: cx.new(|cx| AudioEditor::new(window, cx)),
+            pitch_editor: cx.new(PitchEditor::new),
             floating: Vec::new(),
+            playlist_frame: cx.focus_handle(),
             stack: FLOATING.to_vec(),
             restore: None,
             split: cx.new(|_| ResizableState::default()),
             browser_width: launch.settings.browser_width,
             live: Default::default(),
             take: None,
+            editor_input: None,
             monitor: None,
+            devices: Default::default(),
             exporting: false,
             overlay: DebugOverlay::new(launch.started),
             transient: None,
@@ -65,7 +73,12 @@ impl Workspace {
         this.build_floating(window, cx);
         this.follow(window, cx);
         if audio::initialized(cx) {
-            this.start_midi(launch.settings.audio.midi_inputs.clone(), cx);
+            this.start_midi(
+                launch.midi.clone(),
+                launch.settings.audio.midi_inputs.clone(),
+                cx,
+            );
+            this.watch_devices(window, cx);
         }
         this.focus_first(window, cx);
         this.apply_launch(launch, window, cx);
@@ -82,6 +95,9 @@ impl Workspace {
         self._subscriptions.extend([
             cx.subscribe_in(&project, window, |this, _, event, window, cx| {
                 this.project_changed(*event, window, cx);
+            }),
+            cx.subscribe(&self.audio_editor, |this, _, event, cx| {
+                this.audio_editor_event(*event, cx);
             }),
             cx.observe_in(&workspace, window, |this, state, window, cx| {
                 crate::menus::refresh_toggles(cx);
@@ -104,15 +120,23 @@ impl Workspace {
                 |this, _, event, window, cx| match event {
                     WorkspaceEvent::PanelShown(kind) => this.set_panel(*kind, true, window, cx),
                     WorkspaceEvent::PanelHidden(kind) => this.set_panel(*kind, false, window, cx),
+                    // The piano roll scrolls itself.
+                    WorkspaceEvent::RevealPianoRoll { .. } => {}
+                    WorkspaceEvent::OpenChannelSettings(channel) => {
+                        studio_panels::channel_rack::open_channel_settings(*channel, window, cx)
+                    }
                 },
             ),
             cx.subscribe_in(&engine, window, |this, _, event, window, cx| match event {
                 EngineEvent::TransportChanged => this.sync_take(cx),
-                EngineEvent::DeviceError(message) => {
-                    this.finish_take(window, cx);
-                    this.audio_notice(message.to_string(), window, cx);
-                }
+                EngineEvent::DeviceFault(fault) => this.audio_fault(*fault, window, cx),
+                EngineEvent::DeviceRerouted => this.audio_rerouted(cx),
                 _ => {}
+            }),
+            // Key ups go to the focused view: once focus leaves the workspace
+            // (a dialog, a popup) a typed key's release never reaches it.
+            cx.on_focus_out(&self.focus_handle, window, |this, _, _, cx| {
+                this.release_notes(cx);
             }),
             cx.observe_window_activation(window, |this, window, cx| {
                 if !window.is_window_active() {
@@ -123,9 +147,7 @@ impl Workspace {
                 studio_ui::follow_appearance(window.appearance(), cx);
             }),
             // A closed or removed view must not leave the keymap without a target.
-            cx.on_focus_lost(window, |this, window, cx| {
-                window.focus(&this.focus_handle, cx);
-            }),
+            cx.on_focus_lost(window, Self::recover_focus),
         ]);
         self.intercept_typing(window, cx);
         self.guard_close(window, cx);
@@ -220,15 +242,6 @@ impl Workspace {
         window.push_notification(notice, cx);
     }
 
-    pub(super) fn restart_audio(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.finish_take(window, cx);
-        self.release_all_live(cx);
-        match audio::restart(cx) {
-            Ok(()) => window.remove_notification::<AudioNotice>(cx),
-            Err(error) => self.audio_notice(format!("{AUDIO_FAILED}: {error}"), window, cx),
-        }
-    }
-
     /// Focuses the channel rack when it is open, else the playlist.
     pub(super) fn focus_first(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let rack = AppState::global(cx).workspace.read(cx).panels.channel_rack;
@@ -248,6 +261,12 @@ impl Render for Workspace {
         let root = div()
             .key_context(KEY_CONTEXT)
             .track_focus(&self.focus_handle)
+            // The mouse works on panels, so their keys come back with it.
+            .capture_any_mouse_down(cx.listener(|this, _, window, cx| {
+                if studio_ui::control_focused(window) {
+                    this.leave_control(window, cx);
+                }
+            }))
             .relative()
             .size_full()
             .flex()
@@ -255,6 +274,7 @@ impl Render for Workspace {
             .bg(colors.background)
             .text_color(colors.text)
             .on_key_up(cx.listener(Self::key_up))
+            .on_modifiers_changed(cx.listener(Self::modifiers_changed))
             .child(self.toolbar.clone())
             .child(self.main_area(cx))
             .children(self.overlay.element(cx))

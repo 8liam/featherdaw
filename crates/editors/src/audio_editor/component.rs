@@ -5,18 +5,22 @@ use std::rc::Rc;
 use studio_ui::TooltipExt as _;
 
 use gpui::component::button::Button;
-use gpui::component::{Disableable as _, Sizable as _};
+use gpui::component::menu::{DropdownMenu as _, PopupMenuItem};
+use gpui::component::{Disableable as _, Selectable as _, Sizable as _};
 use gpui::{
-    App, Bounds, Context, FocusHandle, Focusable, InteractiveElement as _, IntoElement,
+    AnyElement, App, Bounds, Context, FocusHandle, Focusable, InteractiveElement as _, IntoElement,
     MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement as _, Render,
-    ScrollEvent, SharedString, Styled as _, Window, canvas, div, px,
+    ScrollEvent, SharedString, StatefulInteractiveElement as _, Styled as _, Window, canvas, div,
+    px,
 };
-use studio_media::edit::FrameRange;
+use studio_core::FadeCurve;
+use studio_media::edit::{DEFAULT_NOISE_AMOUNT, FrameRange};
 use studio_state::AppState;
+use studio_ui::{Knob, KnobSize};
 
 use super::actions::{Action, Copy, Cut, Delete, Paste, Redo, SelectAll, Undo, file_name};
 use super::config::*;
-use super::paint::{WavePaint, x_frame};
+use super::paint::{FineView, WavePaint, x_frame};
 use super::types::AudioEditor;
 
 impl AudioEditor {
@@ -30,18 +34,27 @@ impl AudioEditor {
             }
             this.request = state.audio_editor_request;
             if let Some(path) = state.audio_editor_file.clone() {
-                this.load(path, cx);
+                let target = state.audio_editor_target;
+                this.load(path, target, cx);
             }
         });
         Self {
             focus: cx.focus_handle(),
             session: None,
+            file: None,
             peaks: None,
+            requested: 0,
+            opened: 0,
+            target: None,
             view_start: 0,
             view_frames: MIN_VIEW_FRAMES,
             selection: None,
             cursor: 0,
             anchor: None,
+            snap: false,
+            curve: FadeCurve::default(),
+            noise_amount: DEFAULT_NOISE_AMOUNT,
+            recording: false,
             wave_bounds: Rc::new(Cell::new(Bounds::default())),
             saved: None,
             status: SharedString::default(),
@@ -52,14 +65,11 @@ impl AudioEditor {
 
     /// The panel title, with the open file's name.
     pub fn panel_title(&self) -> SharedString {
-        match self.session.as_ref().and_then(|session| session.source()) {
-            Some(path) => {
-                let dirty = if self.session.as_ref().is_some_and(|s| s.is_dirty()) {
-                    " *"
-                } else {
-                    ""
-                };
-                format!("{AUDIO_EDITOR_TITLE} - {}{dirty}", file_name(path)).into()
+        let file = self.file.as_ref();
+        match file.and_then(|file| Some((file.source.as_deref()?, file.dirty))) {
+            Some((path, dirty)) => {
+                let mark = if dirty { " *" } else { "" };
+                format!("{AUDIO_EDITOR_TITLE} - {}{mark}", file_name(path)).into()
             }
             None => AUDIO_EDITOR_TITLE.into(),
         }
@@ -106,7 +116,9 @@ impl AudioEditor {
     }
 
     fn mouse_up(&mut self, _: &MouseUpEvent, cx: &mut Context<Self>) {
-        self.anchor = None;
+        if self.anchor.take().is_some() {
+            self.snap_selection();
+        }
         cx.notify();
     }
 
@@ -157,7 +169,7 @@ impl AudioEditor {
             DELETE => Some(Rc::new(Delete)),
             _ => None,
         };
-        Button::new(id)
+        studio_ui::button(id)
             .xsmall()
             .label(label)
             .action_tip(tooltip, action)
@@ -165,19 +177,78 @@ impl AudioEditor {
             .on_click(cx.listener(move |this, _, _, cx| run(this, cx)))
     }
 
+    /// A toolbar button that opens a menu of `choices`, each an action.
+    fn menu<T: std::marker::Copy + 'static, const N: usize>(
+        &self,
+        spec: ToolSpec,
+        enabled: bool,
+        choices: [(&'static str, T); N],
+        checked: Option<fn(&Self, T) -> bool>,
+        pick: impl Fn(&mut Self, T, &mut Context<Self>) + std::marker::Copy + 'static,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let (id, label, tooltip) = spec;
+        let editor = cx.weak_entity();
+        studio_ui::button(id)
+            .xsmall()
+            .label(label)
+            .tip(tooltip)
+            .disabled(!enabled)
+            .dropdown_menu(move |menu, _, cx| {
+                choices.into_iter().fold(menu, |menu, (label, choice)| {
+                    let picked = editor.clone();
+                    let on = checked.is_some_and(|checked| {
+                        editor
+                            .read_with(cx, |this, _| checked(this, choice))
+                            .unwrap_or(false)
+                    });
+                    menu.item(PopupMenuItem::new(label).checked(on).on_click(
+                        move |_, window, cx| {
+                            let _ = picked.update(cx, |this, cx| {
+                                window.focus(&this.focus, cx);
+                                pick(this, choice, cx);
+                            });
+                        },
+                    ))
+                })
+            })
+            .into_any_element()
+    }
+
+    /// How much Reduce noise takes away.
+    fn noise_knob(&self, cx: &mut Context<Self>) -> Knob {
+        let editor = cx.weak_entity();
+        Knob::new(NOISE_KNOB_ID, self.noise_amount)
+            .size(KnobSize::Compact)
+            .label(NOISE_KNOB.into())
+            .value_text(|value| format!("{:.0}%", value * PERCENT).into())
+            .default_value(DEFAULT_NOISE_AMOUNT)
+            .on_change(move |value, _, cx| {
+                let _ = editor.update(cx, |this, cx| {
+                    this.noise_amount = value.clamp(0.0, 1.0);
+                    cx.notify();
+                });
+            })
+    }
+
     fn toolbar(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let open = self.session.is_some();
-        let selected = self.selection.is_some();
-        let (can_undo, can_redo, can_paste) =
-            self.session.as_ref().map_or((false, false, false), |s| {
-                (s.can_undo(), s.can_redo(), s.has_clipboard())
-            });
+        // Nothing can be edited while a background edit holds the session.
+        let ready = self.session.is_some();
+        let open = self.file.is_some();
+        let selected = ready && self.selection.is_some();
+        let session = self.session.as_ref();
+        let can_undo = session.is_some_and(|s| s.can_undo());
+        let can_redo = session.is_some_and(|s| s.can_redo());
+        let can_paste = session.is_some_and(|s| s.has_clipboard());
+        let has_noise = session.is_some_and(|s| s.has_noise_profile());
         let act =
             |action: Action| move |this: &mut Self, cx: &mut Context<Self>| this.act(action, cx);
+        let record = if self.recording { STOP } else { RECORD };
         div()
             .id(TOOLBAR_ID)
             .flex()
             .flex_wrap()
+            .items_center()
             .gap(px(GAP))
             .child(self.tool(UNDO, can_undo, |this, cx| this.undo(cx), cx))
             .child(self.tool(REDO, can_redo, |this, cx| this.redo(cx), cx))
@@ -186,14 +257,44 @@ impl AudioEditor {
             .child(self.tool(PASTE, can_paste, act(Action::Paste), cx))
             .child(self.tool(DELETE, selected, act(Action::Delete), cx))
             .child(self.tool(TRIM, selected, act(Action::Trim), cx))
-            .child(self.tool(SILENCE, open, act(Action::Silence), cx))
-            .child(self.tool(NORMALIZE, open, act(Action::Normalize), cx))
-            .child(self.tool(REVERSE, open, act(Action::Reverse), cx))
-            .child(self.tool(FADE_IN, open, act(Action::FadeIn), cx))
-            .child(self.tool(FADE_OUT, open, act(Action::FadeOut), cx))
-            .child(self.tool(GAIN_UP, open, act(Action::Gain(GAIN_STEP_DB)), cx))
-            .child(self.tool(GAIN_DOWN, open, act(Action::Gain(-GAIN_STEP_DB)), cx))
-            .child(self.tool(INSERT_SILENCE, open, act(Action::InsertSilence), cx))
+            .child(self.tool(SILENCE, ready, act(Action::Silence), cx))
+            .child(self.menu(
+                NORMALIZE,
+                ready,
+                NORMALIZE_TARGETS,
+                None,
+                |this, target, cx| this.act(Action::Normalize(target), cx),
+                cx,
+            ))
+            .child(self.tool(REMOVE_DC, ready, act(Action::RemoveDc), cx))
+            .child(self.tool(REVERSE, ready, act(Action::Reverse), cx))
+            .child(self.tool(FADE_IN, ready, act(Action::FadeIn), cx))
+            .child(self.tool(FADE_OUT, ready, act(Action::FadeOut), cx))
+            .child(self.menu(
+                CURVE,
+                open,
+                CURVES,
+                Some(|this, curve| this.curve == curve),
+                |this, curve, cx| {
+                    this.curve = curve;
+                    cx.notify();
+                },
+                cx,
+            ))
+            .child(self.tool(GAIN_UP, ready, act(Action::Gain(GAIN_STEP_DB)), cx))
+            .child(self.tool(GAIN_DOWN, ready, act(Action::Gain(-GAIN_STEP_DB)), cx))
+            .child(self.tool(INSERT_SILENCE, ready, act(Action::InsertSilence), cx))
+            .child(self.menu(
+                LOOP,
+                ready,
+                LOOP_FADES,
+                None,
+                |this, seconds, cx| this.act(Action::Loop(seconds), cx),
+                cx,
+            ))
+            .child(self.tool(LEARN_NOISE, selected, act(Action::LearnNoise), cx))
+            .child(self.tool(REDUCE_NOISE, has_noise, act(Action::ReduceNoise), cx))
+            .child(self.noise_knob(cx))
             .child(self.tool(ZOOM_IN, open, |this, cx| this.zoom(ZOOM_FACTOR, cx), cx))
             .child(self.tool(
                 ZOOM_OUT,
@@ -201,35 +302,72 @@ impl AudioEditor {
                 |this, cx| this.zoom(1.0 / ZOOM_FACTOR, cx),
                 cx,
             ))
+            .child(self.tool(
+                ZOOM_SELECTION,
+                self.selection.is_some(),
+                |this, cx| this.zoom_selection(cx),
+                cx,
+            ))
             .child(self.tool(ZOOM_FIT, open, |this, cx| this.zoom_fit(cx), cx))
-            .child(self.tool(SAVE_AS, open, |this, cx| this.save_as(cx), cx))
-            .child(self.tool(SEND, open, |this, cx| this.send_to_playlist(cx), cx))
+            .child(
+                self.tool(
+                    SNAP,
+                    open,
+                    |this, cx| {
+                        this.snap = !this.snap;
+                        this.snap_selection();
+                        cx.notify();
+                    },
+                    cx,
+                )
+                .selected(self.snap),
+            )
+            .child(
+                self.tool(record, true, |this, cx| this.toggle_recording(cx), cx)
+                    .selected(self.recording),
+            )
+            .child(self.tool(
+                SAVE_TO_PROJECT,
+                ready,
+                |this, cx| this.save_to_project(cx),
+                cx,
+            ))
+            .child(self.tool(SAVE_AS, ready, |this, cx| this.save_as(cx), cx))
+            .child(self.tool(SEND, ready, |this, cx| this.send_to_playlist(cx), cx))
     }
 
     /// Length, rate, channels and the selection, as text.
     fn info(&self) -> SharedString {
-        let Some(session) = self.session.as_ref() else {
+        let Some(file) = &self.file else {
             return SharedString::default();
         };
-        let doc = session.doc();
-        let rate = f64::from(doc.sample_rate.max(1));
+        let rate = f64::from(file.sample_rate.max(1));
         let seconds = |frames: usize| frames as f64 / rate;
         let mut text = format!(
-            "{:.3} s  {} Hz  {} ch  cursor {:.3} s",
-            seconds(doc.frames()),
-            doc.sample_rate,
-            doc.channels(),
+            "{:.3} s  {} Hz  {} ch  cursor {:.3} s ({})",
+            seconds(file.frames),
+            file.sample_rate,
+            file.channels,
             seconds(self.cursor),
+            self.cursor,
         );
         if let Some(range) = self.selection {
             text.push_str(&format!(
-                "  selection {:.3}-{:.3} s ({:.3} s)",
+                "  selection {:.3}-{:.3} s ({} frames)",
                 seconds(range.start),
                 seconds(range.end),
-                seconds(range.len()),
+                range.len(),
             ));
         }
         text.into()
+    }
+
+    /// The samples on screen, when the view is close enough to need them
+    /// and no background edit holds them.
+    fn fine_view(&self) -> Option<FineView> {
+        let doc = self.session.as_ref()?.doc();
+        (self.view_frames <= FINE_VIEW_FRAMES)
+            .then(|| FineView::of(&doc.planes, self.view_start, self.view_frames))
     }
 }
 
@@ -243,7 +381,10 @@ impl Render for AudioEditor {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let colors = studio_ui::theme(cx).colors;
         let root = div()
+            .id("audio-editor")
             .key_context(KEY_CONTEXT)
+            .role(gpui::Role::Group)
+            .aria_label(AUDIO_EDITOR_TITLE)
             .track_focus(&self.focus)
             .on_action(cx.listener(|this, _: &Undo, _, cx| this.undo(cx)))
             .on_action(cx.listener(|this, _: &Redo, _, cx| this.redo(cx)))
@@ -259,18 +400,26 @@ impl Render for AudioEditor {
             .p(px(PADDING))
             .bg(colors.panel)
             .text_color(colors.text);
-        if self.session.is_none() {
+        if self.file.is_none() {
             let text = if self.status.is_empty() {
                 SharedString::from(EMPTY)
             } else {
                 self.status.clone()
             };
+            let record = if self.recording { STOP } else { RECORD };
             return root
+                .child(div().flex().child(self.tool(
+                    record,
+                    true,
+                    |this, cx| this.toggle_recording(cx),
+                    cx,
+                )))
                 .child(div().text_sm().text_color(colors.text_muted).child(text))
                 .into_any_element();
         }
         let painter = WavePaint {
             peaks: self.peaks.clone(),
+            fine: self.fine_view(),
             view_start: self.view_start,
             view_frames: self.view_frames,
             selection: self.selection,

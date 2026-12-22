@@ -19,8 +19,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use demo_song::render::{RATE, pool, render};
-use studio_core::{ClipSource, Project};
+use studio_core::{ClipSource, Project, Tick};
 use studio_engine::config::MAX_BLOCK_FRAMES;
+use studio_engine::{ExportOptions, RenderRange, TailMode, render_offline};
 use studio_plugin::{ProcessSetup, Registry};
 use studio_project::{compile_offline, load_project};
 
@@ -45,6 +46,14 @@ const SCREENSHOT_BARS: u64 = 24;
 const MIN_BUSY_TRACKS: usize = 8;
 /// Quietest a bar before the fade may be.
 const BAR_FLOOR_DB: f32 = -30.0;
+/// Bars of the first hook rendered for the golden output.
+const GOLDEN_BARS: (u64, u64) = (12, 16);
+/// FNV-1a over the bits of every rendered sample of `GOLDEN_BARS`.
+/// Performance work must leave it alone; change it only for a deliberate
+/// change to the sound, and say so in the commit.
+const GOLDEN_HASH: u64 = 0xd24e_37e1_8839_730f;
+const FNV_OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
+const FNV_PRIME: u64 = 0x0000_0100_0000_01b3;
 
 fn demo_path() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -181,4 +190,54 @@ fn demo_renders_clean_without_dead_bars() {
             index + 1
         );
     }
+}
+
+/// The render of the dense demo is bit-identical to the golden one. The
+/// hash was taken on Apple silicon; other targets use another libm, whose
+/// `sin` and `exp` round differently in the last bit, so they skip it.
+#[test]
+#[cfg_attr(
+    not(all(target_os = "macos", target_arch = "aarch64")),
+    ignore = "the golden hash is for the Apple silicon libm"
+)]
+fn demo_render_matches_the_golden_output() {
+    let project = load();
+    let setup = ProcessSetup {
+        sample_rate: RATE,
+        max_block_frames: MAX_BLOCK_FRAMES,
+    };
+    let (song, processors) = compile_offline(
+        &project,
+        &pool(&project),
+        Arc::new(Registry::with_builtins()),
+        setup,
+    );
+    let options = ExportOptions {
+        tail: TailMode::Cut,
+        range: Some(RenderRange {
+            start: Tick(GOLDEN_BARS.0 * BAR),
+            end: Tick(GOLDEN_BARS.1 * BAR),
+        }),
+        ..ExportOptions::default()
+    };
+    let audio = render_offline(&song, processors, RATE, &options, |_| {
+        std::ops::ControlFlow::Continue(())
+    })
+    .expect("render")
+    .expect("finished");
+    let hash = audio.samples.iter().fold(FNV_OFFSET, |hash, sample| {
+        sample
+            .to_bits()
+            .to_le_bytes()
+            .iter()
+            .fold(hash, |hash, byte| {
+                (hash ^ u64::from(*byte)).wrapping_mul(FNV_PRIME)
+            })
+    });
+    assert_eq!(
+        hash,
+        GOLDEN_HASH,
+        "the demo renders differently: {hash:#018x} over {} samples",
+        audio.samples.len()
+    );
 }

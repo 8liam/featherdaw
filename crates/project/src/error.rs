@@ -60,6 +60,14 @@ pub enum ProjectError {
         /// Why it is unusable.
         source: crate::midi::MidiError,
     },
+    /// An FL Studio project could not be read.
+    #[error("{path}: {source}")]
+    Flp {
+        /// File involved in the operation.
+        path: PathBuf,
+        /// Why it is unusable.
+        source: crate::io::flp::FlpError,
+    },
     /// A zip package could not be read or written.
     #[error("{path}: {source}")]
     Zip {
@@ -79,6 +87,24 @@ pub enum ProjectError {
     /// A template name cannot be a file name.
     #[error("invalid template name: {0}")]
     TemplateName(&'static str),
+    /// A preset name is empty or too long.
+    #[error("invalid preset name: {0}")]
+    PresetName(&'static str),
+    /// The user preset folder is not available.
+    #[error("the user preset folder is not available")]
+    NoPresetFolder,
+    /// The file is not a preset in the user preset folder, so it cannot be
+    /// renamed, deleted or overwritten.
+    #[error("{0} is not a user preset")]
+    NotUserPreset(PathBuf),
+    /// Another user preset already has this name.
+    #[error("a preset named {name:?} already exists at {path}")]
+    PresetExists {
+        /// The wanted name.
+        name: String,
+        /// The file that has it.
+        path: PathBuf,
+    },
     /// No template has this name.
     #[error("no template named {0:?}")]
     TemplateNotFound(String),

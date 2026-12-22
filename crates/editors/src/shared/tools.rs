@@ -1,7 +1,7 @@
 //! Geometry and edit primitives used by the mouse tools.
 
 use gpui::{Bounds, Pixels, Point, point, size};
-use studio_core::{Bpm, ClipSource, Tick, stretched_frames};
+use studio_core::{Bpm, Tick, split_clip};
 
 use super::types::Item;
 
@@ -12,57 +12,50 @@ pub(super) fn rectangle(a: Point<Pixels>, b: Point<Pixels>) -> Bounds<Pixels> {
     )
 }
 
-/// Cuts `item` at `at`. An audio clip's right piece starts later in the
-/// sample, by the frames the left piece plays at `tempo`; the left piece
-/// keeps the fade in and the right piece the fade out.
+/// Cuts `item` at `at`. Clips split as [`split_clip`] does; a note keeps
+/// its key and the right piece starts at `at`.
 pub(super) fn split(
     item: Item,
     at: Tick,
     frames_per_tick: f64,
     tempo: Bpm,
 ) -> Option<(Item, Item)> {
-    if at <= item.start() || at >= item.end() {
-        return None;
-    }
-    let left_length = at.saturating_sub(item.start());
-    let mut left = item.with_time(item.start(), left_length);
-    if let Item::Clip { clip, .. } = &mut left
-        && let ClipSource::Audio { audio, .. } = &mut clip.source
-    {
-        audio.fade_out = Tick::ZERO;
-        audio.fade_in = audio.fade_in.min(left_length);
-    }
-    let right = item.with_time(at, item.end().saturating_sub(at));
-    let right = match right {
-        Item::Clip { mut clip, row } => {
-            let length = clip.length;
-            match &mut clip.source {
-                ClipSource::Pattern { offset, .. } | ClipSource::Automation { offset, .. } => {
-                    *offset = offset.saturating_add(left_length);
-                }
-                ClipSource::Audio {
-                    offset_frames,
-                    audio,
-                    ..
-                } => {
-                    let frames =
-                        stretched_frames(left_length, frames_per_tick, audio.time_ratio(tempo));
-                    *offset_frames = offset_frames.saturating_add(frames.round() as u64);
-                    audio.fade_in = Tick::ZERO;
-                    audio.fade_out = audio.fade_out.min(length);
-                }
-            }
-            Item::Clip { clip, row }
+    match item {
+        Item::Clip { clip, row } => {
+            split_clip(clip, at, frames_per_tick, tempo).map(|(left, right)| {
+                (
+                    Item::Clip { clip: left, row },
+                    Item::Clip { clip: right, row },
+                )
+            })
         }
-        note => note,
-    };
-    Some((left, right))
+        Item::Note(note) => {
+            let end = note.start.saturating_add(note.length);
+            if at <= note.start || at >= end {
+                return None;
+            }
+            // Each piece keeps the expression it had.
+            let piece = |from: Tick, to: Tick| {
+                let mut piece = note.clone();
+                piece.start = from;
+                piece.length = to.saturating_sub(from);
+                piece.expr.curves =
+                    note.expr.curves.as_ref().and_then(|curves| {
+                        curves.slice(from.saturating_sub(note.start), piece.length)
+                    });
+                Item::Note(piece)
+            };
+            Some((piece(note.start, at), piece(at, end)))
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use studio_core::{ChannelId, Clip, ClipId, PlaylistTrackId};
+    use studio_core::{
+        ChannelId, Clip, ClipId, ClipSource, CurvePoint, ExpressionKind, Note, PlaylistTrackId,
+    };
 
     #[test]
     fn slicing_audio_advances_only_the_right_source_offset() {
@@ -79,7 +72,7 @@ mod tests {
             muted: true,
         };
         let item = Item::Clip { clip, row: 0 };
-        let (left, right) = split(item, Tick(50), 25.0, Bpm(120.0)).unwrap();
+        let (left, right) = split(item.clone(), Tick(50), 25.0, Bpm(120.0)).unwrap();
         assert_eq!(
             left,
             Item::Clip {
@@ -161,5 +154,32 @@ mod tests {
             (right_audio.fade_in, right_audio.fade_out),
             (Tick::ZERO, Tick(15))
         );
+    }
+
+    #[test]
+    fn a_split_note_keeps_its_bend_on_both_sides() {
+        let mut note = Note {
+            id: studio_core::NoteId(1),
+            start: Tick(10),
+            length: Tick(100),
+            key: 60,
+            velocity: 0.8,
+            pan: 0.0,
+            muted: false,
+            expr: Default::default(),
+        };
+        crate::piano_roll::curve_lane::draw(&mut note, ExpressionKind::Bend, Tick(10), 0.0);
+        crate::piano_roll::curve_lane::draw(&mut note, ExpressionKind::Bend, Tick(110), 10.0);
+        let (left, right) = split(Item::Note(note), Tick(50), 1.0, Bpm(120.0)).unwrap();
+        let bend = |item: Item| match item {
+            Item::Note(note) => note.expr.curves.unwrap().bend.clone(),
+            Item::Clip { .. } => unreachable!("notes stay notes"),
+        };
+        let point = |at, value| CurvePoint {
+            at: Tick(at),
+            value,
+        };
+        assert_eq!(bend(left), [point(0, 0.0), point(40, 4.0)]);
+        assert_eq!(bend(right), [point(0, 4.0), point(60, 10.0)]);
     }
 }

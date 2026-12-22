@@ -106,6 +106,7 @@ impl ProcessorFactory for PadsFactory {
             controller: Box::new(BlobController {
                 params,
                 blob: state.blob.clone(),
+                overview: None,
             }),
         })
     }
@@ -145,6 +146,7 @@ impl Pads {
 
     fn note_on(&mut self, note: NoteEvent) {
         let velocity = f64::from(note.velocity.clamp(0.0, 1.0));
+        let detune = cents_ratio(note.fine_pitch);
         for pad in 0..self.samples.len() {
             let layers = self.samples[pad].len();
             if layers == 0 || self.field(pad, KEY) as u8 != note.key {
@@ -161,7 +163,7 @@ impl Pads {
             }
             let layer = ((velocity * layers as f64) as usize).min(layers - 1);
             let sample = &self.samples[pad][layer];
-            let step = sample.rate / self.rate * ratio(self.field(pad, TUNE));
+            let step = sample.rate / self.rate * ratio(self.field(pad, TUNE)) * detune;
             let end = sample.frames.len();
             let gain = self.field(pad, GAIN) * velocity;
             let [left, right] = balance(self.field(pad, PAN));
@@ -185,7 +187,7 @@ impl Segmented for Pads {
             }
             EventKind::AllNotesOff => self.voices.release(None),
             EventKind::Param { id, value } => self.set_param(id, value),
-            EventKind::NoteOff(_) | EventKind::PitchBend { .. } => {}
+            EventKind::NoteOff(_) | EventKind::PitchBend { .. } | EventKind::NoteExpression(_) => {}
         }
     }
 

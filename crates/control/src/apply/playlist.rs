@@ -2,20 +2,24 @@
 
 use std::path::Path;
 
+use studio_core::time::frames_per_tick;
 use studio_core::{
-    AudioClipParams, Bpm, CENTS_PER_SEMITONE, CLIP_PITCH_CENTS_MAX, CLIP_PITCH_CENTS_MIN, Channel,
-    ChannelField, ChannelKind, Clip, ClipId, ClipSource, ClipStretch, Edit, EditError, LoopRegion,
+    AudioClipParams, Bpm, CENTS_PER_SEMITONE, CLIP_GAIN_MILLIBELS_MAX, CLIP_GAIN_MILLIBELS_MIN,
+    CLIP_PITCH_CENTS_MAX, CLIP_PITCH_CENTS_MIN, Channel, ChannelField, ChannelId, ChannelKind,
+    ChopGrid, Clip, ClipId, ClipSource, ClipStretch, Edit, EditError, LoopRegion, MILLIBELS_PER_DB,
     MarkerField, MarkerId, MixerTrackIndex, PlaylistTrackField, PlaylistTrackId, Project,
-    STRETCH_RATIO_MAX, STRETCH_RATIO_MIN, Tick,
+    STRETCH_RATIO_MAX, STRETCH_RATIO_MIN, Tick, TimeSignature, chop_clip,
 };
 
 use super::samples::{audio_length, sample_for};
 use super::types::{AudioProbes, Built};
 use super::validate;
 use crate::command::{ClipMove, ClipResize, PatternClipSpec, PlaylistTrackSetting};
-use crate::config::{CLIPS_FIELD, RESIZES_FIELD};
+use crate::config::{
+    CLIPS_FIELD, MOVES_FIELD, NO_MARKER_SIGNATURE, RESIZES_FIELD, SIGNATURE_SEPARATOR,
+};
 use crate::error::{ControlError, Invalid};
-use crate::model::{ClipStretchSpec, FadeCurveSpec};
+use crate::model::{ClipStretchSpec, FadeCurveSpec, StretchModeSpec};
 use crate::query::clip_summary;
 use crate::view::{ClipSourceView, Response};
 
@@ -54,8 +58,24 @@ pub(super) fn set_track(
         PlaylistTrackSetting::Color(color) => PlaylistTrackField::Color(color),
         PlaylistTrackSetting::Muted(muted) => PlaylistTrackField::Muted(muted),
         PlaylistTrackSetting::Mode(mode) => PlaylistTrackField::Mode(mode.into()),
+        PlaylistTrackSetting::MuteLocked(locked) => PlaylistTrackField::MuteLocked(locked),
+        PlaylistTrackSetting::Icon(icon) => PlaylistTrackField::Icon(icon.into()),
+        PlaylistTrackSetting::Grouped(grouped) => PlaylistTrackField::Grouped(grouped),
     };
     Ok(Built::done(vec![Edit::SetPlaylistTrack { id, field }]))
+}
+
+pub(super) fn auto_name_track(
+    project: &Project,
+    id: PlaylistTrackId,
+) -> Result<Built, ControlError> {
+    Ok(Built::done(studio_core::auto_name_playlist_track(
+        project, id,
+    )?))
+}
+
+pub(super) fn solo_track(project: &Project, id: PlaylistTrackId) -> Result<Built, ControlError> {
+    Ok(Built::done(studio_core::solo_playlist_track(project, id)?))
 }
 
 pub(super) fn place_patterns(
@@ -72,6 +92,7 @@ pub(super) fn place_patterns(
             }
             None => pattern.length_ticks(project.time_signature),
         };
+        validate::song_end(spec.start, length).map_err(|error| error.at(CLIPS_FIELD, index))?;
         clips.push(Clip {
             id: project.allocate_clip_id(),
             track: spec.track,
@@ -147,6 +168,7 @@ pub(super) fn place_audio(
             audio_length(project, path, probes)?
         }
     };
+    validate::song_end(start, length)?;
     let mut edits = Vec::new();
     let (channel, sample) = audio_channel(project, path, route, &mut edits)?;
     let clip = Clip {
@@ -173,10 +195,12 @@ pub(super) fn place_audio(
 
 pub(super) fn move_clips(project: &Project, moves: &[ClipMove]) -> Result<Built, ControlError> {
     let mut clips = Vec::with_capacity(moves.len());
-    for movement in moves {
+    for (index, movement) in moves.iter().enumerate() {
         let mut clip = *project
             .clip(movement.clip)
             .ok_or(studio_core::EditError::ClipNotFound(movement.clip))?;
+        validate::song_end(movement.start, clip.length)
+            .map_err(|error| error.at(MOVES_FIELD, index))?;
         clip.start = movement.start;
         if let Some(track) = movement.track {
             validate::track(project, track)?;
@@ -198,6 +222,8 @@ pub(super) fn resize_clips(
             .ok_or(studio_core::EditError::ClipNotFound(resize.clip))?;
         clip.length =
             validate::length(resize.length).map_err(|error| error.at(RESIZES_FIELD, index))?;
+        validate::song_end(clip.start, clip.length)
+            .map_err(|error| error.at(RESIZES_FIELD, index))?;
         clips.push(clip);
     }
     Ok(Built::done(vec![Edit::ReplaceClips { clips }]))
@@ -227,6 +253,70 @@ pub(super) fn make_unique(project: &mut Project, ids: &[ClipId]) -> Result<Built
         .map(clip_summary)
         .collect();
     Ok(Built::new(edits, Response::ClipsMadeUnique { clips }))
+}
+
+/// FL's clip menu Chop. An audio clip's pieces advance through the sample
+/// at the file's own sample rate, since `offset_frames` counts sample frames.
+pub(super) fn chop_clips(
+    project: &mut Project,
+    ids: &[ClipId],
+    grid: ChopGrid,
+    probes: &AudioProbes,
+) -> Result<Built, ControlError> {
+    let every = grid.ticks(project.time_signature);
+    let tempo = project.tempo;
+    let mut replaced = Vec::new();
+    let mut added = Vec::new();
+    let mut summaries = Vec::new();
+    for id in ids {
+        let clip = *project.clip(*id).ok_or(EditError::ClipNotFound(*id))?;
+        let frames_per_tick = match clip.source {
+            ClipSource::Audio { channel, .. } => sample_rate_of(project, channel, probes)?
+                .map_or(1.0, |rate| frames_per_tick(rate, tempo)),
+            _ => 1.0,
+        };
+        let mut pieces = chop_clip(clip, every, frames_per_tick, tempo).into_iter();
+        let Some(first) = pieces.next() else {
+            continue;
+        };
+        replaced.push(first);
+        summaries.push(clip_summary(&first));
+        for mut piece in pieces {
+            piece.id = project.allocate_clip_id();
+            added.push(piece);
+            summaries.push(clip_summary(&piece));
+        }
+    }
+    if added.is_empty() {
+        return Err(Invalid::NothingToChop.into());
+    }
+    let edits = vec![
+        Edit::ReplaceClips { clips: replaced },
+        Edit::AddClips { clips: added },
+    ];
+    Ok(Built::new(
+        edits,
+        Response::ClipsChopped { clips: summaries },
+    ))
+}
+
+/// The sample rate of the file an audio clip channel plays, if it has one.
+pub(crate) fn sample_rate_of(
+    project: &Project,
+    channel: ChannelId,
+    probes: &AudioProbes,
+) -> Result<Option<u32>, ControlError> {
+    let Some(ChannelKind::AudioClip { sample }) = project.channel(channel).map(|c| &c.kind) else {
+        return Ok(None);
+    };
+    let Some(path) = project.sample(*sample).map(|sample| sample.path.clone()) else {
+        return Ok(None);
+    };
+    let info = match probes.get(&path) {
+        Some(info) => info.clone(),
+        None => studio_media::probe_info(&path)?,
+    };
+    Ok(Some(info.sample_rate))
 }
 
 pub(super) fn set_source(
@@ -287,6 +377,9 @@ pub(super) struct StretchChange {
     pub(super) resize: bool,
     pub(super) reverse: Option<bool>,
     pub(super) varispeed: Option<bool>,
+    pub(super) stretch_mode: Option<StretchModeSpec>,
+    pub(super) source_bpm: Option<f64>,
+    pub(super) follow_tempo: Option<bool>,
 }
 
 fn audio_clip(project: &Project, id: ClipId) -> Result<(Clip, AudioClipParams), ControlError> {
@@ -362,7 +455,7 @@ pub(super) fn set_stretch(
         audio.pitch_cents = i16::try_from(total).map_err(|_| Invalid::ClipPitch(total))?;
     }
     if let Some(stretch) = change.stretch {
-        audio.stretch = match stretch {
+        audio.set_stretch(match stretch {
             ClipStretchSpec::Off => ClipStretch::Off,
             ClipStretchSpec::Ratio { ratio } => {
                 let range = STRETCH_RATIO_MIN..=STRETCH_RATIO_MAX;
@@ -374,13 +467,24 @@ pub(super) fn set_stretch(
             ClipStretchSpec::Tempo { source_bpm } => {
                 ClipStretch::from_source_tempo(Bpm(validate::tempo(source_bpm)?))
             }
-        };
+        });
+    }
+    if let Some(bpm) = change.source_bpm {
+        audio.set_source_bpm(Bpm(validate::tempo(bpm)?));
+    }
+    if let Some(follow) = change.follow_tempo
+        && !audio.set_follow_tempo(follow)
+    {
+        return Err(Invalid::NoSourceTempo(id.0).into());
     }
     if let Some(reverse) = change.reverse {
         audio.reverse = reverse;
     }
     if let Some(varispeed) = change.varispeed {
         audio.varispeed = varispeed;
+    }
+    if let Some(mode) = change.stretch_mode {
+        audio.stretch_mode = mode.into();
     }
     let after = audio.time_ratio(project.tempo);
     if change.resize && after != before {
@@ -390,6 +494,33 @@ pub(super) fn set_stretch(
         audio.fade_out = audio.fade_out.min(clip.length);
     }
     Ok(with_audio(clip, audio))
+}
+
+pub(super) fn set_gain(project: &Project, id: ClipId, gain_db: f32) -> Result<Built, ControlError> {
+    let (clip, mut audio) = audio_clip(project, id)?;
+    let millibels = gain_db * MILLIBELS_PER_DB;
+    let range = f32::from(CLIP_GAIN_MILLIBELS_MIN)..=f32::from(CLIP_GAIN_MILLIBELS_MAX);
+    if !millibels.is_finite() || !range.contains(&millibels) {
+        return Err(Invalid::ClipGain(gain_db).into());
+    }
+    audio.gain_millibels = millibels.round() as i16;
+    Ok(with_audio(clip, audio))
+}
+
+pub(super) fn set_muted(
+    project: &Project,
+    ids: &[ClipId],
+    muted: bool,
+) -> Result<Built, ControlError> {
+    let clips = ids
+        .iter()
+        .map(|&id| {
+            let mut clip = *project.clip(id).ok_or(EditError::ClipNotFound(id))?;
+            clip.muted = muted;
+            Ok(clip)
+        })
+        .collect::<Result<Vec<_>, ControlError>>()?;
+    Ok(Built::done(vec![Edit::ReplaceClips { clips }]))
 }
 
 pub(super) fn add_marker(project: &mut Project, at: Tick, name: Option<String>) -> Built {
@@ -415,15 +546,41 @@ pub(super) fn set_marker(
     id: MarkerId,
     name: Option<String>,
     at: Option<Tick>,
+    action: Option<crate::model::MarkerActionSpec>,
+    signature: Option<&str>,
 ) -> Result<Built, ControlError> {
     check_marker(project, id)?;
+    let signature = signature.map(marker_signature).transpose()?;
     let edits = name
         .map(MarkerField::Name)
         .into_iter()
         .chain(at.map(MarkerField::At))
+        .chain(action.map(|action| MarkerField::Action(action.into())))
+        .chain(signature.map(MarkerField::Signature))
         .map(|field| Edit::SetMarker { id, field })
         .collect();
     Ok(Built::done(edits))
+}
+
+/// A marker time signature written as "3/4", or none for "none".
+fn marker_signature(text: &str) -> Result<Option<TimeSignature>, ControlError> {
+    let text = text.trim();
+    if text.eq_ignore_ascii_case(NO_MARKER_SIGNATURE) {
+        return Ok(None);
+    }
+    let parse = |part: &str| part.trim().parse::<u8>().unwrap_or(0);
+    let (numerator, denominator) = text
+        .split_once(SIGNATURE_SEPARATOR)
+        .map_or((0, 0), |(n, d)| (parse(n), parse(d)));
+    let signature = TimeSignature {
+        numerator,
+        denominator,
+    };
+    if signature.is_valid() {
+        Ok(Some(signature))
+    } else {
+        Err(Invalid::TimeSignature(numerator, denominator).into())
+    }
 }
 
 pub(super) fn delete_marker(project: &Project, id: MarkerId) -> Result<Built, ControlError> {
@@ -439,6 +596,7 @@ pub(super) fn set_loop_region(start: Tick, end: Tick) -> Result<Built, ControlEr
         }
         .into());
     }
+    validate::song_end(end, Tick::ZERO)?;
     let region = LoopRegion::between(start, end);
     Ok(Built::done(vec![Edit::SetLoopRegion { region }]))
 }

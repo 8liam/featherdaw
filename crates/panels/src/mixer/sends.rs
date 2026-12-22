@@ -2,7 +2,7 @@
 
 use gpui::component::{
     Sizable as _,
-    button::{Button, ButtonVariants as _},
+    button::ButtonVariants as _,
     menu::{DropdownMenu as _, PopupMenuItem},
 };
 use gpui::{
@@ -10,7 +10,8 @@ use gpui::{
     prelude::FluentBuilder as _, px,
 };
 use studio_core::{
-    DEFAULT_MIXER_SEND_LEVEL, MIXER_SEND_LEVEL_MAX, MixerSend, MixerTrackIndex, Project,
+    AutomationTarget, DEFAULT_MIXER_SEND_LEVEL, LinkAction, LinkTarget, MIXER_SEND_LEVEL_MAX,
+    MixerSend, MixerTrackIndex, Project,
 };
 use studio_state::AppState;
 use studio_ui::TooltipExt as _;
@@ -168,7 +169,7 @@ fn send_row(
         .child(div().flex_1().min_w_0().truncate().text_xs().child(name))
         .child(level_knob(from, to, send.level))
         .child(
-            Button::new("remove-send")
+            studio_ui::button("remove-send")
                 .xsmall()
                 .ghost()
                 .child(
@@ -200,6 +201,13 @@ fn level_knob(from: MixerTrackIndex, to: MixerTrackIndex, level: f32) -> Knob {
             });
         })
         .on_commit(move |value, _, cx| set_send(from, to, send_level(value), cx))
+        .context_action(crate::automation_menu::automation_action(
+            crate::automation_menu::CREATE_AUTOMATION,
+            AutomationTarget::SendLevel { track: from, to },
+        ))
+        .context_action(crate::automation_menu::link_action(LinkTarget::Action(
+            LinkAction::MixerSend { track: from, to },
+        )))
 }
 
 fn send_level(normalized: f32) -> f32 {
@@ -207,7 +215,7 @@ fn send_level(normalized: f32) -> f32 {
 }
 
 fn add_send_button(from: MixerTrackIndex, colors: ThemeColors) -> impl IntoElement {
-    Button::new("add-send")
+    studio_ui::button("add-send")
         .xsmall()
         .w_full()
         .child(

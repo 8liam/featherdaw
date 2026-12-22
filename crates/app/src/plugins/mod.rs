@@ -8,4 +8,5 @@ mod launch;
 mod plugins;
 mod types;
 
+pub(crate) use plugins::set_sandbox_default;
 pub(crate) use types::PluginLibrary;

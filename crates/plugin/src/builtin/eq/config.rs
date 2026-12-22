@@ -4,6 +4,9 @@
 pub const EQ_ID: &str = "openstudio.eq";
 /// Menu name.
 pub(super) const NAME: &str = "Equalizer";
+/// Filter state under this is zeroed after each block, so a silent tail
+/// never reaches the f32 output as a denormal.
+pub(super) const FLUSH: f64 = 1e-20;
 
 /// What a band does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

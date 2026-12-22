@@ -28,6 +28,7 @@ studio-panels.workspace = true
 studio-hosting.workspace = true
 studio-host-common.workspace = true
 studio-control.workspace = true
+studio-media.workspace = true
 gpui.workspace = true
 tempfile.workspace = true
 anyhow.workspace = true
@@ -48,6 +49,10 @@ workspace = true
 
 [dev-dependencies]
 serde_json.workspace = true
+studio-engine = { workspace = true, features = ["test-support"] }
 gpui = { workspace = true, features = ["test-support"] }
-studio-media.workspace = true
 studio-utils = { workspace = true, features = ["test-support"] }
+
+[[bench]]
+name = "dense_demo"
+harness = false

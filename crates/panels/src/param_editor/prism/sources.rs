@@ -65,6 +65,7 @@ fn sources(view: &View<'_>, selected: SourceTab, cx: &mut Context<ParamEditor>) 
                 &label,
                 tab == selected,
                 SOURCE_TAB_WIDTH,
+                view.theme,
             )
             .h(px(TAB_HEIGHT))
             .on_click(cx.listener(move |this, _, _, cx| {
@@ -76,11 +77,11 @@ fn sources(view: &View<'_>, selected: SourceTab, cx: &mut Context<ParamEditor>) 
         SourceTab::Env(index) => envelope(view, ENVELOPES.get(index).copied().unwrap_or_default()),
         SourceTab::Lfo(index) => lfo(view, &lfo_prefix(index)),
         SourceTab::Velo => row()
-            .child(caption(VELOCITY_TITLE))
+            .child(caption(view.palette, VELOCITY_TITLE))
             .child(knob_cell(view, VELOCITY, LABEL_VELOCITY))
             .into_any_element(),
         SourceTab::Note => row()
-            .child(caption(NOTE_TITLE))
+            .child(caption(view.palette, NOTE_TITLE))
             .children(
                 FILTERS
                     .iter()
@@ -98,9 +99,9 @@ fn sources(view: &View<'_>, selected: SourceTab, cx: &mut Context<ParamEditor>) 
         .gap(px(CELL_GAP))
         .p(px(PADDING))
         .rounded(px(CORNER))
-        .bg(PALETTE.strip)
+        .bg(view.palette.strip)
         .border_1()
-        .border_color(PALETTE.border)
+        .border_color(view.palette.border)
         .child(strip_tabs)
         .child(body)
         .into_any_element()
@@ -112,6 +113,7 @@ fn envelope(view: &View<'_>, prefix: &str) -> AnyElement {
     let time = |stage: &str| view.value(&field(prefix, stage)).unwrap_or_default();
     let [attack, hold, decay, sustain, release] = ENVELOPE_STAGES.map(|(stage, _)| time(stage));
     let graph = draw::curve(
+        view.palette,
         envelope_curve(EnvelopeShape {
             attack,
             hold,
@@ -151,7 +153,7 @@ fn lfo(view: &View<'_>, prefix: &str) -> AnyElement {
     let shape = view
         .param(&name(SHAPE))
         .map_or(0, |param| choice_index(param, view.value_of(param)));
-    let graph = draw::curve(lfo_curve(shape, CURVE_POINTS), SOURCE_DISPLAY);
+    let graph = draw::curve(view.palette, lfo_curve(shape, CURVE_POINTS), SOURCE_DISPLAY);
     let rate = row()
         .items_center()
         .child(choice_cell(view, &name(SHAPE), MOD_CHOICE_WIDTH))

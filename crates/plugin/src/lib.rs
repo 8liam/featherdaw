@@ -2,6 +2,7 @@
 //! state, the registry of processor kinds, and the built-in processors.
 
 pub mod builtin;
+pub mod chain;
 pub mod config;
 mod error;
 pub mod layout;

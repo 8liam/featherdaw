@@ -11,8 +11,8 @@ use std::path::{Path, PathBuf};
 
 use studio_core::{Channel, ChannelKind, EffectSlot, Project, SampleRef};
 use studio_plugin::builtin::{
-    ATLAS_ID, AtlasPatch, AtlasState, CONVOLVER_ID, ImpulseSettings, PRISM_ID, PrismWavetables,
-    SAMPLER_ID,
+    ATLAS_ID, AtlasPatch, AtlasState, CONVOLVER_ID, FILAMENT_ID, GRAIN_ID, ImpulseSettings,
+    PRISM_ID, PrismWavetables, SAMPLER_ID, WAVETABLE_ID, WEAVE_ID,
 };
 use studio_plugin::{ProcessorConfig, ProcessorId, StateBlob};
 use zip::ZipArchive;
@@ -80,6 +80,28 @@ fn project(root: &Path) -> (Project, PathBuf) {
         processor(
             SAMPLER_ID,
             StateBlob(kick.to_string_lossy().into_owned().into_bytes()),
+        ),
+    ));
+    let picture = root.join("lib/ridge.png");
+    write(&picture, b"ridge");
+    let filament = project.allocate_channel_id();
+    project.channels.push(Channel::instrument(
+        filament,
+        "Filament",
+        processor(
+            FILAMENT_ID,
+            StateBlob(picture.to_string_lossy().into_owned().into_bytes()),
+        ),
+    ));
+    let grains = root.join("lib/grains.wav");
+    write(&grains, b"grains");
+    let grain = project.allocate_channel_id();
+    project.channels.push(Channel::instrument(
+        grain,
+        "Grain Cloud",
+        processor(
+            GRAIN_ID,
+            StateBlob(grains.to_string_lossy().into_owned().into_bytes()),
         ),
     ));
     let mut atlas = AtlasState::default();
@@ -153,8 +175,10 @@ fn package_bundles_files_and_reopens_from_its_own_folder() {
             "patches/piano/piano/piano.sfz",
             "patches/piano/piano/samples/c4.wav",
             "patches/piano/shared/pad.wav",
+            "samples/grains.wav",
             "samples/kick (2).wav",
             "samples/kick.wav",
+            "samples/ridge.png",
             "song.osp",
         ]
     );
@@ -164,7 +188,7 @@ fn package_bundles_files_and_reopens_from_its_own_folder() {
     // its old path.
     let packaged = packaged_project(&zip, "song.osp");
     let paths = refs(&packaged);
-    assert_eq!(paths.len(), 6, "{paths:?}");
+    assert_eq!(paths.len(), 8, "{paths:?}");
     for path in &paths {
         assert!(path.is_relative() || *path == missing, "{}", path.display());
     }
@@ -320,7 +344,7 @@ fn unpack_needs_one_project_and_an_empty_folder() {
 }
 
 #[test]
-fn prism_wavetable_refs_cover_each_oscillator() {
+fn wavetable_refs_cover_each_oscillator() {
     let mut project = Project::new_default();
     let tables = PrismWavetables {
         a: Some("/lib/a.wav".to_owned()),
@@ -335,8 +359,8 @@ fn prism_wavetable_refs_cover_each_oscillator() {
     let shared = project.allocate_channel_id();
     project.channels.push(Channel::instrument(
         shared,
-        "Prism shared",
-        processor(PRISM_ID, StateBlob(b"/lib/shared.wav".to_vec())),
+        "Wavetable shared",
+        processor(WAVETABLE_ID, StateBlob(b"/lib/shared.wav".to_vec())),
     ));
     assert_eq!(
         refs(&project),
@@ -369,4 +393,24 @@ fn prism_wavetable_refs_cover_each_oscillator() {
     let moved = blob(count - 1);
     assert_eq!(moved.a, Some(moved_path("shared.wav")));
     assert_eq!(moved.b, moved.a);
+}
+
+#[test]
+fn files_of_plugins_inside_a_chain_are_found_and_moved() {
+    let mut project = Project::new_default();
+    let mut config = ProcessorConfig::new(ProcessorId::new(WEAVE_ID));
+    let sampler = processor(SAMPLER_ID, StateBlob(b"/lib/kick.wav".to_vec()));
+    let chain = config.state.chain.as_mut().unwrap();
+    let node = chain.add_plugin(sampler, [0.0; 2]).unwrap();
+    let slot = project.allocate_effect_slot_id();
+    project.mixer.tracks[1]
+        .effects
+        .push(EffectSlot::new(slot, config));
+    assert_eq!(refs(&project), [PathBuf::from("/lib/kick.wav")]);
+    map_file_refs(&mut project, |_, _| Some(PathBuf::from("/new/kick.wav")));
+    let key = studio_core::ProcessorKey::EffectNode { slot, node };
+    assert_eq!(
+        project.processor(key).unwrap().state.blob.0,
+        b"/new/kick.wav"
+    );
 }

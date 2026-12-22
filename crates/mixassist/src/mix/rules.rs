@@ -92,16 +92,19 @@ pub(super) fn ducked(project: &Project, source: MixerTrackIndex, target: MixerTr
             .iter()
             .any(|c| c.id == *channel && path.contains(&c.mixer_track)),
         AutomationTarget::Processor {
-            owner: ProcessorKey::Channel(channel),
+            owner: ProcessorKey::Channel(channel) | ProcessorKey::ChannelNode { channel, .. },
             ..
         } => project
             .channels
             .iter()
             .any(|c| c.id == *channel && path.contains(&c.mixer_track)),
+        // A send into the path feeds it, so turning that send down ducks.
+        AutomationTarget::SendLevel { to, .. } => path.contains(to),
         AutomationTarget::Processor {
-            owner: ProcessorKey::Effect(slot),
+            owner: ProcessorKey::Effect(slot) | ProcessorKey::EffectNode { slot, .. },
             ..
-        } => project
+        }
+        | AutomationTarget::EffectSlot { slot, .. } => project
             .effect_position(*slot)
             .is_some_and(|(track, _)| path.contains(&track)),
         AutomationTarget::Tempo => false,

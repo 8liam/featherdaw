@@ -51,10 +51,12 @@ impl FactoryPreset {
             .get(&id)
             .ok_or_else(|| PresetError::UnknownProcessor(self.processor.to_owned()))?;
         let blob = self.blob();
+        let chain = super::weave::chain_for(self, registry)?.map(Box::new);
         let instance = factory
             .create(&ProcessorState {
                 params: Vec::new(),
                 blob: blob.clone(),
+                chain: chain.clone(),
             })
             .map_err(|error| PresetError::InvalidState {
                 processor: self.processor.to_owned(),
@@ -92,7 +94,12 @@ impl FactoryPreset {
             self.name,
             ProcessorConfig {
                 processor: id,
-                state: ProcessorState { params, blob },
+                state: ProcessorState {
+                    params,
+                    blob,
+                    chain,
+                },
+                sandbox: None,
             },
         ))
     }
@@ -126,11 +133,29 @@ pub fn factory_entries() -> impl Iterator<Item = &'static FactoryPreset> {
         .chain(super::grain::GRAIN_PRESETS)
         .chain(super::stepbass::STEPBASS_PRESETS)
         .chain(super::thump::THUMP_PRESETS)
+        .chain(super::tines::TINES_PRESETS)
+        .chain(super::drawbar::DRAWBAR_PRESETS)
+        .chain(super::bellwood::BELLWOOD_PRESETS)
         .chain(super::xenology::XENOLOGY_PRESETS)
+        .chain(super::wavetable::WAVETABLE_PRESETS)
+        .chain(super::filament::FILAMENT_PRESETS)
         .chain(super::bank::BANK)
         .chain(super::underground::UNDERGROUND)
         .chain(super::underground::GATES)
         .chain(super::character::CHARACTER)
+        .chain(super::fx_pack::FX_PACK)
+        .chain(super::vocal_pack::VOCAL_PACK)
+        .chain(super::reverb_pack::REVERB_PACK)
+        .chain(super::vocoder::VOCODER_PRESETS)
+        .chain(super::genre_pack::GENRE_PACK)
+        .chain(super::stutter::STUTTER_PRESETS)
+        .chain(super::slackline::SLACKLINE_PRESETS)
+        .chain(
+            super::weave::WEAVE_PRESETS
+                .iter()
+                .map(|woven| &woven.preset),
+        )
+        .chain(super::motion_pack::MOTION_PACK)
         .chain(
             super::atlas::ATLAS_PRESETS
                 .iter()
@@ -154,8 +179,29 @@ pub fn find_factory_preset(id: &str) -> Option<&'static FactoryPreset> {
 /// Builds one factory preset against the built-in processors. Factory
 /// presets only name built-ins, so no host registry is needed.
 pub fn build_factory_preset(entry: &FactoryPreset) -> Result<Preset, PresetError> {
+    entry.build(builtins())
+}
+
+fn builtins() -> &'static Registry {
     static BUILTINS: OnceLock<Registry> = OnceLock::new();
-    entry.build(BUILTINS.get_or_init(Registry::with_builtins))
+    BUILTINS.get_or_init(Registry::with_builtins)
+}
+
+/// The display name of a built-in processor, or `None` for a hosted plugin
+/// or an unknown id.
+pub fn builtin_name(id: &ProcessorId) -> Option<&'static str> {
+    Some(builtins().get(id)?.info().name.as_str())
+}
+
+/// The parameters of a built-in processor set up as `config`, or `None`
+/// when `config` names no built-in or the built-in refuses its state.
+/// Hosted plugins need the host's registry and are never found here.
+pub fn builtin_params(config: &ProcessorConfig) -> Option<Vec<crate::param::ParamDescriptor>> {
+    let instance = builtins()
+        .get(&config.processor)?
+        .create(&config.state)
+        .ok()?;
+    Some(instance.controller.params().to_vec())
 }
 
 pub(super) const fn synth(
@@ -1030,6 +1076,120 @@ const TABLE: &[FactoryPreset] = &[
         ],
     ),
     effect(
+        MULTIBAND_ID,
+        "Effects/Multiband Dynamics",
+        "Over the Top",
+        &[
+            ("Output", -6.0),
+            ("Crossover 1", 90.0),
+            ("Crossover 2", 2500.0),
+            ("Ceiling", -0.5),
+            ("Depth", 0.6),
+            ("Band 1 Threshold", -34.0),
+            ("Band 1 Ratio", 20.0),
+            ("Band 1 Attack", 48.0),
+            ("Band 1 Release", 280.0),
+            ("Band 1 Gain", 8.0),
+            ("Band 1 Upward", 0.75),
+            ("Band 1 Up Threshold", -41.0),
+            ("Band 2 Threshold", -30.0),
+            ("Band 2 Ratio", 20.0),
+            ("Band 2 Attack", 22.0),
+            ("Band 2 Release", 280.0),
+            ("Band 2 Gain", 5.0),
+            ("Band 2 Upward", 0.75),
+            ("Band 2 Up Threshold", -42.0),
+            ("Band 3 Threshold", -35.0),
+            ("Band 3 Ratio", 20.0),
+            ("Band 3 Attack", 13.0),
+            ("Band 3 Release", 130.0),
+            ("Band 3 Gain", 8.0),
+            ("Band 3 Upward", 0.75),
+            ("Band 3 Up Threshold", -41.0),
+        ],
+    ),
+    effect(
+        MULTIBAND_ID,
+        "Effects/Multiband Dynamics",
+        "Gentle Master",
+        &[
+            ("Bands", 4.0),
+            ("Crossover 1", 120.0),
+            ("Crossover 2", 800.0),
+            ("Crossover 3", 5000.0),
+            ("Ceiling", -1.0),
+            ("Band 1 Threshold", -20.0),
+            ("Band 1 Ratio", 1.8),
+            ("Band 1 Attack", 40.0),
+            ("Band 1 Release", 250.0),
+            ("Band 1 Knee", 12.0),
+            ("Band 2 Threshold", -20.0),
+            ("Band 2 Ratio", 1.5),
+            ("Band 2 Attack", 30.0),
+            ("Band 2 Release", 200.0),
+            ("Band 2 Knee", 12.0),
+            ("Band 3 Threshold", -22.0),
+            ("Band 3 Ratio", 1.5),
+            ("Band 3 Attack", 20.0),
+            ("Band 3 Release", 160.0),
+            ("Band 3 Knee", 12.0),
+            ("Band 4 Threshold", -24.0),
+            ("Band 4 Ratio", 1.6),
+            ("Band 4 Attack", 10.0),
+            ("Band 4 Release", 120.0),
+            ("Band 4 Knee", 12.0),
+            ("Band 4 Gain", 0.5),
+        ],
+    ),
+    effect(
+        MULTIBAND_ID,
+        "Effects/Multiband Dynamics",
+        "Vocal De-Harsh",
+        &[
+            ("Bands", 4.0),
+            ("Crossover 1", 250.0),
+            ("Crossover 2", 2200.0),
+            ("Crossover 3", 5500.0),
+            ("Lookahead", 2.0),
+            ("Band 1 Bypass", 1.0),
+            ("Band 2 Bypass", 1.0),
+            ("Band 3 Threshold", -30.0),
+            ("Band 3 Ratio", 4.0),
+            ("Band 3 Attack", 1.5),
+            ("Band 3 Release", 60.0),
+            ("Band 3 Knee", 8.0),
+            ("Band 4 Threshold", -34.0),
+            ("Band 4 Ratio", 2.5),
+            ("Band 4 Attack", 0.8),
+            ("Band 4 Release", 50.0),
+            ("Band 4 Knee", 8.0),
+        ],
+    ),
+    effect(
+        MULTIBAND_ID,
+        "Effects/Multiband Dynamics",
+        "808 Tame",
+        &[
+            ("Crossover 1", 90.0),
+            ("Crossover 2", 400.0),
+            ("Lookahead", 4.0),
+            ("Band 1 Threshold", -18.0),
+            ("Band 1 Ratio", 6.0),
+            ("Band 1 Attack", 15.0),
+            ("Band 1 Release", 180.0),
+            ("Band 1 Knee", 6.0),
+            ("Band 1 Gain", 1.0),
+            ("Band 2 Threshold", -24.0),
+            ("Band 2 Ratio", 4.0),
+            ("Band 2 Attack", 8.0),
+            ("Band 2 Release", 140.0),
+            ("Band 2 Upward", 0.25),
+            ("Band 2 Up Threshold", -36.0),
+            ("Band 2 Gain", 1.5),
+            ("Band 3 Bypass", 1.0),
+        ],
+    ),
+    effect(
         TRISQUASH_ID,
         "Effects/Tri-Squash",
         "Lead Squash",
@@ -1152,6 +1312,23 @@ const TABLE: &[FactoryPreset] = &[
             ("Speed", 120.0),
             ("Humanize", 0.7),
         ],
+    ),
+    effect(
+        PITCH_CORRECTOR_ID,
+        "Effects/Pitch Corrector",
+        "Live Vocal Monitor",
+        &[
+            ("Scale", 1.0),
+            ("Speed", 15.0),
+            ("Humanize", 0.3),
+            ("Low latency", 1.0),
+        ],
+    ),
+    effect(
+        PITCH_CORRECTOR_ID,
+        "Effects/Pitch Corrector",
+        "MIDI Melody",
+        &[("Target", 1.0), ("Speed", 10.0), ("Humanize", 0.2)],
     ),
     effect(
         PITCH_SHIFTER_ID,

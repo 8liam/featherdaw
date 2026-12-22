@@ -98,6 +98,61 @@ fn song_mode_stops_at_the_end() {
 }
 
 #[test]
+fn song_mode_loops_over_the_time_selection() {
+    // Notes at 24 and 120; the selection 96..192 holds only the second.
+    let mut looped = song(vec![note(24, 24, 0), note(120, 24, 0)]);
+    looped.loop_region = studio_core::LoopRegion::between(Tick(96), Tick(192));
+    let mut rig = Rig::new(looped);
+    rig.send(EngineCommand::SetPlayMode(PlayMode::Song));
+    rig.send(EngineCommand::Play);
+    let pass = 96 * TICK;
+    let out = rig.left(192 * TICK + pass * 2 + pass / 2);
+    assert!(out[24 * TICK] > 0.1, "plays up to the selection first");
+    // Each pass after the first lap starts at 96 and sounds the note at 120.
+    for lap in 0..2 {
+        let note = 192 * TICK + lap * pass + 24 * TICK;
+        assert!(out[note] > 0.1, "lap {lap}");
+    }
+    let state = rig.state();
+    assert!(state.playing, "a selection never ends the song");
+    assert!(state.playhead >= Tick(96) && state.playhead < Tick(192));
+}
+
+#[test]
+fn skip_markers_jump_and_pause_markers_stop_song_playback() {
+    use studio_core::{RenderMarker, RenderMarkerAction};
+    // Notes at 24 and 120; a skip at 48 jumps over the second to 144, and
+    // a pause at 168 stops there.
+    let mut marked = song(vec![note(24, 24, 0), note(120, 24, 0)]);
+    marked.markers = vec![
+        RenderMarker {
+            at: Tick(48),
+            action: RenderMarkerAction::Skip { to: Tick(144) },
+        },
+        RenderMarker {
+            at: Tick(168),
+            action: RenderMarkerAction::Pause,
+        },
+    ];
+    let mut rig = Rig::new(marked);
+    rig.send(EngineCommand::SetPlayMode(PlayMode::Song));
+    rig.send(EngineCommand::Play);
+    let out = rig.left(192 * TICK);
+    assert!(out[24 * TICK] > 0.1, "plays up to the skip");
+    // Unskipped, the note at 120 would sound here; skipped, this is after
+    // the pause.
+    let quiet = out[121 * TICK..140 * TICK].iter().all(|s| s.abs() < 0.1);
+    assert!(quiet, "the note at 120 is skipped");
+    let state = rig.state();
+    assert!(!state.playing, "the pause marker stops playback");
+    assert_eq!(state.playhead, Tick(168));
+    // Playing again starts from the pause marker without stopping at once.
+    rig.send(EngineCommand::Play);
+    rig.left(8 * TICK);
+    assert!(rig.state().playing);
+}
+
+#[test]
 fn a_pattern_repeats_inside_a_longer_clip() {
     let mut long = song(vec![note(24, 24, 0)]);
     long.clips[0].end = Tick(BAR * 2 + 48);
@@ -165,7 +220,7 @@ fn seeking_into_an_audio_clip_plays_it_once() {
     rig.send(EngineCommand::SetPosition(Tick(144)));
     rig.send(EngineCommand::Play);
     let before = rig.left(256);
-    assert!(before[0] > 0.1);
+    assert!(before[declick_frames(RATE) as usize] > 0.1);
     // A swap with the clip unchanged must not start a second voice.
     rig.send(EngineCommand::SwapSong(Box::new(audio_song())));
     let after = rig.left(256);
@@ -246,7 +301,10 @@ fn an_empty_song_does_not_hang() {
 #[test]
 fn count_in_plays_clicks_before_notes_or_the_recording_clock() {
     let mut rig = Rig::new(song(vec![note(0, 24, 0)]));
-    rig.send(EngineCommand::StartRecording { count_in: true });
+    rig.send(EngineCommand::StartRecording {
+        count_in_bars: 1,
+        loop_song: false,
+    });
     assert_eq!(first_sound(&rig.left(1)), Some(0));
     let state = rig.state();
     assert_eq!(state.playhead, Tick::ZERO);
@@ -264,7 +322,10 @@ fn count_in_plays_clicks_before_notes_or_the_recording_clock() {
 #[test]
 fn recording_clock_counts_loop_wraps_and_song_recording_keeps_running() {
     let mut rig = Rig::new(song(vec![]));
-    rig.send(EngineCommand::StartRecording { count_in: false });
+    rig.send(EngineCommand::StartRecording {
+        count_in_bars: 0,
+        loop_song: false,
+    });
     rig.left((BAR as usize + 6) * TICK);
     let state = rig.state();
     assert_eq!(state.playhead, Tick(6));
@@ -272,7 +333,10 @@ fn recording_clock_counts_loop_wraps_and_song_recording_keeps_running() {
     rig.send(EngineCommand::Stop);
     rig.send(EngineCommand::SetPlayMode(PlayMode::Song));
     rig.send(EngineCommand::SetPosition(Tick(BAR)));
-    rig.send(EngineCommand::StartRecording { count_in: false });
+    rig.send(EngineCommand::StartRecording {
+        count_in_bars: 0,
+        loop_song: false,
+    });
     rig.left(5 * TICK);
     let state = rig.state();
     assert!(state.playing);
@@ -313,12 +377,82 @@ fn count_in_lasts_one_bar_of_the_signature() {
         denominator: 4,
     };
     let mut rig = Rig::new(three_four);
-    rig.send(EngineCommand::StartRecording { count_in: true });
+    rig.send(EngineCommand::StartRecording {
+        count_in_bars: 1,
+        loop_song: false,
+    });
     // Three quarter-note clicks, then the transport starts on the next frame.
     rig.left(3 * 96 * TICK);
     assert!(!rig.state().playing);
     rig.left(1);
     assert!(rig.state().playing);
+}
+
+#[test]
+fn count_in_can_last_several_bars_with_an_accent_on_each() {
+    let mut rig = Rig::new(song(vec![note(0, 24, 0)]));
+    rig.send(EngineCommand::StartRecording {
+        count_in_bars: 2,
+        loop_song: false,
+    });
+    let beat = 96 * TICK;
+    let out = rig.left(BAR as usize * 2 * TICK);
+    assert!(!rig.state().playing, "two bars of clicks come first");
+    let accent = &out[..64];
+    assert_eq!(accent, &out[BAR as usize * TICK..BAR as usize * TICK + 64]);
+    assert_ne!(accent, &out[beat..beat + 64]);
+    rig.left(1);
+    assert!(rig.state().playing);
+}
+
+#[test]
+fn song_recording_loops_over_the_selection_only_when_asked() {
+    for loop_song in [false, true] {
+        let mut looped = song(vec![]);
+        looped.loop_region = studio_core::LoopRegion::between(Tick(96), Tick(192));
+        looped.song_length = Tick(BAR * 4);
+        let mut rig = Rig::new(looped);
+        rig.send(EngineCommand::SetPlayMode(PlayMode::Song));
+        rig.send(EngineCommand::SetPosition(Tick(96)));
+        rig.send(EngineCommand::StartRecording {
+            count_in_bars: 0,
+            loop_song,
+        });
+        rig.left(96 * 2 * TICK + 10 * TICK);
+        let state = rig.state();
+        let recording = state.recording.unwrap();
+        // The clock counts every pass, looped or not.
+        assert_eq!(
+            recording.elapsed,
+            Tick(96 * 2 + 10),
+            "loop_song {loop_song}"
+        );
+        let playhead = if loop_song { 106 } else { 96 * 3 + 10 };
+        assert_eq!(state.playhead, Tick(playhead), "loop_song {loop_song}");
+    }
+}
+
+#[test]
+fn pausing_a_looping_recording_is_silent_and_stays_paused() {
+    // Notes fill the loop, so any sound after the pause is a bug.
+    let mut looped = song((0..8).map(|step| note(96 + step * 12, 12, 0)).collect());
+    looped.loop_region = studio_core::LoopRegion::between(Tick(96), Tick(192));
+    let mut rig = Rig::new(looped);
+    rig.send(EngineCommand::SetPlayMode(PlayMode::Song));
+    rig.send(EngineCommand::SetPosition(Tick(96)));
+    rig.send(EngineCommand::StartRecording {
+        count_in_bars: 0,
+        loop_song: true,
+    });
+    rig.left(150 * TICK);
+    rig.send(EngineCommand::EndRecording);
+    rig.send(EngineCommand::Pause);
+    // Let the declick of the cut notes finish first.
+    rig.left(declick_frames(RATE) as usize + 1);
+    assert_eq!(first_sound(&rig.left(RATE as usize)), None);
+    let state = rig.state();
+    assert!(!state.playing);
+    assert!(state.recording.is_none());
 }
 
 fn faded_song(audio: studio_core::RenderClipAudio) -> studio_core::RenderSong {
@@ -360,11 +494,29 @@ fn audio_clip_fades_shape_the_level() {
 }
 
 #[test]
+fn audio_clip_gain_scales_the_level() {
+    let mut plain = Rig::new(audio_song());
+    // -6.02 dB is half the amplitude.
+    let mut quiet = Rig::new(faded_song(studio_core::RenderClipAudio {
+        gain_millibels: -602,
+        ..Default::default()
+    }));
+    for rig in [&mut plain, &mut quiet] {
+        rig.send(EngineCommand::SetPlayMode(PlayMode::Song));
+        rig.send(EngineCommand::Play);
+    }
+    let full = plain.left(60_000);
+    let out = quiet.left(60_000);
+    let ratio = out[150 * TICK] / full[150 * TICK];
+    assert!((ratio - 0.5).abs() < 0.01, "gain {ratio}");
+}
+
+#[test]
 fn a_prepared_buffer_plays_from_the_stretched_offset_at_the_pitched_speed() {
     let mut song = faded_song(studio_core::RenderClipAudio {
         buffer: Some(0),
         buffer_ppm: 2_000_000,
-        pitch_cents: 1200,
+        speed_ppm: 2_000_000,
         ..Default::default()
     });
     // A ramp: each frame's value is its index, so the output shows the
@@ -383,10 +535,101 @@ fn a_prepared_buffer_plays_from_the_stretched_offset_at_the_pitched_speed() {
     let start = 96 * TICK;
     // Frames advance two at a time for an octave up, so one step is twice
     // the channel gain.
-    let gain = (out[start + 1] - out[start]) / 2.0;
-    let speed = (out[start + 1001] - out[start + 1]) / 1000.0 / gain;
+    // Measured past the declick at the clip start.
+    let steady = start + declick_frames(RATE) as usize;
+    let gain = (out[steady + 1] - out[steady]) / 2.0;
+    let speed = (out[steady + 1001] - out[steady + 1]) / 1000.0 / gain;
     assert!((speed - 2.0).abs() < 0.01, "speed {speed}");
     // Offset 10 sample frames lands on prepared frame 20.
-    let first = out[start] / gain;
+    let first = out[steady] / gain - 2.0 * (steady - start) as f32;
     assert!((first - 20.0).abs() < 0.5, "first frame {first}");
+}
+
+/// Plays `song` from the start and returns the left output of the first
+/// `frames` frames.
+fn rendered(song: studio_core::RenderSong, frames: usize) -> Vec<f32> {
+    let mut rig = Rig::new(song);
+    rig.send(EngineCommand::SetPlayMode(PlayMode::Song));
+    rig.send(EngineCommand::Play);
+    rig.left(frames)
+}
+
+fn largest_jump(out: &[f32]) -> f32 {
+    out.windows(2)
+        .map(|pair| (pair[1] - pair[0]).abs())
+        .fold(0.0, f32::max)
+}
+
+#[test]
+fn clip_edges_in_the_middle_of_a_sample_do_not_click() {
+    let out = rendered(audio_song(), 60_000);
+    let level = out[144 * TICK];
+    assert!(level > 0.1);
+    // A steady signal cut on both sides moves by one declick step at most.
+    let step = level / declick_frames(RATE) as f32;
+    let jump = largest_jump(&out);
+    assert!(jump <= step * 1.01, "jump {jump}, step {step}");
+}
+
+#[test]
+fn a_clip_that_outlasts_its_sample_ends_without_a_click() {
+    let mut song = audio_song();
+    song.channels[0].sample = Some(dc(1_000));
+    let out = rendered(song, 60_000);
+    let level = out[96 * TICK + 500];
+    assert!(level > 0.1);
+    let jump = largest_jump(&out);
+    assert!(jump <= level / declick_frames(RATE) as f32 * 1.01, "{jump}");
+}
+
+#[test]
+fn a_clip_from_the_sample_start_keeps_its_attack() {
+    let mut song = audio_song();
+    if let RenderClipKind::Audio { offset_frames, .. } = &mut song.clips[0].kind {
+        *offset_frames = 0;
+    }
+    let out = rendered(song, 60_000);
+    assert_eq!(out[96 * TICK], out[144 * TICK]);
+}
+
+#[test]
+fn a_sliced_clip_plays_like_the_whole_one() {
+    let whole = audio_song();
+    let mut sliced = audio_song();
+    let mut right = sliced.clips[0];
+    sliced.clips[0].end = Tick(144);
+    right.start = Tick(144);
+    if let RenderClipKind::Audio { offset_frames, .. } = &mut right.kind {
+        *offset_frames += 48 * TICK as u64;
+    }
+    sliced.clips.insert(1, right);
+    let whole = rendered(whole, 60_000);
+    let sliced = rendered(sliced, 60_000);
+    let worst = whole
+        .iter()
+        .zip(&sliced)
+        .map(|(a, b)| (a - b).abs())
+        .fold(0.0, f32::max);
+    assert!(worst < 1e-5, "off by {worst}");
+}
+
+#[test]
+fn clip_fades_are_silent_at_both_ends_and_gain_scales_the_level() {
+    let plain = rendered(audio_song(), 60_000);
+    let out = rendered(
+        faded_song(studio_core::RenderClipAudio {
+            fades: studio_core::ClipFades {
+                fade_in: Tick(24),
+                fade_out: Tick(24),
+                ..Default::default()
+            },
+            gain_millibels: -600,
+            ..Default::default()
+        }),
+        60_000,
+    );
+    assert_eq!(out[96 * TICK], 0.0);
+    assert_eq!(out[192 * TICK], 0.0);
+    let ratio = out[144 * TICK] / plain[144 * TICK];
+    assert!((ratio - 0.501_187).abs() < 1e-4, "gain {ratio}");
 }
