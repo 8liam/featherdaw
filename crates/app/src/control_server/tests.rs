@@ -95,7 +95,11 @@ fn exchange(
                 reply,
             }) => match cx.update(|cx| handle(payload, &probes, cx)) {
                 Handled::Ready(answer) => reply.try_send(answer).unwrap(),
-                Handled::Later(_) => panic!("only immediate requests are tested here"),
+                Handled::Later(task) => {
+                    cx.executor().allow_parking();
+                    let answer = cx.foreground_executor().block_test(task);
+                    reply.try_send(answer).unwrap();
+                }
             },
             Err(_) => thread::sleep(IDLE),
         }

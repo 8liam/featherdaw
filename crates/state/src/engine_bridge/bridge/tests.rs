@@ -485,3 +485,73 @@ fn a_removal_lost_to_a_full_queue_is_sent_again(cx: &mut TestAppContext) {
     wait(cx);
     assert_eq!(processor_commands(&log), ["remove 0", "song None"]);
 }
+
+fn write_tone(path: &std::path::Path) {
+    let spec = hound::WavSpec {
+        channels: 1,
+        sample_rate: 48_000,
+        bits_per_sample: 16,
+        sample_format: hound::SampleFormat::Int,
+    };
+    let mut wav = hound::WavWriter::create(path, spec).unwrap();
+    for frame in 0..9_600 {
+        wav.write_sample(((frame as f32 * 0.05).sin() * 9_000.0) as i16)
+            .unwrap();
+    }
+    wav.finalize().unwrap();
+}
+
+#[gpui::test]
+fn a_file_is_analyzed_in_the_background_and_the_last_one_asked_for_wins(cx: &mut TestAppContext) {
+    use studio_core::{Channel, ProcessorKey};
+    use studio_plugin::builtin::{FILAMENT_ID, set_resynthesis};
+    use studio_plugin::{ProcessorConfig, ProcessorId};
+
+    let dir = tempfile::tempdir().unwrap();
+    let [first, second] = ["first.wav", "second.wav"].map(|name| dir.path().join(name));
+    write_tone(&first);
+    write_tone(&second);
+    let log = setup(cx);
+    wait(cx);
+    let installs = || {
+        let commands = processor_commands(&log);
+        let installs = commands.iter().filter(|name| name.starts_with("install"));
+        installs.count()
+    };
+
+    // An edit that names a file nobody analyzed, as opening a project does.
+    let id = cx.update(|cx| {
+        let project = AppState::global(cx).project.clone();
+        project.update(cx, |project, _| project.allocate_channel_id())
+    });
+    let mut config = ProcessorConfig::new(ProcessorId::new(FILAMENT_ID));
+    set_resynthesis(&mut config.state, &first);
+    apply(
+        cx,
+        Edit::AddChannel {
+            channel: Channel::instrument(id, "Filament", config),
+            index: 0,
+        },
+    );
+    bridge(cx).update(cx, |bridge, cx| {
+        bridge.tick(cx);
+        assert_eq!(bridge.analysis_progress(&first), Some(0.0));
+    });
+    assert_eq!(installs(), 0, "nothing to play yet");
+    wait(cx);
+    wait(cx);
+    assert!(!bridge(cx).read_with(cx, |bridge, _| bridge.analyzing()));
+    assert_eq!(installs(), 1);
+
+    let key = ProcessorKey::Channel(id);
+    let done = Rc::new(RefCell::new(Vec::new()));
+    for path in [&first, &second] {
+        let (done, name) = (done.clone(), path.clone());
+        bridge(cx).update(cx, |bridge, cx| {
+            let done = move |_, _: &mut gpui::App| done.borrow_mut().push(name);
+            bridge.analyze_for(key, path.clone(), done, cx);
+        });
+    }
+    wait(cx);
+    assert_eq!(*done.borrow(), [second]);
+}

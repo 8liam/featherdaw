@@ -1,11 +1,13 @@
 //! Diffing the project's processors against the engine's.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use studio_core::{
     EngineCommand, MAX_PROCESSORS, ProcessorBox, ProcessorKey, Project, RenderSong, SamplePool,
 };
+use studio_plugin::builtin::{resynthesis_file, resynthesis_pending};
 use studio_plugin::{
     Controller, ParamChange, ParamId, PluginError, ProcessSetup, ProcessorConfig, ProcessorState,
     Registry, SandboxStatus,
@@ -24,7 +26,21 @@ impl ProcessorHost {
             free: (0..MAX_PROCESSORS as u32).collect(),
             removing: Vec::new(),
             slots: ProcessorSlots::default(),
+            deferring: false,
+            pending: Vec::new(),
         }
+    }
+
+    /// Makes `sync` leave out instances whose file has not been analyzed.
+    /// What played before goes on playing. `take_pending` names the files:
+    /// analyze them off the UI thread, then `sync` again.
+    pub fn defer_analysis(&mut self) {
+        self.deferring = true;
+    }
+
+    /// The files the last `sync` left instances waiting for.
+    pub fn take_pending(&mut self) -> Vec<PathBuf> {
+        std::mem::take(&mut self.pending)
     }
 
     /// The processor kinds this host can create.
@@ -148,6 +164,7 @@ impl ProcessorHost {
     /// `sync`; call `confirm_delivered` once all of them were sent.
     pub fn sync(&mut self, project: &Project) -> Vec<EngineCommand> {
         let mut commands = Vec::new();
+        self.pending.clear();
         let wanted: HashSet<ProcessorKey> = project.processors().map(|(key, _)| key).collect();
         let gone: Vec<ProcessorKey> = self
             .live
@@ -180,10 +197,17 @@ impl ProcessorHost {
         commands: &mut Vec<EngineCommand>,
     ) {
         let sandboxed = self.registry.sandboxes(config);
+        if self.deferring
+            && self.live.get(&key).is_none_or(|live| !live.plays(config))
+            && let Some(file) = resynthesis_file(config).filter(|file| resynthesis_pending(file))
+        {
+            if !self.pending.contains(&file) {
+                self.pending.push(file);
+            }
+            return;
+        }
         if let Some(live) = self.live.get_mut(&key) {
-            if live.config.processor == config.processor
-                && live.config.state.blob == config.state.blob
-            {
+            if live.plays(config) {
                 if live.sandboxed == sandboxed {
                     send_params(live, &config.state, commands);
                     return;
@@ -274,6 +298,11 @@ impl ProcessorHost {
 }
 
 impl Live {
+    /// Whether the instance is of `config`'s kind and has its data.
+    fn plays(&self, config: &ProcessorConfig) -> bool {
+        self.config.processor == config.processor && self.config.state.blob == config.state.blob
+    }
+
     /// Drops the instance and keeps its state, so the next `sync` recreates
     /// it where it left off.
     fn reinstall(&mut self) {

@@ -1,6 +1,7 @@
 //! Processor host types.
 
 use std::collections::{HashMap, VecDeque};
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use studio_core::ProcessorKey;
@@ -61,4 +62,9 @@ pub struct ProcessorHost {
     /// sends it again until `confirm_delivered`, and only then are they free.
     pub(crate) removing: Vec<u32>,
     pub(crate) slots: ProcessorSlots,
+    /// Whether an instance waits for its file's analysis, as
+    /// `defer_analysis` asks, rather than `sync` doing it.
+    pub(crate) deferring: bool,
+    /// The files the last `sync` left instances waiting for.
+    pub(crate) pending: Vec<PathBuf>,
 }

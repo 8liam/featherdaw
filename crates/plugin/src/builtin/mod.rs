@@ -124,7 +124,8 @@ pub use ducker::DUCKER_ID;
 pub use dustdeck::DUSTDECK_ID;
 pub use eq::EQ_ID;
 pub use filament::{
-    FILAMENT_ID, PICTURE_EXTENSIONS, check_resynthesis, is_picture, set_resynthesis,
+    FILAMENT_ID, PICTURE_EXTENSIONS, analyze_resynthesis, check_resynthesis, is_picture,
+    resynthesis_file, resynthesis_pending, set_resynthesis,
 };
 pub use filter::FILTER_ID;
 pub use flanger::FLANGER_ID;

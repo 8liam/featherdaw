@@ -10,7 +10,10 @@ use super::filament::test_instance;
 use super::params::{CUTOFF, SOURCE};
 use super::sources::GENERATED_MAPS;
 use super::spectrum::{Partials, Synth};
-use super::{FILAMENT_ID, check_resynthesis, is_picture, set_resynthesis};
+use super::{
+    FILAMENT_ID, analyze_resynthesis, check_resynthesis, is_picture, resynthesis_pending,
+    set_resynthesis,
+};
 use crate::builtin::probe::*;
 use crate::preset::factory_entries;
 use crate::{
@@ -179,7 +182,7 @@ fn source(name: &str) -> f64 {
 }
 
 fn from_file(samples: &[f64], rate: f64) -> ProcessorInstance {
-    test_instance(Some(Arc::new(analyze(rate, samples))), RATE)
+    test_instance(Some(Arc::new(analyze(rate, samples, &|_| {}))), RATE)
 }
 
 /// Energy of `samples` between two frequencies, under a Hann window.
@@ -211,7 +214,7 @@ fn a_resynthesized_tone_keeps_its_pitch_within_a_cent() {
         (22_050.0, 96_000),
     ] {
         for hz in [82.41, 220.0, 440.0, 987.77, 3_520.0, 7_040.0] {
-            let map = analyze(file_rate, &tone(hz, 0.5, file_rate, 1.0));
+            let map = analyze(file_rate, &tone(hz, 0.5, file_rate, 1.0), &|_| {});
             // The root is the tone, so its nearest key plays it a hair off
             // its own pitch: play it untuned, from a fixed root instead.
             let key = 69.0 + 12.0 * (hz / 440.0_f64).log2();
@@ -263,7 +266,7 @@ fn sung(root: f64, slide: f64, rate: f64, seconds: f64) -> Vec<f64> {
 #[test]
 fn a_melody_plays_across_the_keys_or_flattens_to_one_note() {
     let samples = sung(220.0, 6.0, 48_000.0, 2.0);
-    let map = analyze(48_000.0, &samples);
+    let map = analyze(48_000.0, &samples, &|_| {});
     let root = f64::from(map.root).exp2();
     assert!(cents(root, 220.0).abs() < 40.0, "root {root}");
     // Its own key and speed: the glide is there.
@@ -612,6 +615,56 @@ fn a_file_loads_keeps_its_place_and_survives_going_missing() {
     assert!(peak(&play(&mut lost, 0.2, 60)[0]) > 0.01);
 }
 
+/// How long a file takes to analyze, in whatever build runs it.
+#[test]
+#[ignore = "timing, run by hand"]
+fn analysis_time() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    for seconds in [10.0, 60.0] {
+        let path = dir.path().join("Voice.wav");
+        let samples: Vec<i16> = sung(220.0, 6.0, f64::from(RATE), seconds)
+            .iter()
+            .map(|sample| (sample * f64::from(i16::MAX)) as i16)
+            .collect();
+        crate::builtin::param_edge_tests::write_wav(&path, &samples);
+        let start = Instant::now();
+        let passed = std::cell::RefCell::new(Vec::new());
+        analyze_resynthesis(&path, &|share| {
+            passed.borrow_mut().push((share, start.elapsed()));
+        })
+        .expect("analyzes");
+        let total = start.elapsed().as_secs_f64();
+        println!("{seconds} s file: {total:.2} s");
+        for mark in [0.0, SPECTRA_DONE, MELODY_DONE] {
+            let passed = passed.borrow();
+            let at = passed.iter().find(|(share, _)| *share >= mark);
+            let share = at.map_or(1.0, |(_, at)| at.as_secs_f64() / total);
+            println!("  progress {mark}: {share:.2} of the time");
+        }
+    }
+}
+
+#[test]
+fn a_read_file_is_not_pending_and_progress_only_rises() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let path = dir.path().join("Tone.wav");
+    assert!(!resynthesis_pending(&path), "a missing file");
+    crate::builtin::param_edge_tests::write_wav(&path, &[8_000; 12_000]);
+    assert!(resynthesis_pending(&path));
+    let passed = std::cell::RefCell::new(vec![0.0]);
+    analyze_resynthesis(&path, &|share| passed.borrow_mut().push(share)).expect("analyzes");
+    let passed = passed.into_inner();
+    assert!(passed.len() > 10 && passed.is_sorted());
+    assert!(passed.iter().all(|share| (0.0..=1.0).contains(share)));
+    assert!(!resynthesis_pending(&path));
+    // A changed file is read again, and one that fails is not tried twice.
+    std::fs::write(&path, b"not audio").expect("writes");
+    assert!(resynthesis_pending(&path));
+    assert!(analyze_resynthesis(&path, &|_| {}).is_err());
+    assert!(!resynthesis_pending(&path));
+    assert!(check_resynthesis(&path).is_err());
+}
+
 /// Writes an 8-bit grey PNG.
 fn write_png(path: &std::path::Path, width: u32, height: u32, pixels: &[u8]) {
     let file = std::fs::File::create(path).expect("creates");
@@ -691,7 +744,7 @@ const CHORD: [u8; 8] = [24, 28, 31, 36, 40, 43, 48, 52];
 fn voices_speed() {
     let speech = sung(220.0, 6.0, 48_000.0, 10.0);
     let start = Instant::now();
-    let map = Arc::new(analyze(48_000.0, &speech));
+    let map = Arc::new(analyze(48_000.0, &speech, &|_| {}));
     println!(
         "analysis: {:.0} ms for 10 s, {} slots",
         start.elapsed().as_secs_f64() * 1e3,

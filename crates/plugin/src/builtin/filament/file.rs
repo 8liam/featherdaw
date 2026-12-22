@@ -1,11 +1,13 @@
 //! The file a Filament resynthesizes. The blob names it as the Sampler's
-//! does: a UTF-8 path or `pack:/` reference. Decoding and analysis finish in
-//! factory creation, on the UI thread. A file that cannot be read leaves the
+//! does: a UTF-8 path or `pack:/` reference. Analysis takes a while, so the app
+//! runs `analyze_resynthesis` in the background first; factory creation then
+//! finds the result, and only reads the file itself without one. A file that cannot be read leaves the
 //! File source playing the first generated one and keeps the reference, so a
 //! project survives a missing file.
 
+use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::SystemTime;
 
 use super::config::*;
@@ -14,7 +16,7 @@ use super::params::PLAYS_FILE;
 use super::{analysis, picture};
 use crate::builtin::sampler::sample::decode_file;
 use crate::builtin::{sample_blob, sample_file};
-use crate::{PluginError, ProcessorId, ProcessorState, StateBlob};
+use crate::{PluginError, ProcessorConfig, ProcessorId, ProcessorState, StateBlob};
 
 /// What tells one version of a file from another.
 #[derive(Clone, PartialEq)]
@@ -24,8 +26,53 @@ struct Stamp {
     length: u64,
 }
 
-/// The files analyzed last, newest at the end.
-static CACHE: Mutex<Vec<(Stamp, Arc<PartialMap>)>> = Mutex::new(Vec::new());
+/// A file read before. The map stays known as long as anything plays it.
+struct Known {
+    stamp: Stamp,
+    map: Result<Weak<PartialMap>, PluginError>,
+}
+
+/// The files read so far, and the maps made last, newest at the end.
+struct Cache {
+    known: Vec<Known>,
+    recent: VecDeque<Arc<PartialMap>>,
+}
+
+static CACHE: Mutex<Cache> = Mutex::new(Cache {
+    known: Vec::new(),
+    recent: VecDeque::new(),
+});
+
+impl Cache {
+    fn get(&self, stamp: &Stamp) -> Option<Result<Arc<PartialMap>, PluginError>> {
+        let known = self.known.iter().find(|known| known.stamp == *stamp)?;
+        match &known.map {
+            Ok(map) => map.upgrade().map(Ok),
+            Err(error) => Some(Err(error.clone())),
+        }
+    }
+
+    fn put(&mut self, stamp: Stamp, map: &Result<Arc<PartialMap>, PluginError>) {
+        self.known.retain(|known| {
+            let lost = matches!(&known.map, Ok(map) if map.strong_count() == 0);
+            known.stamp.path != stamp.path && !lost
+        });
+        if let Ok(map) = map {
+            if self.recent.len() >= CACHED_FILES {
+                self.recent.pop_front();
+            }
+            self.recent.push_back(Arc::clone(map));
+        }
+        self.known.push(Known {
+            stamp,
+            map: map.as_ref().map(Arc::downgrade).map_err(Clone::clone),
+        });
+    }
+}
+
+fn cache() -> MutexGuard<'static, Cache> {
+    CACHE.lock().unwrap_or_else(PoisonError::into_inner)
+}
 
 fn failed(reason: impl std::fmt::Display) -> PluginError {
     PluginError::CreateFailed {
@@ -53,10 +100,30 @@ pub fn set_resynthesis(state: &mut ProcessorState, path: &Path) {
     state.set_param(param, Some(value));
 }
 
-/// Reads and analyzes a file, so a caller can refuse a bad one up front. The
-/// result is kept for the processor made next.
+/// Reads and analyzes a file anew, telling `progress` how far it is, 0 to 1.
+/// This takes seconds for a long file, so keep it off the UI thread. The
+/// result is kept, and the processor made next finds it at once.
+pub fn analyze_resynthesis(path: &Path, progress: &dyn Fn(f32)) -> Result<(), PluginError> {
+    read(path, stamp(path)?, progress).map(|_| ())
+}
+
+/// Checks that a file can be resynthesized. Reads and analyzes it, unless
+/// that was done before.
 pub fn check_resynthesis(path: &Path) -> Result<(), PluginError> {
     analyzed(path).map(|_| ())
+}
+
+/// Whether a file still has to be analyzed before it can play. A file that
+/// is missing, or that could not be read before, has nothing to wait for.
+pub fn resynthesis_pending(path: &Path) -> bool {
+    stamp(path).is_ok_and(|stamp| cache().get(&stamp).is_none())
+}
+
+/// The file `config` resynthesizes, if it is a Filament with one.
+pub fn resynthesis_file(config: &ProcessorConfig) -> Option<PathBuf> {
+    (config.processor.as_str() == FILAMENT_ID)
+        .then(|| sample_file(&config.state.blob))
+        .flatten()
 }
 
 /// The map of the blob's file, if it names one that can be read.
@@ -64,40 +131,40 @@ pub(super) fn load(blob: &StateBlob) -> Option<Arc<PartialMap>> {
     analyzed(&sample_file(blob)?).ok()
 }
 
-fn analyzed(path: &Path) -> Result<Arc<PartialMap>, PluginError> {
+fn stamp(path: &Path) -> Result<Stamp, PluginError> {
     let about =
         std::fs::metadata(path).map_err(|error| failed(format!("{}: {error}", path.display())))?;
-    let stamp = Stamp {
+    Ok(Stamp {
         path: path.to_path_buf(),
         modified: about.modified().ok(),
         length: about.len(),
-    };
-    let cached = |files: &[(Stamp, Arc<PartialMap>)]| {
-        files
-            .iter()
-            .find(|(known, _)| *known == stamp)
-            .map(|(_, map)| Arc::clone(map))
-    };
-    if let Some(map) = cached(&CACHE.lock().unwrap_or_else(PoisonError::into_inner)) {
-        return Ok(map);
+    })
+}
+
+fn analyzed(path: &Path) -> Result<Arc<PartialMap>, PluginError> {
+    let stamp = stamp(path)?;
+    if let Some(known) = cache().get(&stamp) {
+        return known;
     }
-    let map = if is_picture(path) {
-        picture::load(path).map_err(|error| failed(format!("{}: {error}", path.display())))?
-    } else {
-        let (rate, frames) = decode_file(path)?;
-        let limit = (rate * MAX_SECONDS) as usize;
-        let mono: Vec<f64> = frames
-            .iter()
-            .take(limit)
-            .map(|[left, right]| 0.5 * (f64::from(*left) + f64::from(*right)))
-            .collect();
-        analysis::analyze(rate, &mono)
-    };
-    let map = Arc::new(map);
-    let mut files = CACHE.lock().unwrap_or_else(PoisonError::into_inner);
-    if files.len() >= CACHED_FILES {
-        files.remove(0);
+    read(path, stamp, &|_| {})
+}
+
+fn read(path: &Path, stamp: Stamp, progress: &dyn Fn(f32)) -> Result<Arc<PartialMap>, PluginError> {
+    let map = make(path, progress).map(Arc::new);
+    cache().put(stamp, &map);
+    map
+}
+
+fn make(path: &Path, progress: &dyn Fn(f32)) -> Result<PartialMap, PluginError> {
+    if is_picture(path) {
+        return picture::load(path).map_err(|error| failed(format!("{}: {error}", path.display())));
     }
-    files.push((stamp, Arc::clone(&map)));
-    Ok(map)
+    let (rate, frames) = decode_file(path)?;
+    let limit = (rate * MAX_SECONDS) as usize;
+    let mono: Vec<f64> = frames
+        .iter()
+        .take(limit)
+        .map(|[left, right]| 0.5 * (f64::from(*left) + f64::from(*right)))
+        .collect();
+    Ok(analysis::analyze(rate, &mono, progress))
 }

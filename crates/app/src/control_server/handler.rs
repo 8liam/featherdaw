@@ -13,9 +13,9 @@ use studio_control::{
     StemSettings, ThemeSpec, ThemeView, UiView, WireError, amplitude_db, apply_batch_probed,
     apply_probed, check_processors, check_sample_path, edit_audio_file, edit_preset,
     effect_meters_readout, explain, export_midi, export_package, fill_current_points,
-    hosted_plugin, import_flp, list_templates, new_project, query, query_catalog, query_library,
-    render_wav, save_template, save_user_preset, template_project, unpack_package,
-    visualizer_readout,
+    hosted_plugin, import_flp, list_templates, new_project, pending_resynthesis, query,
+    query_catalog, query_library, render_wav, save_template, save_user_preset, template_project,
+    unpack_package, visualizer_readout,
 };
 use studio_core::{
     EditError, EngineCommand, PanelKind, PlayMode, ProcessorKey, Project, ThemeChoice, Tick,
@@ -42,9 +42,9 @@ pub(crate) fn handle(payload: RequestPayload, probes: &AudioProbes, cx: &mut App
     match payload {
         // The connection thread answers hello itself; status is the closest reply.
         RequestPayload::Hello { .. } | RequestPayload::Status => Handled::Ready(Ok(status(cx))),
-        RequestPayload::Command(command) => Handled::Ready(edit(Change::One(command), probes, cx)),
+        RequestPayload::Command(command) => change(Change::One(command), probes, cx),
         RequestPayload::Batch { label, commands } => {
-            Handled::Ready(edit(Change::Batch { label, commands }, probes, cx))
+            change(Change::Batch { label, commands }, probes, cx)
         }
         RequestPayload::Query(read) => {
             let project = AppState::global(cx).project.read(cx).project();
@@ -114,6 +114,39 @@ fn show_hint(text: String, cx: &mut App) {
         .workspace
         .clone()
         .update(cx, |workspace, cx| workspace.set_hint(text, cx));
+}
+
+/// Applies a command or batch, once the files it gives to a Filament have
+/// been analyzed on a background thread. A file that fails is left for
+/// `edit` to report.
+fn change(change: Change, probes: &AudioProbes, cx: &mut App) -> Handled {
+    let app = AppState::global(cx);
+    let files = pending_resynthesis(app.project.read(cx).project(), change.commands());
+    if files.is_empty() {
+        return Handled::Ready(edit(change, probes, cx));
+    }
+    let engine = app.engine.clone();
+    let probes = probes.clone();
+    let (done, analyzed) = async_channel::bounded(files.len());
+    let count = files.len();
+    engine.update(cx, |bridge, cx| {
+        for file in files {
+            let done = done.clone();
+            bridge.analyze(
+                file,
+                move |_, _| {
+                    let _ = done.try_send(());
+                },
+                cx,
+            );
+        }
+    });
+    Handled::Later(cx.spawn(async move |cx| {
+        for _ in 0..count {
+            analyzed.recv().await.map_err(|_| TASK_DROPPED)?;
+        }
+        cx.update(|cx| edit(change, &probes, cx))
+    }))
 }
 
 /// Applies a command or batch as one undo step through the project store,

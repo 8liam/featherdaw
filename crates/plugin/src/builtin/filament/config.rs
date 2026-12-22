@@ -170,5 +170,10 @@ pub(super) const MAX_PICTURE: u32 = 4_096;
 pub(super) const PICTURE_MOMENTS: usize = 512;
 pub(super) const PICTURE_SECONDS: f64 = 4.0;
 
+/// Share of an analysis that has gone by once the spectra are taken, and once
+/// the melody is found too. For its progress display.
+pub(super) const SPECTRA_DONE: f32 = 0.63;
+pub(super) const MELODY_DONE: f32 = 0.95;
+
 /// Analyzed files kept, so a rebuild of the processor is instant.
 pub(super) const CACHED_FILES: usize = 8;

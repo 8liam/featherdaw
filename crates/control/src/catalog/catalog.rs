@@ -1,9 +1,10 @@
 //! Processor catalog reads and command checks against the registry.
 
 use studio_core::{AutomationTarget, EditError, ProcessorKey, Project};
+use studio_plugin::builtin::resynthesis_file;
 use studio_plugin::{
     ParamId, ParamKind, ParamUnit, ProcessSetup, ProcessorConfig, ProcessorId, ProcessorInstance,
-    Registry,
+    Registry, StateBlob,
 };
 
 use super::types::CatalogQuery;
@@ -69,8 +70,14 @@ fn instantiate(
     registry: &Registry,
     config: &ProcessorConfig,
 ) -> Result<ProcessorInstance, ControlError> {
+    // The parameters do not depend on the file, which takes long to analyze.
+    let bare = resynthesis_file(config).map(|_| {
+        let mut bare = config.clone();
+        bare.state.blob = StateBlob::default();
+        bare
+    });
     registry
-        .instantiate(config, &SETUP)
+        .instantiate(bare.as_ref().unwrap_or(config), &SETUP)
         .map_err(|_| ControlError::UnknownProcessor(config.processor.0.clone()))
 }
 

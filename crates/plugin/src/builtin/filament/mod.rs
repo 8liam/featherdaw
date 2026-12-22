@@ -25,5 +25,8 @@ mod voice;
 
 pub use config::{FILAMENT_ID, PICTURE_EXTENSIONS};
 pub(super) use filament::factory;
-pub use file::{check_resynthesis, is_picture, set_resynthesis};
+pub use file::{
+    analyze_resynthesis, check_resynthesis, is_picture, resynthesis_file, resynthesis_pending,
+    set_resynthesis,
+};
 pub(super) use layout::layout;

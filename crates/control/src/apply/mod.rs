@@ -25,6 +25,7 @@ pub use apply::{
     apply, apply_batch, apply_batch_probed, apply_probed, apply_recorded, hosted_plugin, plan,
 };
 pub(crate) use automation::current_points;
+pub use kits::pending_resynthesis;
 pub(crate) use mixer::impulse_config;
 pub(crate) use sampler::owner_config;
 pub(crate) use samples::check_patch_path;

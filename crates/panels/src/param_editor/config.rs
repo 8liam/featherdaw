@@ -142,6 +142,10 @@ pub(super) const LOAD_RESYNTHESIS: &str = "Load audio or picture";
 pub(super) const LOAD_RESYNTHESIS_TOOLTIP: &str =
     "Resynthesize an audio file, or play a PNG picture as a spectrum";
 pub(super) const NO_RESYNTHESIS: &str = "No file";
+/// The same row while a file is analyzed, followed by its name.
+pub(super) const ANALYZING: &str = "Analyzing";
+pub(super) const ANALYSIS_ID: &str = "resynthesis-progress";
+pub(super) const ANALYSIS_WIDTH: f32 = 120.0;
 pub(super) const LOAD_WAVETABLE: &str = "Load wavetable";
 pub(super) const LOAD_WAVETABLE_TOOLTIP: &str = "Load wavetable";
 pub(super) const CLEAR_WAVETABLE: &str = "Clear";

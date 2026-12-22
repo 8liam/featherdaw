@@ -73,8 +73,9 @@ impl Setup {
     }
 }
 
-/// Analyzes mono `samples` at `rate`. Allocates.
-pub(super) fn analyze(rate: f64, samples: &[f64]) -> PartialMap {
+/// Analyzes mono `samples` at `rate`, telling `progress` how far it is, 0 to
+/// 1. Allocates.
+pub(super) fn analyze(rate: f64, samples: &[f64], progress: &dyn Fn(f32)) -> PartialMap {
     let size = ((rate * ANALYSIS_SECONDS) as usize)
         .max(MIN_ANALYSIS)
         .next_power_of_two();
@@ -85,8 +86,10 @@ pub(super) fn analyze(rate: f64, samples: &[f64]) -> PartialMap {
         hop,
         frames: samples.len() / hop + 1,
     };
-    let (peaks, powers) = spectra(&setup, samples);
-    let melody = melody(&setup, samples, &peaks);
+    let (peaks, powers) = spectra(&setup, samples, &|share| progress(share * SPECTRA_DONE));
+    let melody = melody(&setup, samples, &peaks, &|share| {
+        progress(SPECTRA_DONE + share * (MELODY_DONE - SPECTRA_DONE));
+    });
     let mut tonal = follow(&setup, &peaks);
     tonal.retain(|track| track.tonal(setup.frames));
     tonal.iter_mut().for_each(Track::settle);
@@ -97,7 +100,11 @@ pub(super) fn analyze(rate: f64, samples: &[f64]) -> PartialMap {
 }
 
 /// The peaks of every spectrum, lowest first, and the power of its bins.
-fn spectra(setup: &Setup, samples: &[f64]) -> (Vec<Vec<Peak>>, Vec<Vec<f32>>) {
+fn spectra(
+    setup: &Setup,
+    samples: &[f64],
+    progress: &dyn Fn(f32),
+) -> (Vec<Vec<Peak>>, Vec<Vec<f32>>) {
     let size = setup.size;
     let place = |n: usize| (n as f64 - size as f64 / 2.0) / size as f64;
     let shape: Vec<f64> = (0..size).map(|n| window(place(n))).collect();
@@ -120,6 +127,7 @@ fn spectra(setup: &Setup, samples: &[f64]) -> (Vec<Vec<Peak>>, Vec<Vec<f32>>) {
     let mut found = Vec::with_capacity(setup.frames);
     let mut powers = Vec::with_capacity(setup.frames);
     for frame in 0..setup.frames {
+        progress(frame as f32 / setup.frames as f32);
         let mut transform = |shape: &[f64], output: &mut Vec<_>| {
             for (n, (value, weight)) in input.iter_mut().zip(shape).enumerate() {
                 let sample = (frame * setup.hop + n)
@@ -222,7 +230,7 @@ struct Melody {
     drift: Vec<f64>,
 }
 
-fn melody(setup: &Setup, samples: &[f64], peaks: &[Vec<Peak>]) -> Melody {
+fn melody(setup: &Setup, samples: &[f64], peaks: &[Vec<Peak>], progress: &dyn Fn(f32)) -> Melody {
     let mut detector = PitchDetector::default();
     detector.allocate(setup.rate, setup.hop);
     let mut pitches: Vec<Option<f64>> = vec![None; setup.frames];
@@ -232,6 +240,7 @@ fn melody(setup: &Setup, samples: &[f64], peaks: &[Vec<Peak>]) -> Melody {
         if !detector.push(*sample as f32) {
             continue;
         }
+        progress((index as f32 / samples.len().max(1) as f32).min(1.0));
         // A detection describes the middle of the input it read.
         let frame = (index + 1)
             .checked_sub(lag)

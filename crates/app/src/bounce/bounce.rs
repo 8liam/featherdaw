@@ -3,6 +3,7 @@
 use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
 
 use gpui::{App, Task};
 use studio_control::config::{CONSOLIDATE_DIR, CONSOLIDATE_LABEL};
@@ -15,6 +16,9 @@ use studio_engine::config::MAX_BLOCK_FRAMES;
 use studio_plugin::ProcessSetup;
 use studio_project::compile_offline_hosted;
 use studio_state::AppState;
+
+/// Time between looks at whether a file is still being analyzed.
+const ANALYSIS_POLL: Duration = Duration::from_millis(100);
 
 /// `Rendered` beside the project file, or `None` while it is unsaved.
 pub(crate) fn consolidate_dir(cx: &App) -> Option<PathBuf> {
@@ -75,13 +79,24 @@ pub(crate) fn bounce_pattern(
 /// Plans with `plan` against the live project, renders at the engine rate
 /// and applies the plan's edits under `label`.
 fn render_and_place(
-    plan: impl FnOnce(&Project) -> Result<Consolidation, ControlError>,
+    plan: impl FnOnce(&Project) -> Result<Consolidation, ControlError> + 'static,
     dir: PathBuf,
     tail: TailSpec,
     label: &'static str,
     cx: &mut App,
 ) -> Task<Result<Response, ControlError>> {
     let app = AppState::global(cx);
+    if app.engine.read(cx).analyzing() {
+        // The render needs the file, and would analyze it on this thread.
+        let engine = app.engine.clone();
+        return cx.spawn(async move |cx| {
+            while cx.update(|cx| engine.read(cx).analyzing()) {
+                cx.background_executor().timer(ANALYSIS_POLL).await;
+            }
+            cx.update(|cx| render_and_place(plan, dir, tail, label, cx))
+                .await
+        });
+    }
     let store = app.project.clone();
     let engine = app.engine.clone();
     store.update(cx, |store, cx| {

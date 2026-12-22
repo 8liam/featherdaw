@@ -7,6 +7,7 @@ use studio_ui::TooltipExt as _;
 use gpui::component::Sizable as _;
 use gpui::component::WindowExt as _;
 use gpui::component::menu::{DropdownMenu as _, PopupMenuItem};
+use gpui::component::progress::Progress;
 
 use gpui::{
     AnyElement, App, Context, Div, InteractiveElement as _, IntoElement, ParentElement as _,
@@ -17,7 +18,8 @@ use studio_core::ProcessorKey;
 use studio_library::presets as preset_paths;
 use studio_plugin::builtin::{
     ATLAS_BUILTIN_PATCHES, ATLAS_ID, ATLAS_PATCH_EXTENSIONS, AtlasPatch, AtlasState, FILAMENT_ID,
-    GRAIN_ID, PRISM_ID, SAMPLER_ID, WAVETABLE_ID, sample_file, sample_name, wavetable_name,
+    GRAIN_ID, PRISM_ID, SAMPLER_ID, WAVETABLE_ID, resynthesis_file, sample_file, sample_name,
+    wavetable_name,
 };
 use studio_plugin::{ProcessorConfig, RandomAmount};
 use studio_project::{list_presets, load_preset};
@@ -246,6 +248,11 @@ impl ParamEditor {
             _ => return None,
         };
         let key = self.key;
+        let analysis = analysis(key, config, cx);
+        let name = match &analysis {
+            Some((file, _)) => format!("{ANALYZING} {file}"),
+            None => name,
+        };
         let editable = (config.processor.as_str() == SAMPLER_ID)
             .then(|| sample_file(&config.state.blob))
             .flatten();
@@ -286,6 +293,11 @@ impl ParamEditor {
                         .text_color(colors.text_muted)
                         .child(SharedString::from(name)),
                 )
+                .children(analysis.map(|(_, share)| {
+                    div()
+                        .w(px(ANALYSIS_WIDTH))
+                        .child(Progress::new(ANALYSIS_ID).value(share * 100.0))
+                }))
                 .into_any_element(),
         )
     }
@@ -635,6 +647,19 @@ impl ParamEditor {
         })
         .detach();
     }
+}
+
+/// The name and progress of the file being analyzed for the Filament at
+/// `key`: one on its way there, or the one it already names.
+fn analysis(key: ProcessorKey, config: &ProcessorConfig, cx: &App) -> Option<(String, f32)> {
+    let engine = AppState::global(cx).engine.read(cx);
+    let path = match engine.loading(key) {
+        Some(path) => path.to_path_buf(),
+        None => resynthesis_file(config)?,
+    };
+    let share = engine.analysis_progress(&path)?;
+    let name = path.file_name()?.to_string_lossy().into_owned();
+    Some((name, share))
 }
 
 fn load_atlas(key: ProcessorKey, layer: usize, patch: Option<AtlasPatch>, cx: &mut App) {

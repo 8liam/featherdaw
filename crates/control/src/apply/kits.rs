@@ -11,7 +11,7 @@ use studio_core::{
 };
 use studio_plugin::builtin::{
     FILAMENT_ID, GRAIN_ID, MAX_SLICES, SLICER_ID, SlicerLoop, check_resynthesis, is_picture,
-    sample_blob, set_resynthesis,
+    resynthesis_pending, sample_blob, set_resynthesis,
 };
 
 use super::config::SAMPLE_READERS;
@@ -19,7 +19,7 @@ use super::config::slicing::*;
 use super::samples::check_sample_path;
 use super::types::Built;
 use super::validate;
-use crate::command::SliceSpec;
+use crate::command::{Command, SliceSpec};
 use crate::error::{ControlError, Invalid};
 use crate::view::Response;
 
@@ -215,6 +215,28 @@ pub(super) fn load_grain(
         target: ProcessorKey::Channel(channel),
         config,
     }]))
+}
+
+/// The files `commands` give to a Filament that still have to be analyzed, so
+/// the app can do that off its main thread before it applies them. A channel
+/// the project lacks may be one an earlier command adds, so it counts.
+pub fn pending_resynthesis(project: &Project, commands: &[Command]) -> Vec<PathBuf> {
+    commands
+        .iter()
+        .filter_map(|command| match command {
+            Command::LoadGrainSample { channel, sample } => Some((*channel, sample)),
+            _ => None,
+        })
+        .filter(|(channel, _)| {
+            project.channel(*channel).is_none_or(|channel| {
+                channel
+                    .processor()
+                    .is_some_and(|config| config.processor.as_str() == FILAMENT_ID)
+            })
+        })
+        .filter(|(_, sample)| resynthesis_pending(sample))
+        .map(|(_, sample)| sample.clone())
+        .collect()
 }
 
 pub(super) fn dump(
