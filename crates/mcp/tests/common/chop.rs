@@ -138,3 +138,42 @@ pub fn check_chop_loop(client: &mut Client, voice: &Path) -> PathBuf {
     assert_eq!(again["state"]["name"], "Again", "{again}");
     PathBuf::from(bounced["path"].as_str().unwrap())
 }
+
+/// Turns `voice` into notes on a new synth, then again into the same lane.
+pub fn check_voice_to_midi(client: &mut Client, voice: &Path) {
+    client.call("set_tempo", json!({"bpm": 120.0}));
+    let source = json!({"from": "file", "path": voice});
+    let found = client.call(
+        "audio_to_midi",
+        json!({"source": source, "mode": "melodic"}),
+    );
+    let part = &found["parts"][0];
+    assert_eq!(part["notes"], SYLLABLES.len(), "{found}");
+    assert_eq!(found["state"]["id"], found["pattern"], "readback: {found}");
+    let lane = |client: &mut Client| {
+        let pattern = client.call("get_pattern", json!({"pattern": found["pattern"]}));
+        pattern["lanes"][0]["notes"].as_array().unwrap().clone()
+    };
+    let notes = lane(client);
+    assert_eq!(notes.len(), SYLLABLES.len(), "{notes:?}");
+    for (note, (start, _, midi)) in notes.iter().zip(SYLLABLES) {
+        assert_eq!(note["key"], midi, "{notes:?}");
+        // 192 ticks a second at 120 BPM: within 10 ms.
+        let off = note["start"].as_f64().unwrap() - start * 192.0;
+        assert!(off.abs() <= 2.0, "{off} ticks off: {notes:?}");
+    }
+    let again = client.call(
+        "audio_to_midi",
+        json!({"source": source, "mode": "melodic", "grid": 24, "replace": true,
+               "pattern": found["pattern"], "channel": part["channel"]}),
+    );
+    assert_eq!(again["pattern"], found["pattern"], "{again}");
+    let snapped = lane(client);
+    assert_eq!(snapped.len(), SYLLABLES.len(), "{snapped:?}");
+    assert!(
+        snapped
+            .iter()
+            .all(|note| note["start"].as_u64().unwrap() % 24 == 0),
+        "{snapped:?}"
+    );
+}

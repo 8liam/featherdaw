@@ -737,6 +737,12 @@ pub enum Invalid {
         /// Destination mixer track.
         to: u16,
     },
+    /// Audio to MIDI heard nothing to write.
+    #[error("no notes were found in {0}; try another mode or a higher sensitivity")]
+    NoNotesHeard(PathBuf),
+    /// Audio to MIDI of a very long file.
+    #[error("the audio is {0:.0} seconds long; {1:.0} is the most that can be converted")]
+    AudioTooLong(f64, f64),
     /// A pitch edit needs exactly one source.
     #[error("give either clip or source")]
     PitchSource,

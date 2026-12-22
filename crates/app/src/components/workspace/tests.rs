@@ -28,6 +28,7 @@ mod frame_bench;
 mod mpe;
 mod samples;
 mod scenario;
+mod to_midi;
 
 type Commands = Rc<RefCell<Vec<EngineCommand>>>;
 

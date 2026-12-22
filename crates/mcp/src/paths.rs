@@ -3,9 +3,9 @@
 use std::path::{Component, Path, PathBuf, Prefix};
 
 use studio_control::{
-    AnalyzeAudioSpec, AtlasLayerSpec, AtlasPatchSpec, AudioSourceSpec, BouncePatternSpec,
-    ChannelSetting, ChopAudioSpec, Command, ConsolidateSpec, LiveCommand, PresetSpec,
-    PrismWavetableSpec, RequestPayload, ResampleSpec, SessionCommand, format_of_path,
+    AnalyzeAudioSpec, AtlasLayerSpec, AtlasPatchSpec, AudioSourceSpec, AudioToMidiSpec,
+    BouncePatternSpec, ChannelSetting, ChopAudioSpec, Command, ConsolidateSpec, LiveCommand,
+    PresetSpec, PrismWavetableSpec, RequestPayload, ResampleSpec, SessionCommand, format_of_path,
 };
 use studio_library::LibraryConfig;
 
@@ -327,6 +327,7 @@ pub fn check_request(
         }
         RequestPayload::Session(
             SessionCommand::AnalyzeAudio(AnalyzeAudioSpec { source, .. })
+            | SessionCommand::AudioToMidi(AudioToMidiSpec { source, .. })
             | SessionCommand::ChopAudio(ChopAudioSpec { source, .. }),
         ) => source_file(source).into_iter().collect(),
         RequestPayload::Live(LiveCommand::OpenPitchEditor {

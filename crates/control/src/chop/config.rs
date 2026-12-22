@@ -27,3 +27,23 @@ pub const FADE_IN: (&str, RangeInclusive<f64>) = ("fade_in_ms", 0.0..=1_000.0);
 pub const FADE_OUT: (&str, RangeInclusive<f64>) = ("fade_out_ms", 0.0..=1_000.0);
 /// List argument named in errors about one slice edit.
 pub const SLICES_FIELD: &str = "slices";
+
+/// Undo label of an audio to MIDI conversion.
+pub const TO_MIDI_LABEL: &str = "Convert to MIDI";
+/// Longest audio converted, in seconds.
+pub const TO_MIDI_MAX_SECS: f64 = 900.0;
+/// Grid drum hits are quantized to when none is given, in ticks: a step.
+pub const DRUM_GRID_TICKS: u64 = 24;
+/// Largest quantize grid, in ticks: four bars of 4/4.
+pub const GRID_MAX_TICKS: u64 = 1_536;
+/// Length given to a drum hit before it becomes a step, in seconds.
+pub const HIT_SECS: f64 = 0.05;
+/// Milliseconds in a second.
+pub const MS_PER_SEC: f64 = 1_000.0;
+/// Ranges of the conversion settings.
+pub const MIN_NOTE_MS: (&str, RangeInclusive<f64>) = ("min_note_ms", 30.0..=2_000.0);
+pub const VOICES: (&str, RangeInclusive<f64>) = ("voices", 1.0..=8.0);
+pub const SENSITIVITY: (&str, RangeInclusive<f64>) = ("sensitivity", 0.0..=1.0);
+pub const GRID: (&str, RangeInclusive<f64>) = ("grid", 0.0..=GRID_MAX_TICKS as f64);
+pub const ROOT: (&str, RangeInclusive<f64>) = ("root", 0.0..=11.0);
+pub const KEY: (&str, RangeInclusive<f64>) = ("key", 0.0..=MAX_KEY as f64);

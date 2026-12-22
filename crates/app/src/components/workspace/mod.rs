@@ -18,6 +18,7 @@ mod project_files;
 mod recording;
 mod settings;
 mod star_prompt;
+mod to_midi;
 mod transport;
 mod types;
 mod typing;

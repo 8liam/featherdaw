@@ -10,7 +10,7 @@
 
 mod common;
 
-use common::chop::{check_chop_loop, write_voice};
+use common::chop::{check_chop_loop, check_voice_to_midi, write_voice};
 use common::{Client, Sandbox};
 use serde_json::json;
 
@@ -81,8 +81,46 @@ fn files_go_where_the_other_tools_can_read_them() {
         let refused = client.try_call(tool, json!({"source": {"from": "file", "path": outside}}));
         assert!(refused.unwrap_err().contains("outside the library folders"));
     }
+    let refused = client.try_call(
+        "audio_to_midi",
+        json!({"source": {"from": "file", "path": outside}, "mode": "drums"}),
+    );
+    assert!(refused.unwrap_err().contains("outside the library folders"));
     let refused = client.try_call("resample", json!({"source": from, "dir": "Bounces"}));
     assert!(refused.unwrap_err().contains("absolute"));
     let refused = client.try_call("chop_pattern", json!({"channel": 99}));
     assert!(refused.unwrap_err().contains("99"));
+}
+
+#[test]
+fn audio_becomes_notes() {
+    let sandbox = Sandbox::new();
+    let voice = sandbox.lib().join("Voice.wav");
+    write_voice(&voice);
+    let clicks = sandbox.write_clicks("Clicks.wav", 2.0, 0.5);
+    sandbox.write_library_config();
+    let mut client = Client::spawn(&sandbox);
+    check_voice_to_midi(&mut client, &voice);
+    // Clicks every half second land on the beats of a kit.
+    let drums = client.call(
+        "audio_to_midi",
+        json!({"source": {"from": "file", "path": clicks}, "mode": "drums"}),
+    );
+    let hits: u64 = drums["parts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|part| part["notes"].as_u64().unwrap())
+        .sum();
+    assert_eq!(hits, 4, "{drums}");
+    let chords = client.call(
+        "audio_to_midi",
+        json!({"source": {"from": "file", "path": voice}, "mode": "chords", "voices": 1}),
+    );
+    assert_eq!(chords["parts"][0]["notes"], 4, "{chords}");
+    let refused = client.try_call(
+        "audio_to_midi",
+        json!({"source": {"from": "file", "path": voice}, "mode": "chords", "voices": 9}),
+    );
+    assert!(refused.unwrap_err().contains("voices 9"));
 }
