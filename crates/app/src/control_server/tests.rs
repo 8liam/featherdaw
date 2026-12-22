@@ -2765,3 +2765,97 @@ fn edit_audio_file_points_the_live_clip_at_the_result(cx: &mut TestAppContext) {
     ok(&replies[1]);
     assert_eq!(playing(cx), take);
 }
+
+/// Answers one request the way the main thread does, slow ones included.
+async fn answer(payload: serde_json::Value, cx: &mut TestAppContext) -> Response {
+    let payload = serde_json::from_value(payload).unwrap();
+    match cx.update(|cx| handle(payload, &Default::default(), cx)) {
+        Handled::Ready(reply) => reply,
+        Handled::Later(task) => task.await,
+    }
+    .unwrap_or_else(|error| panic!("{error:?}"))
+}
+
+#[gpui::test]
+async fn chops_and_resamples_reach_the_store(cx: &mut TestAppContext) {
+    init(cx);
+    let dir = tempfile::tempdir().unwrap();
+    let source = serde_json::json!({
+        "from": "file",
+        "path": std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../assets/packs/Loops/Break - 140 BPM.wav")
+            .canonicalize()
+            .unwrap(),
+    });
+    let session = |body: serde_json::Value| serde_json::json!({ "session": body });
+    let found = answer(
+        session(serde_json::json!({"op": "analyze_audio", "source": source})),
+        cx,
+    )
+    .await;
+    assert!(matches!(found, Response::AudioAnalyzed(view) if !view.onsets.is_empty()));
+    let before = undo_steps(cx);
+    let chopped = answer(
+        session(serde_json::json!({
+            "op": "chop_audio", "source": source, "slicing": {"mode": "grid", "slices": 4}
+        })),
+        cx,
+    )
+    .await;
+    let Response::AudioChopped {
+        channel, slices, ..
+    } = chopped
+    else {
+        panic!("{chopped:?}");
+    };
+    assert_eq!(slices.len(), 4);
+    assert_eq!(undo_steps(cx), before + 1);
+    let written = answer(
+        serde_json::json!({"command": {"op": "chop_pattern", "channel": channel, "length": 384}}),
+        cx,
+    )
+    .await;
+    let Response::ChopsWritten { pattern, .. } = written else {
+        panic!("{written:?}");
+    };
+    let track = cx.update(|cx| {
+        let project = AppState::global(cx).project.read(cx).project();
+        project.playlist.tracks[0].id
+    });
+    answer(
+        serde_json::json!({"command": {"op": "place_pattern_clips", "clips": [
+            {"track": track, "pattern": pattern, "start": 38_400}
+        ]}}),
+        cx,
+    )
+    .await;
+    let bounced = answer(
+        session(serde_json::json!({
+            "op": "resample",
+            "source": {"from": "channel", "channel": channel},
+            "range": {"ticks": {"start": 38_400, "end": 38_784}},
+            "mode": "replace",
+            "dir": dir.path(),
+        })),
+        cx,
+    )
+    .await;
+    let Response::Resampled {
+        path,
+        peak,
+        clip: Some(clip),
+        replaced,
+        ..
+    } = bounced
+    else {
+        panic!("{bounced:?}");
+    };
+    assert!(path.is_file() && peak > 0.01);
+    assert_eq!(replaced.len(), 1);
+    assert_eq!(undo_steps(cx), before + 4);
+    cx.update(|cx| {
+        let project = AppState::global(cx).project.read(cx).project();
+        assert_eq!(project.clip(clip).unwrap().start, studio_core::Tick(38_400));
+        assert!(project.clip(replaced[0]).is_none());
+    });
+}

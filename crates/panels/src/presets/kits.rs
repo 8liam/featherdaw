@@ -50,12 +50,22 @@ pub(crate) fn cut_loop(channel: ChannelId, mode: SliceMode, cx: &mut App) {
         }
         // The file may have changed since it was loaded, so its length and
         // rate come from this decode.
-        let layout = SlicerLoop {
+        let file = SlicerLoop {
             sample_rate: points.sample_rate,
             frames: points.frames,
             ..before
-        }
-        .with_starts(&points.starts);
+        };
+        // Syllables leave out the pauses; other cuts run into each other.
+        let layout = if points.ends.is_empty() {
+            file.with_starts(&points.starts)
+        } else {
+            let spans: Vec<_> = points
+                .spans()
+                .iter()
+                .map(|span| (span.start, span.end))
+                .collect();
+            file.with_spans(&spans)
+        };
         apply_with(SLICE_LOOP, cx, |project| {
             Ok(vec![load_slicer_loop(project, channel, &layout)?])
         });

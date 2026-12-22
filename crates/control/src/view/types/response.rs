@@ -13,6 +13,7 @@ use super::detail::*;
 use super::snapshot::{ClipSummary, ProjectInfo, Snapshot};
 use super::stats::PatternStatsView;
 use super::ui::UiView;
+use crate::chop::{AudioAnalysisView, ChopSliceView};
 use crate::model::TemplateView;
 
 /// The result of a command, query or session request. Every id the request
@@ -52,6 +53,32 @@ pub enum Response {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         bpm: Option<f64>,
     },
+    /// Audio was cut into a Loop Slicer channel.
+    AudioChopped {
+        /// Loop Slicer channel id.
+        #[schemars(with = "u32")]
+        channel: ChannelId,
+        /// Slices by start; slice n is entry n.
+        slices: Vec<ChopSliceView>,
+        /// Tempo of the grid, for beat slicing.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        bpm: Option<f64>,
+    },
+    /// A chop pattern was written.
+    ChopsWritten {
+        /// Pattern id.
+        #[schemars(with = "u32")]
+        pattern: PatternId,
+        /// Slice of each hit.
+        slices: Vec<usize>,
+        /// Notes written, counting roll repeats.
+        notes: usize,
+        /// Ticks from the first tick to the end of the last hit.
+        #[schemars(with = "u64")]
+        length: Tick,
+    },
+    /// Audio was measured.
+    AudioAnalyzed(AudioAnalysisView),
     /// A pattern was created.
     PatternCreated {
         /// New pattern id.
@@ -386,6 +413,37 @@ pub enum Response {
         #[schemars(with = "Vec<u64>")]
         replaced: Vec<ClipId>,
     },
+    /// A stretch was rendered to a file.
+    Resampled {
+        /// WAV written.
+        path: PathBuf,
+        /// First tick rendered.
+        #[schemars(with = "u64")]
+        start: Tick,
+        /// File length.
+        seconds: f64,
+        /// Frames per second.
+        sample_rate: u32,
+        /// Largest absolute sample; 0 means silence.
+        peak: f32,
+        /// New audio clip, when placed.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[schemars(with = "Option<u64>")]
+        clip: Option<ClipId>,
+        /// Audio clip channel that plays it, when placed.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[schemars(with = "Option<u32>")]
+        channel: Option<ChannelId>,
+        /// Playlist track it sits on, when placed.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[schemars(with = "Option<u32>")]
+        track: Option<PlaylistTrackId>,
+        /// Clips cut, deleted or given a copy of their pattern without the
+        /// source.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        #[schemars(with = "Vec<u64>")]
+        replaced: Vec<ClipId>,
+    },
     /// An undo or redo step ran.
     History {
         /// Label of the step, or null when there was nothing to do.
@@ -402,4 +460,21 @@ pub enum Response {
         /// Whether the server is the running app.
         live: bool,
     },
+}
+
+impl Response {
+    /// Clip, channel and length of the audio clip this reply, or one in this
+    /// batch, placed.
+    pub(crate) fn placed_clip(&self) -> Option<(ClipId, ChannelId, Tick)> {
+        match self {
+            Self::AudioClipPlaced {
+                clip,
+                channel,
+                length,
+                ..
+            } => Some((*clip, *channel, *length)),
+            Self::Batch { responses } => responses.iter().find_map(Self::placed_clip),
+            _ => None,
+        }
+    }
 }

@@ -595,7 +595,7 @@ pub struct ClipPlacement {
     pub start: Tick,
 }
 
-/// How load_slicer_loop cuts a loop.
+/// Where audio is cut into slices.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "mode", rename_all = "snake_case", deny_unknown_fields)]
 pub enum SliceSpec {
@@ -626,6 +626,93 @@ pub enum SliceSpec {
         /// 1 to 64 slice starts in seconds.
         starts_secs: Vec<f64>,
     },
+    /// One slice per syllable or sung note, without the pauses.
+    Syllables {
+        /// As for onsets.
+        #[serde(default)]
+        sensitivity: Option<f32>,
+        /// As for onsets; at least 80.
+        #[serde(default)]
+        min_length_ms: Option<f64>,
+    },
+    /// Exactly these parts, which may leave gaps or overlap.
+    Ranges {
+        /// 1 to 64 [start, end] pairs in seconds.
+        ranges_secs: Vec<(f64, f64)>,
+    },
+}
+
+/// Which slice each hit of a chop pattern plays, counted from 0.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "mode", rename_all = "snake_case", deny_unknown_fields)]
+pub enum ChopOrderSpec {
+    /// The loop's own order, repeated.
+    #[default]
+    Original,
+    /// These slices, repeated.
+    Sequence {
+        /// Slice indices.
+        slices: Vec<usize>,
+    },
+    /// Random slices, never one twice in a row.
+    Random {
+        /// The same seed gives the same slices.
+        seed: u64,
+        /// Share of hits turned into 1/32 rolls, 0 (default) to 1.
+        #[serde(default)]
+        roll_chance: Option<f32>,
+    },
+}
+
+/// A stutter: one hit repeated until the next hit at most.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ChopRollSpec {
+    /// Hit index from 0.
+    pub hit: usize,
+    /// 2 to 64.
+    pub repeats: u32,
+    /// Ticks between repeats: 24 (default) is 1/16, 12 is 1/32.
+    #[serde(default)]
+    #[schemars(with = "Option<u64>")]
+    pub step: Option<Tick>,
+    /// Pitch ramp: semitones added per repeat.
+    #[serde(default)]
+    pub semitones: Option<f64>,
+}
+
+/// A chop pattern request.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ChopPatternSpec {
+    /// Loop Slicer channel, as from chop_audio.
+    #[schemars(with = "u32")]
+    pub channel: ChannelId,
+    /// Pattern whose notes for this channel are replaced; omitted adds one.
+    #[serde(default)]
+    #[schemars(with = "Option<u32>")]
+    pub pattern: Option<PatternId>,
+    /// Default original.
+    #[serde(default)]
+    pub order: ChopOrderSpec,
+    /// Ticks between hits, default 48 (1/8).
+    #[serde(default)]
+    #[schemars(with = "Option<u64>")]
+    pub grid: Option<Tick>,
+    /// Hit starts in ticks instead of a grid.
+    #[serde(default)]
+    #[schemars(with = "Vec<u64>")]
+    pub rhythm: Vec<Tick>,
+    /// Ticks to fill; default one pass of the order, or whole bars.
+    #[serde(default)]
+    #[schemars(with = "Option<u64>")]
+    pub length: Option<Tick>,
+    /// Semitones per hit, -24 to 24, repeated.
+    #[serde(default)]
+    pub pitches: Vec<f64>,
+    /// Stutters.
+    #[serde(default)]
+    pub rolls: Vec<ChopRollSpec>,
 }
 
 impl Default for SliceSpec {

@@ -18,7 +18,8 @@ pub use readout::{amplitude_db, effect_meters_readout, visualizer_readout};
 pub use session::{export_midi, new_project};
 pub use types::{
     AudioEditOpSpec, AudioEditSpec, AudioPlaceSpec, BouncePatternSpec, ConsolidateSpec,
-    FrameRangeSpec, LiveCommand, RenderSpec, Session, SessionCommand, StemSpec,
+    FrameRangeSpec, IsolatePartSpec, LiveCommand, RenderSpec, ResampleModeSpec, ResampleSourceSpec,
+    ResampleSpec, Session, SessionCommand, StemSpec,
 };
 
 #[cfg(test)]

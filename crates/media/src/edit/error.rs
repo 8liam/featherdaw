@@ -61,6 +61,9 @@ pub enum AudioEditError {
     /// Every numbered name for the edited copy is taken.
     #[error("no free file name for an edited copy in {0}")]
     NoFreeName(PathBuf),
+    /// Mid and side need two channels.
+    #[error("mid and side need stereo audio; this has {0} channel(s)")]
+    NotStereo(u16),
     /// Trimming or deleting would leave no audio.
     #[error("the edit would leave no audio")]
     WouldEmpty,

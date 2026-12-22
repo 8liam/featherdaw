@@ -866,6 +866,9 @@ pub enum Command {
         #[serde(default)]
         shuffle: Option<u64>,
     },
+    /// Write a rhythm that plays the slices of a Loop Slicer in any order,
+    /// with stutters and pitch ramps, replacing the channel's notes.
+    ChopPattern(ChopPatternSpec),
     /// Make another take of a loop recording the active one, as choosing a
     /// take after FL loop recording. Note takes swap the recorded channels'
     /// notes in the pattern (edits to the active take are kept with it);

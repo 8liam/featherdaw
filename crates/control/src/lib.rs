@@ -3,6 +3,7 @@
 
 mod apply;
 mod catalog;
+mod chop;
 mod command;
 pub mod config;
 mod error;
@@ -23,6 +24,7 @@ pub use apply::{
     apply_recorded, check_sample_path, hosted_plugin, plan, probe_audio_clips,
 };
 pub use catalog::{CatalogQuery, check_processors, fill_current_points, query_catalog};
+pub use chop::*;
 pub use command::*;
 pub use error::{ControlError, Invalid};
 pub use hints::explain;
@@ -35,9 +37,10 @@ pub use render::*;
 pub use schema::{command_schema, request_schema, response_schema};
 pub use session::{
     AudioEdit, AudioEditJob, AudioEditOpSpec, AudioEditSpec, AudioPlaceSpec, BouncePatternSpec,
-    ConsolidateSpec, FrameRangeSpec, LiveCommand, RenderSpec, Session, SessionCommand, StemSpec,
-    amplitude_db, edit_audio_file, edit_preset, effect_meters_readout, export_midi, export_package,
-    import_flp, list_templates, new_project, save_template, save_user_preset, template_project,
-    unpack_package, visualizer_readout,
+    ConsolidateSpec, FrameRangeSpec, IsolatePartSpec, LiveCommand, RenderSpec, ResampleModeSpec,
+    ResampleSourceSpec, ResampleSpec, Session, SessionCommand, StemSpec, amplitude_db,
+    edit_audio_file, edit_preset, effect_meters_readout, export_midi, export_package, import_flp,
+    list_templates, new_project, save_template, save_user_preset, template_project, unpack_package,
+    visualizer_readout,
 };
 pub use view::*;

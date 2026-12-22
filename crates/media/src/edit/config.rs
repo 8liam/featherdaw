@@ -41,3 +41,11 @@ pub const NOISE_OVERSUBTRACTION: f32 = 4.0;
 /// Share of its gain a bin keeps from one window to the next, so tails
 /// fade out instead of stopping.
 pub const NOISE_RELEASE: f32 = 0.6;
+
+/// Transform length for harmonic and percussive isolation in seconds,
+/// rounded up to a power of two frames.
+pub const ISOLATE_FRAME_SECS: f32 = 0.04;
+/// Transform frames over each sample.
+pub const ISOLATE_OVERLAP: usize = 4;
+/// Frames and bins either side the isolation medians reach.
+pub const ISOLATE_RADIUS: usize = 8;

@@ -78,6 +78,7 @@ pub(super) mod labels {
     pub const LOAD_GRAIN_SAMPLE: &str = "Load grain sample";
     pub const DUMP_SLICES: &str = "Dump slices to piano roll";
     pub const REPLACE_SAMPLE: &str = "Replace sample";
+    pub const CHOP_PATTERN: &str = "Chop pattern";
     pub const SELECT_TAKE: &str = "Choose take";
     pub const CREATE_CONTROLLER: &str = "Add controller";
     pub const SET_CONTROLLER: &str = "Change controller";
@@ -87,7 +88,7 @@ pub(super) mod labels {
 }
 
 /// Names and ranges of the loop slicing settings.
-pub(super) mod slicing {
+pub(crate) mod slicing {
     use std::ops::RangeInclusive;
 
     pub const SENSITIVITY: &str = "sensitivity";
@@ -119,3 +120,23 @@ pub(super) mod sampler {
 pub(super) const LAST_FRAME_OFFSET: f64 = 1.0;
 /// Shortest audio clip in ticks.
 pub(super) const MIN_CLIP_TICKS: u64 = 1;
+
+/// Chop pattern limits and names.
+pub(super) mod chops {
+    use std::ops::RangeInclusive;
+
+    use studio_core::Tick;
+
+    /// Hit spacing when none is given: an eighth note.
+    pub const DEFAULT_GRID: Tick = Tick(48);
+    /// Most hits in one pattern.
+    pub const MAX_HITS: usize = 1_024;
+    pub const PITCHES: &str = "pitches";
+    pub const SEMITONES_RANGE: RangeInclusive<f64> = -24.0..=24.0;
+    pub const ROLLS: &str = "rolls";
+    pub const REPEATS: &str = "repeats";
+    pub const REPEATS_RANGE: RangeInclusive<f64> = 2.0..=64.0;
+    pub const ROLL_SEMITONES: &str = "semitones";
+    pub const ROLL_CHANCE: &str = "roll_chance";
+    pub const ROLL_CHANCE_RANGE: RangeInclusive<f64> = 0.0..=1.0;
+}

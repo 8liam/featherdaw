@@ -14,7 +14,7 @@ pub mod slices;
 pub mod song;
 mod types;
 
-pub use analyze::{analyze_buffer, analyze_file, analyze_samples};
+pub use analyze::{analyze_buffer, analyze_file, analyze_samples, mono};
 pub use cache::{AnalysisCache, analyze_folder};
 pub use error::AnalysisError;
 pub use loop_tempo::loop_tempo;

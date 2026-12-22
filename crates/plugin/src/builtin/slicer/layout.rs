@@ -40,6 +40,7 @@ fn slice(index: usize) -> SectionSpec {
             field("Stretch"),
             field("Attack"),
             field("Release"),
+            field("Fade Out"),
             field("Cut Group"),
         ])
 }

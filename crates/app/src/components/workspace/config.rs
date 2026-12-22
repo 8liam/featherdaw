@@ -115,6 +115,8 @@ pub(super) const EXPORTING: &str = "Exporting...";
 pub(super) const EXPORT_TITLE: &str = "Export";
 pub(super) const CONSOLIDATE_UNSAVED: &str =
     "Save the project first: consolidated audio goes next to it.";
+pub(super) const RESAMPLE_UNSAVED: &str = "Save the project first: the audio goes next to it.";
+pub(super) const RESAMPLE_FAILED: &str = "Resample failed";
 pub(super) const CONSOLIDATE_FAILED: &str = "Consolidate failed";
 pub(super) const EXPORT_FORMAT: &str = "Format";
 pub(super) const EXPORT_TAIL: &str = "Tail";

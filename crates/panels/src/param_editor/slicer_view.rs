@@ -165,6 +165,7 @@ impl ParamEditor {
                 };
                 let menu = menu
                     .item(item(CUT_TRANSIENTS, SliceMode::Onsets(slicing)))
+                    .item(item(CUT_SYLLABLES, SliceMode::Syllables(slicing)))
                     .separator();
                 let menu = CUT_BEATS.into_iter().fold(menu, |menu, (label, beats)| {
                     menu.item(item(label, SliceMode::Beats { beats, tempo }))
@@ -288,7 +289,9 @@ impl ParamEditor {
             *start = drag.frame;
         }
         let selected = self.slicer.selected.min(starts.len().saturating_sub(1));
-        let end = starts.get(selected + 1).copied().unwrap_or(layout.frames);
+        // A dragged marker ends the slice before it early.
+        let next = starts.get(selected + 1).copied().unwrap_or(layout.frames);
+        let end = layout.slice_end(selected).min(next);
         let region = starts
             .get(selected)
             .map(|start| [share(*start, layout.frames), share(end, layout.frames)]);

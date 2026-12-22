@@ -301,7 +301,7 @@ pub(super) fn chop_clips(
 }
 
 /// The sample rate of the file an audio clip channel plays, if it has one.
-fn sample_rate_of(
+pub(crate) fn sample_rate_of(
     project: &Project,
     channel: ChannelId,
     probes: &AudioProbes,

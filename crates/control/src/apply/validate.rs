@@ -44,7 +44,7 @@ pub(super) fn mixer_volume(value: f32) -> Result<f32, Invalid> {
     )
 }
 
-pub(super) fn tempo(bpm: f64) -> Result<f64, Invalid> {
+pub(crate) fn tempo(bpm: f64) -> Result<f64, Invalid> {
     if bpm.is_finite() && (TEMPO_MIN..=TEMPO_MAX).contains(&bpm) {
         Ok(bpm)
     } else {
@@ -295,4 +295,21 @@ pub(super) fn layer_children(
         }
     }
     Ok(children)
+}
+
+/// A slicing or chop setting inside its range.
+pub(crate) fn slice_setting(
+    name: &'static str,
+    value: f64,
+    range: std::ops::RangeInclusive<f64>,
+) -> Result<f64, Invalid> {
+    if range.contains(&value) {
+        return Ok(value);
+    }
+    Err(Invalid::SliceSetting {
+        name,
+        value,
+        min: *range.start(),
+        max: *range.end(),
+    })
 }

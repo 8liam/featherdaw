@@ -183,6 +183,7 @@ pub(super) const SHUFFLE_SLICES_TOOLTIP: &str =
 pub(super) const CUT_LOOP: &str = "Slice";
 pub(super) const CUT_LOOP_TOOLTIP: &str = "Cut the loop into slices again";
 pub(super) const CUT_TRANSIENTS: &str = "At transients";
+pub(super) const CUT_SYLLABLES: &str = "At syllables";
 /// Beat lengths the slice menu offers.
 pub(super) const CUT_BEATS: [(&str, f64); 5] = [
     ("Every 1/4 beat", 0.25),

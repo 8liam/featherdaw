@@ -105,6 +105,8 @@ pub fn run(studio: &mut Studio, payload: RequestPayload) -> Result<Value, ToolEr
     let mut result = serde_json::to_value(&response)?;
     if let (Some(command), Some(prepared)) = (command, prepared) {
         readback::attach(studio, &command, prepared, &response, &mut result);
+    } else {
+        readback::attach_audio(studio, &response, &mut result);
     }
     if let Some(live) = navigation {
         readback::attach_ui(studio, &live, &mut result);

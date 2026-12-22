@@ -4,11 +4,11 @@ use std::path::{Path, PathBuf};
 
 use studio_core::{Project, target_sample};
 use studio_media::edit::{
-    AudioDoc, DEFAULT_NOISE_AMOUNT, EditMemory, EditOp, EditReport, FrameRange, SAMPLES_DIR,
-    apply_op, check_output, load_audio, save_wav, unused_output,
+    AudioDoc, DEFAULT_NOISE_AMOUNT, EditMemory, EditOp, EditReport, FrameRange, IsolatePart,
+    SAMPLES_DIR, apply_op, check_output, load_audio, save_wav, unused_output,
 };
 
-use super::types::{AudioEditOpSpec, AudioEditSpec, FrameRangeSpec};
+use super::types::{AudioEditOpSpec, AudioEditSpec, FrameRangeSpec, IsolatePartSpec};
 use crate::command::Command;
 use crate::error::{ControlError, Invalid};
 use crate::view::Response;
@@ -119,15 +119,7 @@ pub fn edit_audio_file(job: &AudioEditJob) -> Result<AudioEdit, ControlError> {
 impl AudioEdit {
     /// The reply, with the clip from the placement's reply when there was one.
     pub fn response(&self, placed: Option<&Response>) -> Response {
-        let clip = placed.and_then(|response| match response {
-            Response::AudioClipPlaced {
-                clip,
-                channel,
-                length,
-                ..
-            } => Some((*clip, *channel, *length)),
-            _ => None,
-        });
+        let clip = placed.and_then(Response::placed_clip);
         Response::AudioFileEdited {
             path: self.path.clone(),
             frames: self.report.frames,
@@ -208,5 +200,14 @@ fn to_op(doc: &AudioDoc, spec: AudioEditOpSpec) -> Result<EditOp, Invalid> {
             db,
         },
         AudioEditOpSpec::InsertSilence { at, frames } => EditOp::InsertSilence { at, frames },
+        AudioEditOpSpec::Isolate { range: r, part } => EditOp::Isolate {
+            range: or_all(doc, r),
+            part: match part {
+                IsolatePartSpec::Harmonic => IsolatePart::Harmonic,
+                IsolatePartSpec::Percussive => IsolatePart::Percussive,
+                IsolatePartSpec::Mid => IsolatePart::Mid,
+                IsolatePartSpec::Side => IsolatePart::Side,
+            },
+        },
     })
 }

@@ -11,6 +11,7 @@ use studio_core::{
 use studio_plugin::Registry;
 use studio_project::History;
 
+use crate::chop::{AnalyzeAudioSpec, ChopAudioSpec};
 use crate::command::{PresetChange, PresetSpec};
 use crate::library::Library;
 use crate::model::{
@@ -53,6 +54,13 @@ pub enum SessionCommand {
     /// Render a pattern to one audio file and place it as an audio clip,
     /// keeping the pattern and its clips, as one undo step.
     BouncePattern(BouncePatternSpec),
+    /// Render a stretch of the song, a mixer track or a channel to a WAV,
+    /// and place it or put it in place of its source, as one undo step.
+    Resample(ResampleSpec),
+    /// Measure an audio file, clip or channel sample.
+    AnalyzeAudio(AnalyzeAudioSpec),
+    /// Cut audio into a Loop Slicer channel, as one undo step.
+    ChopAudio(ChopAudioSpec),
     /// Write notes to a Standard MIDI File (type 1, one track per channel,
     /// with the tempo and time signature), as FL's File > Export > MIDI file.
     ExportMidi {
@@ -260,6 +268,69 @@ pub struct BouncePatternSpec {
     pub tail: Option<TailSpec>,
 }
 
+/// What a resample renders.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "from", rename_all = "snake_case", deny_unknown_fields)]
+pub enum ResampleSourceSpec {
+    /// Everything, without the master track's effects.
+    Song,
+    /// A mixer track soloed, with its effects.
+    MixerTrack {
+        /// Insert index, 1 or up.
+        #[schemars(with = "u16")]
+        track: MixerTrackIndex,
+    },
+    /// One channel, through its mixer track.
+    Channel {
+        /// Channel id.
+        #[schemars(with = "u32")]
+        channel: ChannelId,
+    },
+}
+
+/// What happens to the resampled file.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ResampleModeSpec {
+    /// Only written.
+    File,
+    /// Also placed as an audio clip where it was rendered.
+    #[default]
+    Place,
+    /// Placed, with the source silenced in that range.
+    Replace,
+}
+
+/// A resample request.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ResampleSpec {
+    /// What to render.
+    pub source: ResampleSourceSpec,
+    /// Default song.
+    #[serde(default)]
+    pub range: RangeSpec,
+    /// Default place.
+    #[serde(default)]
+    pub mode: ResampleModeSpec,
+    /// Playlist track of the clip; default a free one.
+    #[serde(default)]
+    #[schemars(with = "Option<u32>")]
+    pub track: Option<PlaylistTrackId>,
+    /// File name start; default "Resampled".
+    #[serde(default)]
+    pub name: Option<String>,
+    /// Absolute folder; default "Rendered" next to the project file.
+    #[serde(default)]
+    pub dir: Option<PathBuf>,
+    /// 8000 to 384000; default 48000. The app uses its engine's rate.
+    #[serde(default)]
+    pub sample_rate: Option<u32>,
+    /// Sound past the end: cut (default), leave or wrap.
+    #[serde(default)]
+    pub tail: Option<TailSpec>,
+}
+
 /// An offline audio file edit: decode `source`, apply `ops` in order, write
 /// `output` as a 32-bit float WAV at the source's sample rate. `resolve`
 /// fills in what `replace` implies.
@@ -434,6 +505,30 @@ pub enum AudioEditOpSpec {
         /// Frames of silence.
         frames: usize,
     },
+    /// Keep one part of the sound. Median filtering, no model: harmonic is
+    /// held tones, percussive is hits and consonants. Mid and side need
+    /// stereo.
+    Isolate {
+        /// Frames to change; omitted changes everything.
+        #[serde(default)]
+        range: Option<FrameRangeSpec>,
+        /// Part to keep.
+        part: IsolatePartSpec,
+    },
+}
+
+/// A part of a sound to keep.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum IsolatePartSpec {
+    /// Held tones.
+    Harmonic,
+    /// Hits, consonants and noise.
+    Percussive,
+    /// What left and right share.
+    Mid,
+    /// How left and right differ.
+    Side,
 }
 
 /// Transport and selection requests. They change what the running app plays

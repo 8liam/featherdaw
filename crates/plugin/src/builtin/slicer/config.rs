@@ -5,6 +5,8 @@
 pub const MAX_SLICES: usize = 64;
 /// Version written into new blobs.
 pub(super) const BLOB_VERSION: u32 = 1;
+/// Highest MIDI key.
+pub(super) const MAX_KEY: i32 = 127;
 /// Voices that can sound at once.
 pub(super) const VOICES: usize = 16;
 /// Cents in a semitone, for the per-slice fine tune.

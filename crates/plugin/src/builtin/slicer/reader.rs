@@ -21,6 +21,8 @@ pub(super) struct SliceSpan {
     pub step: f64,
     /// Length against the unstretched slice, 1 for as recorded.
     pub stretch: f64,
+    /// Fade into the slice's end in milliseconds, at least `EDGE_FADE_MS`.
+    pub fade_out_ms: f64,
 }
 
 /// Position inside a slice, with its fades.
@@ -54,7 +56,7 @@ impl SliceReader {
         };
         Self {
             source,
-            edge: (EDGE_FADE_MS * 0.001 * rate).max(1.0),
+            edge: (span.fade_out_ms.max(EDGE_FADE_MS) * 0.001 * rate).max(1.0),
             fade: 1.0,
             fade_step: 0.0,
         }

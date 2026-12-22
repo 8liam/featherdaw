@@ -143,6 +143,35 @@ fn apply_edit(project: &mut Project, edit: Edit) -> Result<Option<UndoStep>, Con
     Ok(Some(UndoStep { label, inverse }))
 }
 
+/// Applies ready edits as one step labelled `label` and answers with
+/// `response`. On error the project is unchanged apart from its id counter.
+pub(crate) fn apply_edits(
+    project: &mut Project,
+    label: &'static str,
+    edits: Vec<Edit>,
+    response: Response,
+) -> Result<Applied, ControlError> {
+    let label = EditLabel(Cow::Borrowed(label));
+    let undo = apply_edit(project, Edit::Batch { label, edits })?;
+    Ok(Applied { response, undo })
+}
+
+/// One undo step for two applied one after the other, named after the later.
+pub(crate) fn merge_undo(earlier: Option<UndoStep>, later: Option<UndoStep>) -> Option<UndoStep> {
+    let (earlier, later) = match (earlier, later) {
+        (Some(earlier), Some(later)) => (earlier, later),
+        (earlier, later) => return earlier.or(later),
+    };
+    let label = later.label;
+    Some(UndoStep {
+        label: label.clone(),
+        inverse: Edit::Batch {
+            label,
+            edits: vec![later.inverse, earlier.inverse],
+        },
+    })
+}
+
 fn roll_back(project: &mut Project, inverses: Vec<Edit>) {
     for inverse in inverses.into_iter().rev() {
         // The inverse of an edit that just succeeded applies to the same state.
@@ -497,6 +526,7 @@ fn build(
         Command::ReplaceSample { target, sample } => {
             samples::replace(project, target, &sample, probes)
         }
+        Command::ChopPattern(spec) => kits::chop_pattern(project, &spec),
         Command::SelectTake { group, take } => Ok(Built::done(vec![Edit::SelectTake {
             group: studio_core::TakeGroupId(group),
             take,
@@ -606,6 +636,7 @@ fn label_of(command: &Command) -> &'static str {
         Command::LoadGrainSample { .. } => labels::LOAD_GRAIN_SAMPLE,
         Command::DumpSlices { .. } => labels::DUMP_SLICES,
         Command::ReplaceSample { .. } => labels::REPLACE_SAMPLE,
+        Command::ChopPattern(_) => labels::CHOP_PATTERN,
         Command::SelectTake { .. } => labels::SELECT_TAKE,
     }
 }

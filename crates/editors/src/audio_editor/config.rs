@@ -76,6 +76,9 @@ pub(super) const GAIN_UP: ToolSpec = ("ae-gain-up", "+3 dB", "+3 dB");
 pub(super) const GAIN_DOWN: ToolSpec = ("ae-gain-down", "-3 dB", "-3 dB");
 pub(super) const INSERT_SILENCE: ToolSpec =
     ("ae-insert-silence", "Insert silence", "Insert silence");
+/// Status text only: the separation has no button, since it is too slow for
+/// the main thread on a long file.
+pub(super) const ISOLATE: &str = "Isolate";
 pub(super) const ZOOM_IN: ToolSpec = ("ae-zoom-in", "Zoom +", "Zoom in");
 pub(super) const ZOOM_OUT: ToolSpec = ("ae-zoom-out", "Zoom -", "Zoom out");
 pub(super) const ZOOM_FIT: ToolSpec = ("ae-zoom-fit", "Fit", "Fit waveform");

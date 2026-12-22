@@ -2,6 +2,7 @@
 
 #[allow(clippy::module_inception)]
 mod render;
+mod resample;
 mod types;
 
 pub use render::{
@@ -9,4 +10,7 @@ pub use render::{
     plan_consolidation, plan_pattern_bounce, plan_stems, render_consolidation, render_song_file,
     render_stems, render_wav, resolve_range, source_project, stem_options, stem_tracks,
 };
-pub use types::{Consolidation, RenderOptions, RenderSettings, StemJob, StemSettings};
+pub use resample::plan_resample;
+pub use types::{
+    Bounce, Consolidation, RenderOptions, RenderSettings, Rendered, Resample, StemJob, StemSettings,
+};

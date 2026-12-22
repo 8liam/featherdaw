@@ -119,6 +119,10 @@ pub const CONSOLIDATE_LABEL: &str = "Consolidate";
 pub const CONSOLIDATE_MASTER_GAIN: f32 = std::f32::consts::SQRT_2;
 /// Undo label of a pattern bounce.
 pub const BOUNCE_PATTERN_LABEL: &str = "Render pattern to audio";
+/// File name stem of resampled audio when none is given; a number follows.
+pub const RESAMPLE_FILE_STEM: &str = "Resampled";
+/// Label of the resample undo step.
+pub const RESAMPLE_LABEL: &str = "Resample";
 /// Most numbered consolidate files tried before giving up on a free name.
 pub const CONSOLIDATE_MAX_FILES: u32 = 10_000;
 /// Shown in a preset mismatch error when the target's processor has no
