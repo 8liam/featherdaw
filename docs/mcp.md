@@ -700,7 +700,16 @@ The mode is picked on the first tool call (section 2). `connection_status` repor
 
 ### Tools
 
-`tools/list` is kept small. Each tool's input schema carries only the `$defs` it reaches through `$ref`, directly or through other definitions (`prune_defs` in `crates/mcp/src/tools/registry.rs`, run for every tool on registration). `apply_batch` and `mix_apply_suggestions` take other tools' arguments, so their `$defs` drop description text (`strip_def_descriptions`) and keep the shapes; each command tool describes its own fields. Shared conventions live in the server instructions (section 3). A test fails if any schema holds an unreferenced definition or if the serialized tool list grows past `TOOL_LIST_BUDGET_BYTES` in `crates/mcp/src/config.rs`; raise the budget on purpose when adding tools.
+`tools/list` is kept small. Each tool's input schema carries only the `$defs` it reaches through `$ref`, directly or through other definitions (`prune_defs` in `crates/mcp/src/tools/registry.rs`, run for every tool on registration). Registration also shortens every schema without changing what it accepts (`compact_schema`), so new tools need no extra work:
+
+- `format` goes. It held Rust number widths such as `uint32`, which JSON Schema does not define. `type`, `minimum` and `maximum` stay, and a number too large for its Rust type still fails when the call is parsed.
+- `default: null` goes. A field missing from `required` can be left out.
+- A `oneOf` of string constants without descriptions becomes one `enum`.
+- The doc comment on an argument struct goes (`object_schema`), so put facts about the whole call in the tool description, not on the struct.
+
+`apply_batch` takes other tools' arguments, so its `$defs` drop description text (`strip_def_descriptions`) and keep the shapes; each command tool describes its own fields. `mix_apply_suggestions` takes back a plan that `mix_analyze`, `set_plan` or `plan_from_reference` returned, so its schema asks only for an `op` on each command (`replace_def`); the server still checks every field when it parses the plan. `analyze_reference` describes the reference song loop and the other three reference tools point to it.
+
+Shared conventions live in the server instructions (section 3). A test fails if any schema holds an unreferenced definition or if the serialized tool list grows past `TOOL_LIST_BUDGET_BYTES` in `crates/mcp/src/config.rs`; raise the budget on purpose when adding tools.
 
 Changes from the table in section 4: `status` is `connection_status` (it also reports the mode), `search_library` is `search_samples` (with analysis filters), and `sample_info` is folded into `sample_analysis`. The compose, bulk and `analyze_folder` tools are new.
 
