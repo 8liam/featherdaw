@@ -94,6 +94,9 @@ pub struct AppSettings {
     /// link on the same control overrides one. Older settings have none.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub controller_links: Vec<studio_core::ControllerLink>,
+    /// Whether plugins without a sandbox setting of their own run in a helper
+    /// process. Older settings read as off.
+    pub sandbox_plugins: bool,
 }
 
 fn theme_or_default<'de, D: Deserializer<'de>>(deserializer: D) -> Result<ThemeChoice, D::Error> {
@@ -118,6 +121,7 @@ impl Default for AppSettings {
             star_prompt_shown: false,
             theme: ThemeChoice::default(),
             controller_links: Vec::new(),
+            sandbox_plugins: false,
         }
     }
 }

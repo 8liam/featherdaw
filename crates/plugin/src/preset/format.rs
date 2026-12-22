@@ -5,9 +5,11 @@ use super::types::{Preset, PresetError};
 use crate::state::ProcessorConfig;
 
 impl Preset {
-    /// A preset of the current version. Parameters are sorted by id.
+    /// A preset of the current version. Parameters are sorted by id. The
+    /// sandbox setting belongs to the project, so it is left out.
     pub fn new(name: impl Into<String>, mut config: ProcessorConfig) -> Self {
         config.state.normalize();
+        config.sandbox = None;
         Self {
             version: PRESET_VERSION,
             name: name.into(),

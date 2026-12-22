@@ -234,6 +234,10 @@ pub trait Processor: Send {
         false
     }
 
+    /// Tells the processor it renders to a file, so a block may take as long
+    /// as it needs. Called on the UI thread before the first `process`.
+    fn set_offline(&mut self) {}
+
     /// Whether `process`, `reset` and `set_param` never allocate.
     fn realtime_safe(&self) -> bool {
         true

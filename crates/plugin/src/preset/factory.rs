@@ -93,6 +93,7 @@ impl FactoryPreset {
             ProcessorConfig {
                 processor: id,
                 state: ProcessorState { params, blob },
+                sandbox: None,
             },
         ))
     }

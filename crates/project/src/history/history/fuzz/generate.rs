@@ -998,6 +998,12 @@ impl Gen<'_> {
     }
 
     fn set_processor(&mut self) -> Edit {
+        if self.rng.flip() {
+            return Edit::SetProcessorSandbox {
+                target: self.processor_key(),
+                sandbox: self.rng.flip().then(|| self.rng.flip()),
+            };
+        }
         Edit::SetProcessor {
             target: self.processor_key(),
             config: self.processor(),

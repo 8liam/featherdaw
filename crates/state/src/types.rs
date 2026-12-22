@@ -52,6 +52,8 @@ pub enum EngineEvent {
     MetersUpdated,
     /// The audio device failed.
     DeviceError(SharedString),
+    /// A sandboxed plugin crashed or came back.
+    CrashesChanged,
 }
 
 /// The editing tool of the playlist and piano roll.

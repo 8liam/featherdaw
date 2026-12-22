@@ -74,6 +74,7 @@ impl EngineBridge {
             project: project.clone(),
             workspace: workspace.clone(),
             song_dirty: true,
+            crashed: Vec::new(),
             sent_mode: None,
             sent_pattern: None,
             device_error: None,
@@ -174,6 +175,51 @@ impl EngineBridge {
             self.sync_processors(cx);
         }
         cx.notify();
+    }
+
+    /// Starts an instance again from its last state, such as a crashed
+    /// sandboxed plugin. Returns whether there is one.
+    pub fn reload_processor(&mut self, key: ProcessorKey, cx: &mut Context<Self>) -> bool {
+        if !self.processors.reload(key) {
+            return false;
+        }
+        self.song_dirty = true;
+        if self.engine.is_none() {
+            self.sync_processors(cx);
+        }
+        self.check_crashes(cx);
+        cx.notify();
+        true
+    }
+
+    /// Looks for sandboxed plugins that crashed or came back since the last
+    /// call and tells the views. Returns whether one crashed.
+    pub fn check_crashes(&mut self, cx: &mut Context<Self>) -> bool {
+        let mut crashed = Vec::new();
+        let mut new = false;
+        for (key, reason) in self.processors.crashes() {
+            if !self.crashed.contains(&key) {
+                tracing::warn!(?key, %reason, "a sandboxed plugin crashed");
+                new = true;
+            }
+            crashed.push(key);
+        }
+        if new || crashed.len() != self.crashed.len() {
+            cx.emit(EngineEvent::CrashesChanged);
+            cx.notify();
+        }
+        self.crashed = crashed;
+        new
+    }
+
+    /// Sets whether plugins without a sandbox setting of their own run in a
+    /// helper process. Those plugins move there, or back, with their state.
+    pub fn set_sandbox_default(&mut self, on: bool, cx: &mut Context<Self>) {
+        let mut registry = Registry::clone(self.processors.registry());
+        if registry.sandbox_default() != on {
+            registry.set_sandbox_default(on);
+            self.set_registry(Arc::new(registry), cx);
+        }
     }
 
     /// Live parameter change during a knob drag. Record an `Edit` when the
