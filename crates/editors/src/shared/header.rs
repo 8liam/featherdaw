@@ -538,7 +538,7 @@ impl Render for EditorHeader {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let state = self.editor.read(cx).header_state(self.editor.downgrade());
         div()
-            .h_full()
+            .size_full()
             .flex()
             .items_center()
             .gap(px(TOOL_GAP))

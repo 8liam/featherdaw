@@ -4,7 +4,10 @@
 //! playlist, channel rack, piano roll and mixer shown, then fakes playback:
 //! every 16 ms tick moves the playhead and the meters, the engine bridge
 //! polls, the views it notifies re-render and the window draws. The last
-//! phases add mouse wheel scrolling and zooming over the playlist.
+//! phases add mouse wheel scrolling and zooming over the playlist, then the
+//! engine stops: `idle` times ticks where nothing changes, and `overlay`
+//! ticks where only the layer above the workspace does, as while a tooltip
+//! fades in.
 //!
 //! `frame` is the debug overlay's probe: root render to the end of paint,
 //! the same span `--debug-overlay` reports. `tick` is all UI thread work of
@@ -13,6 +16,7 @@
 //!
 //! Run in release:
 //! `cargo test -p featherdaw --release frame_bench -- --ignored --nocapture`
+//! Set `FRAME_BENCH_PHASE=play` to run one phase.
 
 use std::path::PathBuf;
 
@@ -30,6 +34,12 @@ const TICK: Duration = Duration::from_millis(16);
 const PLAY_TICKS: usize = 1250;
 const SCROLL_TICKS: usize = 312;
 const ZOOM_TICKS: usize = 312;
+/// 5 s with the engine stopped and nothing changing.
+const IDLE_TICKS: usize = 312;
+const IDLE_PHASE: &str = "idle";
+const OVERLAY_PHASE: &str = "overlay";
+/// Names the one phase to run, so a whole-process counter measures it alone.
+const PHASE_ENV: &str = "FRAME_BENCH_PHASE";
 /// Ticks before the wheel turns the other way, so the view stays in range.
 const WHEEL_SWING: usize = 30;
 /// Wheel step in pixels.
@@ -249,12 +259,16 @@ impl Bench<'_> {
 fn frame_bench_dense_demo(cx: &mut TestAppContext) {
     let mut bench = Bench::open(cx);
     let secondary = bench.cx.update(|_, cx| Modifiers::secondary_key(cx));
+    let only = std::env::var(PHASE_ENV).ok();
     let phases = [
         ("play", PLAY_TICKS, None),
         ("scroll", SCROLL_TICKS, Some(Modifiers::default())),
         ("zoom", ZOOM_TICKS, Some(secondary)),
     ];
     for (name, ticks, wheel) in phases {
+        if only.as_deref().is_some_and(|only| only != name) {
+            continue;
+        }
         let mut phase = bench.run(ticks, wheel);
         assert!(!phase.frames.is_empty(), "{name}: no frames drawn");
         println!(
@@ -262,6 +276,28 @@ fn frame_bench_dense_demo(cx: &mut TestAppContext) {
             describe(&mut phase.frames)
         );
         println!("frame_bench {name} tick_ms {}", describe(&mut phase.ticks));
+    }
+    bench.engine.borrow_mut().playing = false;
+    // Lets the views settle on the stopped state before timing starts.
+    bench.tick();
+    for name in [IDLE_PHASE, OVERLAY_PHASE] {
+        if only.as_deref().is_some_and(|only| only != name) {
+            continue;
+        }
+        let mut ticks = Vec::with_capacity(IDLE_TICKS);
+        for _ in 0..IDLE_TICKS {
+            let started = Instant::now();
+            if name == OVERLAY_PHASE {
+                bench.cx.update(|window, cx| {
+                    if let Some(root) = window.root::<Root>().flatten() {
+                        cx.notify(root.entity_id());
+                    }
+                });
+            }
+            bench.tick();
+            ticks.push(millis(started.elapsed()));
+        }
+        println!("frame_bench {name} tick_ms {}", describe(&mut ticks));
     }
 }
 
