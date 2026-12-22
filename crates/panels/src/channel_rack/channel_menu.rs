@@ -5,7 +5,7 @@ use std::hash::{BuildHasher as _, Hasher as _};
 
 use gpui::component::menu::{PopupMenu, PopupMenuItem};
 use gpui::{App, Context, SharedString, WeakEntity, Window};
-use studio_core::{ChannelField, ChannelIcon, ChannelId, Edit, Rgb};
+use studio_core::{ChannelField, ChannelIcon, ChannelId, Edit, Rgb, SampleTarget, target_sample};
 use studio_state::AppState;
 
 use super::actions::RackCommand;
@@ -180,6 +180,19 @@ pub(super) fn channel_menu(
                 super::settings::open_settings_dialog(id, window, cx);
             }),
         );
+    let target = SampleTarget::Channel(id);
+    let sample = target_sample(AppState::global(cx).project.read(cx).project(), target).ok();
+    let menu = match sample {
+        Some(path) => menu.item(
+            PopupMenuItem::new(MENU_EDIT_SAMPLE).on_click(move |_, _, cx| {
+                let workspace = AppState::global(cx).workspace.clone();
+                workspace.update(cx, |state, cx| {
+                    state.open_audio_editor(path.clone(), Some(target), cx);
+                });
+            }),
+        ),
+        None => menu,
+    };
     let cuts_itself = AppState::global(cx)
         .project
         .read(cx)

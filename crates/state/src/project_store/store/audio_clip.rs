@@ -6,10 +6,11 @@ use std::path::Path;
 use studio_core::time::frames_per_tick;
 use studio_core::{
     Channel, ChannelKind, Clip, ClipId, ClipSource, Edit, EditLabel, PlaylistTrackId, SampleId,
-    SampleRef, Tick,
+    SampleRef, SampleSource, SampleTarget, Tick, replace_sample,
 };
 
 use super::ProjectStore;
+use crate::error::StateError;
 
 impl ProjectStore {
     /// Builds the sample, channel and clip edits for a decoded file or a take.
@@ -128,6 +129,25 @@ impl ProjectStore {
                 None
             }
         }
+    }
+}
+
+impl ProjectStore {
+    /// Points a clip or channel at another audio file as one undo step
+    /// labelled `label`.
+    pub fn replace_sample(
+        &mut self,
+        target: SampleTarget,
+        source: SampleSource<'_>,
+        label: &'static str,
+        cx: &mut gpui::Context<Self>,
+    ) -> Result<(), StateError> {
+        let edits = self.plan_with(|project| replace_sample(project, target, source))?;
+        let batch = Edit::Batch {
+            label: EditLabel(std::borrow::Cow::Borrowed(label)),
+            edits,
+        };
+        self.apply(batch, cx)
     }
 }
 

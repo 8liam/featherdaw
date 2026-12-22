@@ -84,6 +84,8 @@ pub(crate) struct Workspace {
     pub(super) browser_width: f32,
     pub(super) live: super::live_input::LiveInput,
     pub(super) take: Option<super::recording::Take>,
+    /// The input being recorded for the audio editor.
+    pub(super) editor_input: Option<crate::audio::input::InputCapture>,
     /// The input stream live monitoring hears, while a track monitors.
     pub(super) monitor: Option<crate::audio::monitor::MonitorStream>,
     pub(super) exporting: bool,

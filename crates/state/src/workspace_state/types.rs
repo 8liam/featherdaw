@@ -60,6 +60,9 @@ pub struct WorkspaceState {
     pub score_log: studio_project::midi::ScoreLog,
     /// The file the audio editor was last asked to open.
     pub audio_editor_file: Option<std::path::PathBuf>,
+    /// The clip or channel that file came from, which a save to the project
+    /// points at the new file.
+    pub audio_editor_target: Option<studio_core::SampleTarget>,
     /// Counts open requests, so asking for the same file again reloads it.
     pub audio_editor_request: u64,
 }

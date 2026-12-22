@@ -10,7 +10,8 @@ use studio_core::time::ticks_per_bar;
 use studio_core::{
     AudioClipParams, Bpm, CLIP_GAIN_MILLIBELS_MAX, CLIP_GAIN_MILLIBELS_MIN, CLIP_PITCH_CENTS_MAX,
     CLIP_PITCH_CENTS_MIN, ChannelKind, Clip, ClipSource, ClipStretch, FadeCurve,
-    SECONDS_PER_MINUTE, SampleBuffer, StretchMode, Tick, TimeSignature,
+    SECONDS_PER_MINUTE, SampleBuffer, SampleTarget, StretchMode, Tick, TimeSignature,
+    target_sample,
 };
 use studio_state::AppState;
 
@@ -182,21 +183,13 @@ fn open_in_audio_editor(item: Item, cx: &mut gpui::App) {
     let Item::Clip { clip, .. } = item else {
         return;
     };
-    let ClipSource::Audio { channel, .. } = clip.source else {
-        return;
-    };
     let app = AppState::global(cx);
-    let project = app.project.read(cx).project();
-    let path = project
-        .channel(channel)
-        .and_then(|channel| match channel.kind {
-            ChannelKind::AudioClip { sample } => project.sample(sample),
-            _ => None,
-        })
-        .map(|sample| sample.path.clone());
-    if let Some(path) = path {
+    let target = SampleTarget::Clip(clip.id);
+    if let Ok(path) = target_sample(app.project.read(cx).project(), target) {
         let workspace = app.workspace.clone();
-        workspace.update(cx, |state, cx| state.open_audio_editor(path, cx));
+        workspace.update(cx, |state, cx| {
+            state.open_audio_editor(path, Some(target), cx);
+        });
     }
 }
 

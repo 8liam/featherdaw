@@ -212,6 +212,25 @@ impl SampleStore {
         cx.notify();
     }
 
+    /// Decodes `path` again after its file was replaced. The old audio plays
+    /// until the new one is ready.
+    pub fn reload_file(&mut self, path: &Path, cx: &mut Context<Self>) {
+        self.previews.retain(|(cached, _)| cached != path);
+        let used: Vec<SampleRef> = self
+            .project
+            .read(cx)
+            .project()
+            .samples
+            .iter()
+            .filter(|sample| sample.path == path)
+            .cloned()
+            .collect();
+        for sample in used {
+            self.requested.remove(&sample.id);
+            self.load_project_sample(sample, cx);
+        }
+    }
+
     /// Decodes the project's samples that are neither in the pool nor asked
     /// for since the project was opened. A file that fails is not retried
     /// until the next open.
