@@ -145,3 +145,13 @@ pub(crate) const TRUE_PEAK_1X_RATE: u32 = 192_000;
 pub(crate) const TRUE_PEAK_TAPS: usize = 12;
 /// Seed of the export dither noise, so renders are repeatable.
 pub(crate) const DITHER_SEED: u64 = 0x9E37_79B9_7F4A_7C15;
+
+/// Frames between the values a note's expression curves send (under 3 ms at
+/// 48 kHz). Closer steps could fill an instrument's event queue.
+pub const CURVE_INTERVAL_FRAMES: u64 = 128;
+
+/// Semitones a bend curve moves before it is sent again.
+pub const CURVE_BEND_STEP: f32 = 0.005;
+
+/// Pressure or timbre a curve moves before it is sent again.
+pub const CURVE_UNIT_STEP: f32 = 0.002;

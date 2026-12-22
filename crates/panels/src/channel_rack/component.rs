@@ -21,11 +21,14 @@ use super::actions::RackCommand;
 use super::channel_row::{SampleTarget, assign_sample, row_channel};
 use super::config::*;
 use super::step_grid::pattern_steps;
-use super::types::{ChannelRack, RackFilter, apply};
+use super::types::{ChannelRack, apply};
 use crate::plugin_menu::{OnPick, add_processors};
 
 #[path = "channel_edits.rs"]
 mod channel_edits;
+#[path = "filter_groups.rs"]
+mod filter_groups;
+pub(super) use filter_groups::filter_choices;
 #[path = "step_edits.rs"]
 mod step_edits;
 
@@ -46,6 +49,7 @@ impl ChannelRack {
                         this.gesture = None;
                         this.rename = None;
                         this.solo = None;
+                        this.group_rename = None;
                     }
                     ProjectEvent::Changed(ChangeScope::Pattern(id)) if *id == this.selection.0 => {}
                     ProjectEvent::Changed(
@@ -53,6 +57,7 @@ impl ChannelRack {
                     ) => {}
                     _ => return,
                 }
+                this.drop_empty_filter(cx);
                 this.grid_revision = this.grid_revision.wrapping_add(1);
                 cx.notify();
             }),
@@ -104,6 +109,7 @@ impl ChannelRack {
             preview: None,
             last_color: None,
             filter: None,
+            group_rename: None,
             _subscriptions: subscriptions,
         }
     }
@@ -134,6 +140,8 @@ impl ChannelRack {
             RackCommand::StepCursor(delta) => self.move_step_cursor(delta, cx),
             RackCommand::ToggleStep => self.toggle_step(window, cx),
             RackCommand::LeaveSteps => self.leave_steps(cx),
+            RackCommand::CycleFilter(delta) => self.cycle_filter(delta, cx),
+            RackCommand::AutoLength => self.toggle_auto_length(cx),
             RackCommand::Reverse => self.transform_selected(StepTransform::Reverse, cx),
             RackCommand::Randomize => {
                 let transform = StepTransform::Randomize {
@@ -146,12 +154,6 @@ impl ChannelRack {
         }
     }
 
-    /// Shows only channels that pass `filter`; `None` shows them all.
-    pub(super) fn set_filter(&mut self, filter: Option<RackFilter>, cx: &mut Context<Self>) {
-        self.filter = filter;
-        cx.notify();
-    }
-
     /// Steps in the current pattern.
     pub(super) fn steps(&self, cx: &App) -> u32 {
         let project = AppState::global(cx).project.read(cx).project();
@@ -160,6 +162,33 @@ impl ChannelRack {
             .map_or(DEFAULT_PATTERN_STEPS, |pattern| {
                 pattern_steps(pattern, project.time_signature)
             })
+    }
+
+    /// Whether the current pattern's length follows its notes.
+    pub(super) fn auto_length(&self, cx: &App) -> bool {
+        AppState::global(cx)
+            .project
+            .read(cx)
+            .project()
+            .pattern(self.selection.0)
+            .is_some_and(|pattern| pattern.length == PatternLength::Auto)
+    }
+
+    /// FL's Auto pattern length: the end of the last note rounded up to a
+    /// bar. Off keeps the length the pattern has now.
+    pub(super) fn toggle_auto_length(&mut self, cx: &mut Context<Self>) {
+        let length = if self.auto_length(cx) {
+            PatternLength::Steps(self.steps(cx))
+        } else {
+            PatternLength::Auto
+        };
+        apply(
+            Edit::SetPattern {
+                id: self.selection.0,
+                field: PatternField::Length(length),
+            },
+            cx,
+        );
     }
 
     pub(super) fn change_length(&mut self, delta: i32, cx: &mut Context<Self>) {

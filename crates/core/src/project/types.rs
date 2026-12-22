@@ -29,6 +29,10 @@ pub struct Project {
     /// have none and play straight; straight projects leave it out.
     #[serde(default, skip_serializing_if = "is_straight")]
     pub swing: f32,
+    /// How MIDI input reads MPE controllers. Older files have none and
+    /// follow what the controller announces.
+    #[serde(default, skip_serializing_if = "super::MpeSettings::is_default")]
+    pub mpe: super::MpeSettings,
     /// Channels in channel rack order.
     pub channels: Vec<Channel>,
     /// Patterns in selector order.
@@ -240,7 +244,7 @@ pub struct PatternLane {
 }
 
 /// One note. A step in the step sequencer is a note one step long.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Note {
     /// Stable id.
     pub id: NoteId,
@@ -287,7 +291,7 @@ impl NoteColor {
 }
 
 /// Note properties past velocity and pan, as in FL's Note Properties dialog.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct NoteExpression {
     /// Note-off velocity, 0.0 to 1.0.
@@ -311,6 +315,14 @@ pub struct NoteExpression {
     /// `ACCENT_VELOCITY_BOOST` louder. Older files have none.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub accent: bool,
+    /// Bend, pressure and timbre over the note, shared between copies of
+    /// it. Older files have none.
+    #[serde(
+        skip_serializing_if = "Option::is_none",
+        serialize_with = "super::curve::serialize",
+        deserialize_with = "super::curve::deserialize"
+    )]
+    pub curves: Option<std::sync::Arc<super::NoteCurves>>,
 }
 
 impl Default for NoteExpression {
@@ -324,6 +336,7 @@ impl Default for NoteExpression {
             fine_pitch: crate::config::DEFAULT_NOTE_FINE_PITCH,
             group: None,
             accent: false,
+            curves: None,
         }
     }
 }

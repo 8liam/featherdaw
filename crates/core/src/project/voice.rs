@@ -33,6 +33,9 @@ pub struct ChannelVoice {
     /// Share of the global swing this channel's notes follow, 0.0 to 1.0
     /// (FL's channel Swing mix).
     pub swing_mix: f32,
+    /// How late scheduled notes play, 0.0 to 1.0 of a step (FL's channel
+    /// Time Shift).
+    pub time_shift: f32,
     /// Mixer track whose note-reading effects (such as the pitch corrector
     /// in MIDI mode) also get this channel's notes, like FL's channel MIDI
     /// out into Pitcher. The channel's own instrument still plays them.
@@ -50,6 +53,7 @@ impl Default for ChannelVoice {
             slide_ms: DEFAULT_SLIDE_MS,
             arp: ArpSettings::default(),
             swing_mix: DEFAULT_SWING_MIX,
+            time_shift: 0.0,
             note_target: None,
         }
     }
@@ -75,6 +79,7 @@ impl ChannelVoice {
             slide_ms: finite_or(self.slide_ms, DEFAULT_SLIDE_MS).clamp(0.0, SLIDE_MS_MAX),
             arp: self.arp.clamped(),
             swing_mix: finite_or(self.swing_mix, DEFAULT_SWING_MIX).clamp(0.0, 1.0),
+            time_shift: finite_or(self.time_shift, 0.0).clamp(0.0, 1.0),
             ..self
         }
     }
@@ -285,6 +290,7 @@ mod tests {
             cut: 255,
             slide_ms: f32::NAN,
             swing_mix: 3.0,
+            time_shift: -1.0,
             arp: ArpSettings {
                 range: 0,
                 time_ticks: 0,
@@ -298,6 +304,7 @@ mod tests {
         assert_eq!(voice.cut, CUT_GROUP_MAX);
         assert_eq!(voice.slide_ms, DEFAULT_SLIDE_MS);
         assert_eq!(voice.swing_mix, 1.0);
+        assert_eq!(voice.time_shift, 0.0);
         assert_eq!(voice.arp.range, 1);
         assert_eq!(voice.arp.time_ticks, ARP_TIME_MIN_TICKS);
         assert_eq!(voice.arp.gate, ARP_GATE_MAX);

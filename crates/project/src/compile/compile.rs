@@ -6,15 +6,15 @@ use std::sync::Arc;
 
 use studio_core::{
     ACCENT_VELOCITY_BOOST, AudioClipParams, Bpm, ChannelId, ChannelKind, ClipNeighbors, ClipSource,
-    DEFAULT_ROOT_KEY, MAX_EFFECT_SLOTS, MAX_MIXER_SENDS, MixerTrackIndex, PlaylistTrackId,
-    ProcessorKey, Project, RenderAutomation, RenderAutomationTarget, RenderChannel, RenderClip,
-    RenderClipAudio, RenderClipKind, RenderEffect, RenderMixerTrack, RenderNote, RenderPattern,
-    RenderSend, RenderSong, RenderStereo, STEREO_SEPARATION_MAX, STEREO_SEPARATION_MIN,
-    STRETCH_UNITY_PPM, SampleBuffer, SampleId, SamplePool, TempoMap, Tick,
+    CurveKey, DEFAULT_ROOT_KEY, MAX_EFFECT_SLOTS, MAX_MIXER_SENDS, MixerTrackIndex,
+    PlaylistTrackId, ProcessorKey, Project, RenderAutomation, RenderAutomationTarget,
+    RenderChannel, RenderClip, RenderClipAudio, RenderClipKind, RenderCurve, RenderEffect,
+    RenderMixerTrack, RenderNote, RenderPattern, RenderSend, RenderSong, RenderStereo,
+    STEREO_SEPARATION_MAX, STEREO_SEPARATION_MIN, STRETCH_UNITY_PPM, SampleBuffer, SampleId,
+    SamplePool, TempoMap, Tick,
 };
 
-use studio_core::rack::{channel_steps, swung_start};
-use studio_core::time::step_to_tick;
+use studio_core::rack::{channel_loop, loop_starts, played_start};
 
 use super::automation::{compile_automation, compile_controllers};
 use super::stretch_cache;
@@ -70,7 +70,8 @@ pub fn compile_song(project: &Project, pool: &SamplePool, slots: &ProcessorSlots
             }
         })
         .collect();
-    let patterns = project
+    let mut curves: Vec<RenderCurve> = Vec::new();
+    let mut patterns: Vec<RenderPattern> = project
         .patterns
         .iter()
         .map(|pattern| {
@@ -80,38 +81,41 @@ pub fn compile_song(project: &Project, pool: &SamplePool, slots: &ProcessorSlots
                 let Some(players) = players.get(&lane.channel) else {
                     continue;
                 };
-                let lane_loop = lane_loop_ticks(project, lane.channel, length);
+                let lane_loop = project
+                    .channel(lane.channel)
+                    .and_then(|channel| channel_loop(channel, length));
                 for note in &lane.notes {
                     if note.muted {
                         continue;
                     }
-                    // A channel shorter than the pattern repeats its first
-                    // steps; notes past its loop stay silent.
-                    let offsets: Vec<Tick> = match lane_loop {
-                        None => vec![Tick::ZERO],
-                        Some(every) if note.start < every => (0..)
-                            .map(|n: u64| Tick(every.0.saturating_mul(n)))
-                            .take_while(|at| note.start.saturating_add(*at) < length)
-                            .collect(),
-                        Some(_) => Vec::new(),
-                    };
                     let velocity = if note.expr.accent {
                         (note.velocity + ACCENT_VELOCITY_BOOST).min(1.0)
                     } else {
                         note.velocity
                     };
-                    for offset in offsets {
-                        let start = note.start.saturating_add(offset);
+                    let curve = note.expr.curves.as_ref().map(|shared| {
+                        curves.push(RenderCurve {
+                            key: CurveKey {
+                                pattern: pattern.id,
+                                channel: lane.channel,
+                                note: note.id,
+                            },
+                            curves: Arc::clone(shared),
+                        });
+                        curves.len() as u32 - 1
+                    });
+                    // A channel shorter than the pattern repeats its first
+                    // steps; notes past its loop stay silent.
+                    for start in loop_starts(note.start, lane_loop, length) {
                         for &channel in players {
-                            // Each player follows its own share of the swing.
-                            let mix = project
+                            // Each player follows its own share of the swing
+                            // and its own time shift.
+                            let voice = project
                                 .channels
                                 .get(channel as usize)
-                                .map_or(0.0, |player| player.voice.clamped().swing_mix);
-                            let swung = swung_start(start, project.swing * mix);
+                                .map_or_else(Default::default, |player| player.voice);
                             notes.push(RenderNote {
-                                // Swing never pushes a step out of the loop.
-                                start: if swung < length { swung } else { start },
+                                start: played_start(start, project.swing, voice, length),
                                 length: note.length,
                                 channel,
                                 key: note.key,
@@ -120,6 +124,7 @@ pub fn compile_song(project: &Project, pool: &SamplePool, slots: &ProcessorSlots
                                 pan: note.pan,
                                 glide: note.expr.glide,
                                 fine_pitch: note.expr.fine_pitch,
+                                curve,
                             });
                         }
                     }
@@ -129,6 +134,7 @@ pub fn compile_song(project: &Project, pool: &SamplePool, slots: &ProcessorSlots
             RenderPattern { length, notes }
         })
         .collect();
+    sort_curves(&mut curves, &mut patterns);
     let mut buffers = ClipBuffers::default();
     let neighbors = ClipNeighbors::new(&project.playlist.clips);
     let mut clips: Vec<_> = project
@@ -200,22 +206,23 @@ pub fn compile_song(project: &Project, pool: &SamplePool, slots: &ProcessorSlots
         tempo_map,
         clip_buffers: buffers.buffers,
         controllers: compile_controllers(project, &channel_indices, slots),
+        curves,
     }
 }
 
-/// How often a channel's lane repeats in a pattern `length` long: its loop
-/// length when it sets one shorter than the pattern.
-fn lane_loop_ticks(project: &Project, channel: ChannelId, length: Tick) -> Option<Tick> {
-    let channel = project.channel(channel)?;
-    channel.loop_steps?;
-    let pattern = u32::try_from(
-        length
-            .0
-            .div_ceil(studio_core::time::ticks_per_step().0.max(1)),
-    )
-    .unwrap_or(u32::MAX);
-    let every = step_to_tick(u64::from(channel_steps(channel, pattern)));
-    (every < length && every > Tick::ZERO).then_some(every)
+/// Puts `curves` in key order, for lookups on the audio thread, and points
+/// the notes at their new places.
+fn sort_curves(curves: &mut [RenderCurve], patterns: &mut [RenderPattern]) {
+    let mut order: Vec<usize> = (0..curves.len()).collect();
+    order.sort_by_key(|&index| curves[index].key);
+    let mut places = vec![0; curves.len()];
+    for (place, &index) in order.iter().enumerate() {
+        places[index] = place as u32;
+    }
+    curves.sort_by_key(|curve| curve.key);
+    for note in patterns.iter_mut().flat_map(|pattern| &mut pattern.notes) {
+        note.curve = note.curve.map(|index| places[index as usize]);
+    }
 }
 
 /// Prepared audio frames per sample frame, in parts per million.

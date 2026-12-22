@@ -357,6 +357,7 @@ pub(crate) fn change_scope(edit: &Edit) -> ChangeScope {
         Edit::AddSample { .. } | Edit::RemoveSample { .. } => ChangeScope::Samples,
         Edit::SetProjectInfo { .. }
         | Edit::SetControllerLinks { .. }
+        | Edit::SetMpe { .. }
         | Edit::AddTakeGroup { .. }
         | Edit::RemoveTakeGroup { .. } => ChangeScope::Info,
         // Removals cascade into notes and clips.

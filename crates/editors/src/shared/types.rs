@@ -40,46 +40,46 @@ pub(crate) enum Kind {
     PianoRoll,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Item {
     Clip { clip: Clip, row: usize },
     Note(Note),
 }
 
 impl Item {
-    pub(crate) fn id(self) -> u64 {
+    pub(crate) fn id(&self) -> u64 {
         match self {
             Self::Clip { clip, .. } => clip.id.0,
             Self::Note(note) => note.id.0,
         }
     }
 
-    pub(crate) fn start(self) -> Tick {
+    pub(crate) fn start(&self) -> Tick {
         match self {
             Self::Clip { clip, .. } => clip.start,
             Self::Note(note) => note.start,
         }
     }
 
-    pub(crate) fn length(self) -> Tick {
+    pub(crate) fn length(&self) -> Tick {
         match self {
             Self::Clip { clip, .. } => clip.length,
             Self::Note(note) => note.length,
         }
     }
 
-    pub(crate) fn end(self) -> Tick {
+    pub(crate) fn end(&self) -> Tick {
         self.start().saturating_add(self.length())
     }
 
-    pub(crate) fn row(self) -> usize {
+    pub(crate) fn row(&self) -> usize {
         match self {
-            Self::Clip { row, .. } => row,
+            Self::Clip { row, .. } => *row,
             Self::Note(note) => usize::from(MAX_KEY.saturating_sub(note.key)),
         }
     }
 
-    pub(crate) fn muted(self) -> bool {
+    pub(crate) fn muted(&self) -> bool {
         match self {
             Self::Clip { clip, .. } => clip.muted,
             Self::Note(note) => note.muted,
@@ -137,6 +137,12 @@ impl Layout {
 pub(super) struct Model {
     pub(super) items: Vec<Item>,
     pub(super) spans: Spans,
+    /// The later passes of a looped piano roll channel: copies of its notes
+    /// that play but cannot be edited, sorted by start.
+    pub(super) repeats: Vec<Item>,
+    pub(super) repeat_spans: Spans,
+    /// How often the piano roll channel's lane repeats in the pattern.
+    pub(super) lane_loop: Option<Tick>,
     /// Other channels' notes in the piano roll pattern, sorted by start.
     pub(super) ghosts: Vec<Item>,
     pub(super) ghost_spans: Spans,
@@ -211,6 +217,15 @@ pub(super) enum Mode {
     /// Dragging a bar in the event lane.
     Lane {
         note: Note,
+    },
+    /// Drawing (or with `erase`, removing) points of one note's curve in
+    /// the event lane.
+    Curve {
+        note: Note,
+        kind: studio_core::ExpressionKind,
+        erase: bool,
+        /// Semitones the lane spans up and down, fixed for the drag.
+        span: f32,
     },
     /// Drawing (or with `erase`, removing) pattern automation events of
     /// `param` in the event lane.

@@ -136,8 +136,9 @@ pub const SHARED_CONVENTION_PHRASES: [&str; 4] = [
 /// 382_000 for `save_preset`, `edit_preset`, `randomize_processor` and the
 /// user preset filters of `list_presets`, then from 389_000 for the
 /// `double` and `pulse` curves and LFO fills of `set_automation_points`, then
-/// from 393_000 for the plugin sandbox tools (394_553 bytes measured).
-pub const TOOL_LIST_BUDGET_BYTES: usize = 405_000;
+/// from 393_000 for the plugin sandbox tools (394_553 bytes measured), then
+/// from 405_000 for the pitch editor tools (405_987 bytes measured).
+pub const TOOL_LIST_BUDGET_BYTES: usize = 406_000;
 
 /// Appended to every mix assistant and set builder tool description; the
 /// full mode rules are in `INSTRUCTIONS`.

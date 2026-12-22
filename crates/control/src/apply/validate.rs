@@ -244,6 +244,10 @@ pub(super) fn swing_mix(mix: f32) -> Result<f32, Invalid> {
     voice_range("swing_mix", mix, 0.0, 1.0)
 }
 
+pub(super) fn time_shift(shift: f32) -> Result<f32, Invalid> {
+    voice_range("time_shift", shift, 0.0, 1.0)
+}
+
 /// Arpeggiator settings with the given fields changed and checked.
 pub(super) fn arp(current: ArpSettings, spec: ArpSpec) -> Result<ArpSettings, Invalid> {
     let mut arp = current;

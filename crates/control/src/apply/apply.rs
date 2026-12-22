@@ -396,6 +396,11 @@ fn build(
             controllers::delete(project, controller)
         }
         Command::SetSwing { amount } => song::set_swing(amount),
+        Command::SetMpe {
+            mode,
+            members,
+            bend_range,
+        } => song::set_mpe(project, mode, members, bend_range),
         Command::CloneChannel { channel } => rack::clone(project, channel),
         Command::MoveChannel { channel, index } => rack::move_to(project, channel, index),
         Command::FillSteps {
@@ -412,6 +417,7 @@ fn build(
             transform,
             key,
         } => rack::transform(project, pattern, channel, transform, key),
+        Command::RenameChannelGroup { group, name } => rack::rename_group(project, &group, name),
         Command::AssignFreeMixerTrack { channel } => rack::assign_free_track(project, channel),
         Command::ImportMidi {
             path,
@@ -586,10 +592,12 @@ fn label_of(command: &Command) -> &'static str {
         Command::UnlinkInternalController { .. } => labels::UNLINK_CONTROLLER_TARGET,
         Command::DeleteInternalController { .. } => labels::DELETE_CONTROLLER,
         Command::SetSwing { .. } => labels::SET_SWING,
+        Command::SetMpe { .. } => labels::SET_MPE,
         Command::CloneChannel { .. } => labels::CLONE_CHANNEL,
         Command::MoveChannel { .. } => labels::MOVE_CHANNEL,
         Command::FillSteps { .. } => labels::FILL_STEPS,
         Command::TransformSteps { .. } => labels::TRANSFORM_STEPS,
+        Command::RenameChannelGroup { .. } => labels::RENAME_CHANNEL_GROUP,
         Command::AssignFreeMixerTrack { .. } => labels::ASSIGN_FREE_MIXER_TRACK,
         Command::ImportMidi { .. } => labels::IMPORT_MIDI,
         Command::LinkController { .. } => labels::LINK_CONTROLLER,

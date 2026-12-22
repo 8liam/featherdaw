@@ -1,4 +1,5 @@
-use crate::NoteEvent;
+use super::expression::VoiceExpression;
+use crate::{NoteEvent, NoteExpressionEvent};
 
 const POLYPHONY: usize = 16;
 
@@ -98,6 +99,7 @@ pub(in crate::builtin) struct Slot<T> {
     pub note: Option<NoteEvent>,
     pub amp: Envelope,
     pub data: T,
+    pub expression: VoiceExpression,
     age: u64,
 }
 
@@ -107,6 +109,7 @@ impl<T: Default> Default for Slot<T> {
             note: None,
             amp: Envelope::default(),
             data: T::default(),
+            expression: VoiceExpression::default(),
             age: 0,
         }
     }
@@ -143,6 +146,19 @@ impl<T: Default> Voices<T> {
         };
         slot.amp.trigger();
         slot
+    }
+
+    /// Bends or shapes the held voice of one note. A released voice keeps
+    /// its last expression: a new note may already reuse its id.
+    pub(in crate::builtin) fn express(&mut self, event: &NoteExpressionEvent) {
+        for slot in &mut self.slots {
+            if slot.amp.active()
+                && !slot.amp.released()
+                && slot.note.is_some_and(|note| event.is_for(&note))
+            {
+                slot.expression.apply(event);
+            }
+        }
     }
 
     pub(in crate::builtin) fn release(&mut self, note: Option<NoteEvent>) {

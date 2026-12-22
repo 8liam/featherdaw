@@ -65,14 +65,15 @@ const BUILD: &[VariantSpec] = &[
          true puts cut and cut_by on a free shared group so each note silences the channel's \
          earlier notes; false clears them), mono, \
          porta and slide_ms (0-5000; glide on samplers, Thump and Synth), swing_mix (0-1, share of the \
-         global swing), arp ({direction: \
+         global swing), time_shift (0-1 step late), arp ({direction: \
          off|up|down|up_down|sticky|random, range: 1-4 octaves, time_ticks: 3-384 (24 is a \
          sixteenth), gate: 0.05-1, repeat: 1-16, chord: off|major|minor|major7|minor7|power}; \
          fields left out keep their value), note_target (instrument channels only: a mixer track \
          whose note-reading effects, such as a pitch corrector with target midi, also get the \
          channel's notes; null stops; mute the channel to hear only the corrected voice), \
          layer_children (layer channels only), loop_steps (1-512 steps looped in every pattern, \
-         for polyrhythms; null follows the pattern) or group (rack filter group; null unsorted). \
+         for polyrhythms; null follows the pattern), loop_bars or loop_beats (the same in \
+         bars or beats) or group (rack filter group; null unsorted). \
          project_snapshot lists each Atlas layer's patch, each oscillator's wavetable and each channel's voice rules.",
         Effect::Edit,
     ),
@@ -510,6 +511,12 @@ const RACK: &[VariantSpec] = &[
         Effect::Edit,
     ),
     (
+        "set_mpe",
+        "set_mpe",
+        "Set how MIDI input reads MPE controllers: mode, members, bend_range.",
+        Effect::Edit,
+    ),
+    (
         "clone_channel",
         "clone_channel",
         "Clone a channel with its notes in every pattern, right below it. Returns the new channel id.",
@@ -535,6 +542,13 @@ const RACK: &[VariantSpec] = &[
         "transform_steps",
         "Shift, reverse or randomize (seeded) a channel's steps in a pattern, within its loop_steps \
          or the pattern. Piano roll notes stay.",
+        Effect::Edit,
+    ),
+    (
+        "rename_channel_group",
+        "rename_channel_group",
+        "Rename a rack filter group on all its channels (an existing name merges); name null \
+         deletes the group and keeps the channels.",
         Effect::Edit,
     ),
     (

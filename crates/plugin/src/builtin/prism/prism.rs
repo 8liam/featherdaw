@@ -254,6 +254,7 @@ impl Segmented for Prism {
                 self.voices.iter_mut().for_each(Voice::release);
             }
             EventKind::Param { id, value } => self.set_param(id, value),
+            EventKind::NoteExpression(_) => {}
             EventKind::PitchBend { value, .. } => {
                 self.bend = bend_semitones(value);
                 self.wheel = f64::from(value.clamp(-1.0, 1.0));

@@ -24,7 +24,7 @@ pub(crate) fn quantize(
                 let cell = snap_tick(Tick(1), snap, signature, SnapRound::Ceil);
                 end.saturating_sub(start).max(cell)
             };
-            let quantized = item.with_time(start, length);
+            let quantized = item.clone().with_time(start, length);
             (quantized != item).then_some(quantized)
         })
         .collect()
@@ -37,7 +37,7 @@ pub(crate) fn legato(items: &[Item], selected: &HashSet<u64>) -> Vec<Item> {
         .filter_map(|item| {
             let next = items.partition_point(|next| next.start() <= item.start());
             let length = items.get(next)?.start().saturating_sub(item.start());
-            (item.length() != length).then_some(item.with_time(item.start(), length))
+            (item.length() != length).then_some(item.clone().with_time(item.start(), length))
         })
         .collect()
 }

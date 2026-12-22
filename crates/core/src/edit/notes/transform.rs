@@ -1,12 +1,13 @@
 //! The note transforms behind `NoteOp`.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use crate::config::{
     KEYS_PER_OCTAVE, MAX_NOTE_PIECES, MIDI_KEY_MAX, NOTE_ARP_OCTAVES_MAX, NOTE_FINE_PITCH_MAX,
     PERCENT_MAX,
 };
-use crate::{ChannelId, Edit, Note, NoteId, PatternId, Tick};
+use crate::{ChannelId, Edit, Note, NoteCurves, NoteExpression, NoteId, PatternId, Tick};
 
 use super::types::{
     FlipAxis, HumanizeAmount, NoteChanges, NoteDirection, NoteFilter, NoteOp, Parity, QuantizeParts,
@@ -46,14 +47,14 @@ pub fn transform_notes(lane: &[Note], targets: &[Note], op: &NoteOp) -> NoteChan
         NoteOp::Flip { axis } => replaced(flip(targets, *axis)),
         NoteOp::SnapToScale { scale } => replaced(changed(targets, |note| Note {
             key: scale.snap(note.key),
-            ..*note
+            ..note.clone()
         })),
         NoteOp::Limit { keys, velocity } => replaced(changed(targets, |note| Note {
             key: keys.map_or(note.key, |(low, high)| fold_key(note.key, low, high)),
             velocity: velocity.map_or(note.velocity, |(low, high)| {
                 note.velocity.clamp(low.min(high), high.max(low))
             }),
-            ..*note
+            ..note.clone()
         })),
     }
 }
@@ -109,7 +110,7 @@ pub fn filter_notes(notes: &[Note], filter: &NoteFilter) -> Vec<Note> {
                     (low.min(high)..=high.max(low)).contains(&note.velocity)
                 })
         })
-        .copied()
+        .cloned()
         .collect();
     let Some(parity) = filter.parity else {
         return kept;
@@ -222,7 +223,7 @@ fn quantize(
         Note {
             start: Tick(new_start),
             length: Tick(length),
-            ..*note
+            ..note.clone()
         }
     })
 }
@@ -264,7 +265,7 @@ fn humanize(notes: &[Note], amount: HumanizeAmount, seed: u64) -> Vec<Note> {
         let velocity = random.signed() as f32 * amount.velocity.clamp(0.0, 1.0);
         let pan = random.signed() as f32 * amount.pan.clamp(0.0, 1.0);
         let fine = random.signed() as f32 * amount.fine_pitch.clamp(0.0, NOTE_FINE_PITCH_MAX);
-        let mut expr = note.expr;
+        let mut expr = note.expr.clone();
         if amount.fine_pitch > 0.0 {
             expr.fine_pitch =
                 (expr.fine_pitch + fine).clamp(-NOTE_FINE_PITCH_MAX, NOTE_FINE_PITCH_MAX);
@@ -296,9 +297,15 @@ fn chop(notes: &[Note], lengths: &[Tick]) -> NoteChanges {
                 break;
             }
             let piece = (*length).min(end.saturating_sub(start));
+            let curves = note.expr.curves.as_ref();
             pieces.push(Note {
                 start,
                 length: piece,
+                expr: NoteExpression {
+                    curves: curves
+                        .and_then(|curves| curves.slice(start.saturating_sub(note.start), piece)),
+                    ..note.expr.clone()
+                },
                 ..*note
             });
             start = start.saturating_add(piece);
@@ -317,7 +324,7 @@ fn chop(notes: &[Note], lengths: &[Tick]) -> NoteChanges {
 fn glue(notes: &[Note]) -> NoteChanges {
     let mut by_key: BTreeMap<u8, Vec<Note>> = BTreeMap::new();
     for note in notes {
-        by_key.entry(note.key).or_default().push(*note);
+        by_key.entry(note.key).or_default().push(note.clone());
     }
     let mut changes = NoteChanges::default();
     for mut row in by_key.into_values() {
@@ -326,19 +333,21 @@ fn glue(notes: &[Note]) -> NoteChanges {
         let Some(mut current) = notes.next() else {
             continue;
         };
-        let mut original = current;
+        let mut original = current.clone();
         for next in notes {
             let end = current.start.saturating_add(current.length);
             if next.start <= end {
                 let next_end = next.start.saturating_add(next.length);
+                let at = next.start.saturating_sub(current.start);
+                current.expr.curves = join_curves(&current, &next, at);
                 current.length = end.max(next_end).saturating_sub(current.start);
                 changes.removed.push(next.id);
             } else {
                 if current != original {
                     changes.replaced.push(current);
                 }
+                original = next.clone();
                 current = next;
-                original = next;
             }
         }
         if current != original {
@@ -348,11 +357,21 @@ fn glue(notes: &[Note]) -> NoteChanges {
     changes
 }
 
+/// The curves of `first` with those of `next` from `at` ticks on.
+fn join_curves(first: &Note, next: &Note, at: Tick) -> Option<Arc<NoteCurves>> {
+    match (&first.expr.curves, &next.expr.curves) {
+        (None, None) => None,
+        (Some(first), Some(next)) => first.joined(at, next),
+        (Some(first), None) => first.joined(at, &NoteCurves::default()),
+        (None, Some(next)) => NoteCurves::default().joined(at, next),
+    }
+}
+
 /// Notes grouped by start, each chord sorted by key then id.
 fn chords(notes: &[Note]) -> BTreeMap<Tick, Vec<Note>> {
     let mut chords: BTreeMap<Tick, Vec<Note>> = BTreeMap::new();
     for note in notes {
-        chords.entry(note.start).or_default().push(*note);
+        chords.entry(note.start).or_default().push(note.clone());
     }
     for chord in chords.values_mut() {
         chord.sort_by_key(|note| (note.key, note.id));
@@ -391,7 +410,7 @@ fn strum(
                     start,
                     length: end.saturating_sub(start).max(Tick(1)),
                     velocity: (note.velocity * (1.0 + change * curve)).clamp(0.0, 1.0),
-                    ..*note
+                    ..note.clone()
                 }
             })
         })
@@ -408,7 +427,7 @@ fn arp_order(chord: &[Note], direction: NoteDirection, octaves: u8) -> Vec<(u8, 
                 && key <= MIDI_KEY_MAX
                 && !keys.iter().any(|(other, _)| *other == key)
             {
-                keys.push((key, *note));
+                keys.push((key, note.clone()));
             }
         }
     }
@@ -416,7 +435,7 @@ fn arp_order(chord: &[Note], direction: NoteDirection, octaves: u8) -> Vec<(u8, 
     let bounce = |keys: &[(u8, Note)]| -> Vec<(u8, Note)> {
         let back = keys.iter().rev().skip(1);
         let back = back.take(keys.len().saturating_sub(2));
-        keys.iter().chain(back).copied().collect()
+        keys.iter().chain(back).cloned().collect()
     };
     match direction {
         NoteDirection::Up => keys,
@@ -467,7 +486,7 @@ fn arpeggiate(
                         start: at,
                         length: length.min(end.saturating_sub(at)),
                         key: *key,
-                        ..*source
+                        ..source.clone()
                     }
                 }),
         );
@@ -484,9 +503,9 @@ fn legato(lane: &[Note], targets: &[Note]) -> Vec<Note> {
         match starts.get(next) {
             Some(next) => Note {
                 length: next.saturating_sub(note.start),
-                ..*note
+                ..note.clone()
             },
-            None => *note,
+            None => note.clone(),
         }
     })
 }
@@ -507,6 +526,14 @@ fn flip(notes: &[Note], axis: FlipAxis) -> Vec<Note> {
             changed(notes, |note| Note {
                 start: (first.saturating_add(last))
                     .saturating_sub(note.start.saturating_add(note.length)),
+                expr: NoteExpression {
+                    curves: note
+                        .expr
+                        .curves
+                        .as_ref()
+                        .and_then(|curves| curves.reversed(note.length)),
+                    ..note.expr.clone()
+                },
                 ..*note
             })
         }
@@ -515,7 +542,7 @@ fn flip(notes: &[Note], axis: FlipAxis) -> Vec<Note> {
             let high = notes.iter().map(|note| note.key).max().unwrap_or_default();
             changed(notes, |note| Note {
                 key: low + high - note.key,
-                ..*note
+                ..note.clone()
             })
         }
     }

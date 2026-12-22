@@ -1,7 +1,7 @@
 //! Consolidate and pattern bounce in the running app.
 
 use std::ops::ControlFlow;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use gpui::{App, Task};

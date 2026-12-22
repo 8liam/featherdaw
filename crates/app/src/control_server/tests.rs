@@ -95,7 +95,10 @@ fn exchange(
                 reply,
             }) => match cx.update(|cx| handle(payload, &probes, cx)) {
                 Handled::Ready(answer) => reply.try_send(answer).unwrap(),
-                Handled::Later(_) => panic!("only immediate requests are tested here"),
+                Handled::Later(task) => {
+                    let answer = cx.foreground_executor().block_test(task);
+                    reply.try_send(answer).unwrap();
+                }
             },
             Err(_) => thread::sleep(IDLE),
         }
@@ -430,6 +433,28 @@ fn rack_commands_change_the_live_project(cx: &mut TestAppContext) {
                     setting: studio_control::ChannelSetting::Group(Some("Drums".into())),
                 }),
             ),
+            request(
+                10,
+                RequestPayload::Command(Command::RenameChannelGroup {
+                    group: "Drums".into(),
+                    name: Some("Beats".into()),
+                }),
+            ),
+            request(
+                11,
+                RequestPayload::Command(Command::SetChannel {
+                    channel: source,
+                    setting: studio_control::ChannelSetting::LoopBeats(2),
+                }),
+            ),
+            request(
+                12,
+                RequestPayload::Command(Command::SetMpe {
+                    mode: Some(studio_control::MpeModeSpec::Lower),
+                    members: None,
+                    bend_range: Some(24),
+                }),
+            ),
         ],
         cx,
     );
@@ -446,6 +471,8 @@ fn rack_commands_change_the_live_project(cx: &mut TestAppContext) {
     cx.update(|cx| {
         let project = AppState::global(cx).project.read(cx).project();
         assert_eq!(project.swing, 0.5);
+        assert_eq!(project.mpe.mode, studio_core::MpeMode::Lower);
+        assert_eq!((project.mpe.members, project.mpe.bend_range), (15, 24));
         let step = studio_core::time::ticks_per_step().0;
         let lane = project.patterns[0].lane(source).unwrap();
         assert_eq!(
@@ -454,8 +481,8 @@ fn rack_commands_change_the_live_project(cx: &mut TestAppContext) {
             "fill starts at the offset and the shift moves it one step"
         );
         let channel = project.channel(source).unwrap();
-        assert_eq!(channel.loop_steps, Some(6));
-        assert_eq!(channel.group.as_deref(), Some("Drums"));
+        assert_eq!(channel.loop_steps, Some(8));
+        assert_eq!(channel.group.as_deref(), Some("Beats"));
         assert_eq!(project.channels[0].id, copy);
         assert_eq!(project.channels[1].id, source);
         assert_ne!(project.channels[1].mixer_track.0, 0);

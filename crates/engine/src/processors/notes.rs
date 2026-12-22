@@ -1,8 +1,22 @@
 //! Note events for instruments, and the note offs of scheduled notes.
 
-use studio_plugin::{EventKind, NoteEvent, NoteGlide};
+use studio_core::{CurveKey, RenderCurve, curve_range, curve_value};
+use studio_plugin::{EventKind, ExpressionKind, NoteEvent, NoteExpressionEvent, NoteGlide};
 
 use super::rack::ProcessorRack;
+use crate::config::{CURVE_BEND_STEP, CURVE_INTERVAL_FRAMES, CURVE_UNIT_STEP};
+
+/// How far a note has played its expression curves.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct CurveProgress {
+    key: CurveKey,
+    /// Ticks since the note started, at the current segment start.
+    ticks: f64,
+    /// Frames until the curves are read next.
+    until: u64,
+    /// Last value sent of each kind, in `ExpressionKind::ALL` order.
+    sent: [f32; ExpressionKind::ALL.len()],
+}
 
 /// A scheduled note that has started and not yet ended.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -13,6 +27,8 @@ pub(crate) struct HeldNote {
     pub(crate) release: f32,
     /// Frames from the current segment start until the note off.
     pub(crate) remaining: u64,
+    /// Its expression curves, if it has any.
+    pub(crate) curve: Option<CurveProgress>,
 }
 
 // Live ids are MIDI keys, scoped to an instrument slot. Scheduled ids use
@@ -30,11 +46,22 @@ fn note(key: u8, velocity: f32, id: u32) -> NoteEvent {
     }
 }
 
+fn expression(note: &NoteEvent, kind: ExpressionKind, value: f32) -> EventKind {
+    EventKind::NoteExpression(NoteExpressionEvent {
+        key: note.key,
+        channel: note.channel,
+        note_id: note.note_id,
+        kind,
+        value,
+    })
+}
+
 impl ProcessorRack {
     /// Starts a note at `offset`. With `length`, a note off with `release`
     /// velocity follows that many frames later; without, it waits for
     /// `note_off` (live notes) and `release` is unused. `glide` and
-    /// `fine_pitch` (cents) ride on the note on.
+    /// `fine_pitch` (cents) ride on the note on. Returns whether a scheduled
+    /// note is now the last one held.
     #[allow(clippy::too_many_arguments, reason = "one note's fields")]
     pub(crate) fn note_on(
         &mut self,
@@ -46,15 +73,15 @@ impl ProcessorRack {
         length: Option<u64>,
         glide: NoteGlide,
         fine_pitch: f32,
-    ) {
+    ) -> bool {
         let Some(events) = self.slot_events.get(slot as usize) else {
-            return;
+            return false;
         };
         let live = usize::from(key);
         if let Some(remaining) = length {
             if self.held.len() == self.held.capacity() {
                 self.dropped = self.dropped.saturating_add(1);
-                return;
+                return false;
             }
             let id = self.next_scheduled_id;
             let note = note(key, velocity, id);
@@ -69,12 +96,14 @@ impl ProcessorRack {
                     note,
                     release,
                     remaining,
+                    curve: None,
                 });
                 self.next_scheduled_id = if id == i32::MAX as u32 {
                     FIRST_SCHEDULED_ID
                 } else {
                     id + 1
                 };
+                return true;
             }
         } else {
             let reserve = !events.live[live];
@@ -86,6 +115,75 @@ impl ProcessorRack {
             if self.try_queue(slot, offset, EventKind::NoteOn(note), reserve) {
                 self.slot_events[slot as usize].live[live] = true;
             }
+        }
+        false
+    }
+
+    /// Gives the note started last the expression curves of `key`.
+    pub(crate) fn attach_curve(&mut self, key: CurveKey) {
+        if let Some(held) = self.held.last_mut() {
+            held.curve = Some(CurveProgress {
+                key,
+                ticks: 0.0,
+                until: 0,
+                sent: ExpressionKind::ALL.map(ExpressionKind::neutral),
+            });
+        }
+    }
+
+    /// Sends the expression of held notes for the segment at `offset`. Call
+    /// it before `advance_held`. `curves` is sorted by key; a note whose
+    /// curves are gone keeps its last expression.
+    pub(crate) fn follow_curves(
+        &mut self,
+        offset: usize,
+        length: usize,
+        frames_per_tick: f64,
+        curves: &[RenderCurve],
+    ) {
+        for index in 0..self.held.len() {
+            let held = self.held[index];
+            let Some(mut progress) = held.curve else {
+                continue;
+            };
+            let length = length as u64;
+            if let Ok(found) = curves.binary_search_by_key(&progress.key, |curve| curve.key) {
+                let curves = &curves[found].curves;
+                while progress.until < length.min(held.remaining) {
+                    let at = progress.ticks + progress.until as f64 / frames_per_tick;
+                    for (kind, sent) in ExpressionKind::ALL.into_iter().zip(&mut progress.sent) {
+                        let step = match kind {
+                            ExpressionKind::Bend => CURVE_BEND_STEP,
+                            ExpressionKind::Pressure | ExpressionKind::Timbre => CURVE_UNIT_STEP,
+                        };
+                        let value = curve_value(curves.points(kind), at).unwrap_or(kind.neutral());
+                        if (value - *sent).abs() > step {
+                            *sent = value;
+                            let event = expression(&held.note, kind, value);
+                            self.queue(held.slot, offset + progress.until as usize, event);
+                        }
+                    }
+                    progress.until += CURVE_INTERVAL_FRAMES;
+                }
+            }
+            progress.until = progress.until.saturating_sub(length);
+            progress.ticks += length as f64 / frames_per_tick;
+            self.held[index].curve = Some(progress);
+        }
+    }
+
+    /// Changes the expression of a held live note now. Ignored when the key
+    /// is not held.
+    pub(crate) fn express_live(&mut self, slot: u32, key: u8, kind: ExpressionKind, value: f32) {
+        let held = self
+            .slot_events
+            .get(slot as usize)
+            .is_some_and(|events| events.live[usize::from(key)]);
+        if held && value.is_finite() {
+            let range = curve_range(kind);
+            let value = value.clamp(*range.start(), *range.end());
+            let note = note(key, 0.0, u32::from(key));
+            self.queue(slot, 0, expression(&note, kind, value));
         }
     }
 
