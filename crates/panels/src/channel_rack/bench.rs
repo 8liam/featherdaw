@@ -37,6 +37,8 @@ fn plugin_channel(id: ChannelId, blob: usize) -> Channel {
         voice: Default::default(),
         icon: None,
         mute_locked: false,
+        loop_steps: None,
+        group: None,
     }
 }
 

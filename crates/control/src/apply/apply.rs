@@ -398,6 +398,12 @@ fn build(
             velocity,
             key,
         } => rack::fill(project, pattern, channel, every, offset, velocity, key),
+        Command::TransformSteps {
+            pattern,
+            channel,
+            transform,
+            key,
+        } => rack::transform(project, pattern, channel, transform, key),
         Command::AssignFreeMixerTrack { channel } => rack::assign_free_track(project, channel),
         Command::ImportMidi {
             path,
@@ -571,6 +577,7 @@ fn label_of(command: &Command) -> &'static str {
         Command::CloneChannel { .. } => labels::CLONE_CHANNEL,
         Command::MoveChannel { .. } => labels::MOVE_CHANNEL,
         Command::FillSteps { .. } => labels::FILL_STEPS,
+        Command::TransformSteps { .. } => labels::TRANSFORM_STEPS,
         Command::AssignFreeMixerTrack { .. } => labels::ASSIGN_FREE_MIXER_TRACK,
         Command::ImportMidi { .. } => labels::IMPORT_MIDI,
         Command::LinkController { .. } => labels::LINK_CONTROLLER,

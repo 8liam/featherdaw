@@ -70,8 +70,9 @@ const BUILD: &[VariantSpec] = &[
          sixteenth), gate: 0.05-1, repeat: 1-16, chord: off|major|minor|major7|minor7|power}; \
          fields left out keep their value), note_target (instrument channels only: a mixer track \
          whose note-reading effects, such as a pitch corrector with target midi, also get the \
-         channel's notes; null stops; mute the channel to hear only the corrected voice) or \
-         layer_children (layer channels only). \
+         channel's notes; null stops; mute the channel to hear only the corrected voice), \
+         layer_children (layer channels only), loop_steps (1-512 steps looped in every pattern, \
+         for polyrhythms; null follows the pattern) or group (rack filter group; null unsorted). \
          project_snapshot lists each Atlas layer's patch, each Prism oscillator's wavetable and each channel's voice rules.",
         Effect::Edit,
     ),
@@ -526,6 +527,13 @@ const RACK: &[VariantSpec] = &[
          Fill each 2/4/8 steps). Piano roll notes stay. key picks the note the steps play, for \
          instrument and drum kit channels (Drum Synth: 36 kick, 38 snare, 42 hat); only steps on \
          that key are replaced.",
+        Effect::Edit,
+    ),
+    (
+        "transform_steps",
+        "transform_steps",
+        "Shift, reverse or randomize (seeded) a channel's steps in a pattern, within its loop_steps \
+         or the pattern. Piano roll notes stay.",
         Effect::Edit,
     ),
     (

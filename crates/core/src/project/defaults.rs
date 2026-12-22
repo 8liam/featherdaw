@@ -155,6 +155,8 @@ impl Channel {
             voice: ChannelVoice::default(),
             icon: None,
             mute_locked: false,
+            loop_steps: None,
+            group: None,
         }
     }
 

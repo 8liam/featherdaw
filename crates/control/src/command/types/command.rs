@@ -695,6 +695,21 @@ pub enum Command {
         #[serde(default)]
         key: Option<u8>,
     },
+    /// Shift, reverse or randomize a channel's steps in a pattern, within
+    /// the steps the channel plays. Piano roll notes stay.
+    TransformSteps {
+        /// Pattern id.
+        #[schemars(with = "u32")]
+        pattern: PatternId,
+        /// Channel id.
+        #[schemars(with = "u32")]
+        channel: ChannelId,
+        /// What to do.
+        transform: StepOpSpec,
+        /// MIDI key of the steps, 0 to 127; default the lane's key.
+        #[serde(default)]
+        key: Option<u8>,
+    },
     /// Route a channel to the lowest mixer insert no channel feeds yet.
     AssignFreeMixerTrack {
         /// Channel id.

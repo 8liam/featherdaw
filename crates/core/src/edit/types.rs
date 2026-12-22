@@ -363,6 +363,10 @@ pub enum ChannelField {
     Icon(Option<ChannelIcon>),
     /// Mute lock.
     MuteLocked(bool),
+    /// Loop length in steps; `None` follows the pattern.
+    LoopSteps(Option<u32>),
+    /// Display filter group; `None` is unsorted.
+    Group(Option<String>),
 }
 
 /// A single pattern setting and its value.

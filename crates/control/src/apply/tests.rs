@@ -1170,6 +1170,65 @@ fn playlist_arrangement_commands_round_trip_through_undo() {
 }
 
 #[test]
+fn loop_steps_groups_and_step_transforms_are_checked() {
+    let mut project = Project::new_default();
+    let pattern = project.patterns[0].id;
+    let first = project.channels[0].id;
+    let set = |project: &mut Project, setting| {
+        apply(
+            project,
+            Command::SetChannel {
+                channel: first,
+                setting,
+            },
+        )
+    };
+    set(&mut project, ChannelSetting::LoopSteps(Some(5))).unwrap();
+    assert_eq!(project.channel(first).unwrap().loop_steps, Some(5));
+    assert!(matches!(
+        set(&mut project, ChannelSetting::LoopSteps(Some(0))),
+        Err(ControlError::Invalid(Invalid::LoopSteps(0)))
+    ));
+    assert!(matches!(
+        set(
+            &mut project,
+            ChannelSetting::LoopSteps(Some(studio_core::MAX_LOOP_STEPS + 1))
+        ),
+        Err(ControlError::Invalid(Invalid::LoopSteps(_)))
+    ));
+    set(&mut project, ChannelSetting::Group(Some(" Drums ".into()))).unwrap();
+    assert_eq!(
+        project.channel(first).unwrap().group.as_deref(),
+        Some("Drums")
+    );
+    set(&mut project, ChannelSetting::Group(Some("  ".into()))).unwrap();
+    assert_eq!(project.channel(first).unwrap().group, None);
+    assert!(matches!(
+        set(&mut project, ChannelSetting::Group(Some("x".repeat(40)))),
+        Err(ControlError::Invalid(Invalid::ChannelGroup))
+    ));
+    let random = |density| Command::TransformSteps {
+        pattern,
+        channel: first,
+        transform: StepOpSpec::Randomize {
+            seed: 9,
+            density: Some(density),
+            velocity: None,
+        },
+        key: None,
+    };
+    let built = apply(&mut project, random(1.0)).unwrap();
+    let Response::StepsSet { added, .. } = built.response else {
+        panic!("unexpected {:?}", built.response);
+    };
+    assert_eq!(added.len(), 5, "randomize fills only the channel's loop");
+    assert!(matches!(
+        apply(&mut project, random(1.5)),
+        Err(ControlError::Invalid(Invalid::StepDensity(_)))
+    ));
+}
+
+#[test]
 fn rack_commands_clone_move_fill_route_and_swing() {
     let mut project = Project::new_default();
     let pattern = project.patterns[0].id;
@@ -1947,6 +2006,7 @@ fn midi_file(dir: &std::path::Path) -> std::path::PathBuf {
                     color: None,
                     fine_pitch: None,
                     group: None,
+                    accent: false,
                 }],
                 mode: WriteMode::Add,
             },

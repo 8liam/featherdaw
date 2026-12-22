@@ -406,6 +406,15 @@ pub enum Invalid {
     /// Swing outside its range or not finite.
     #[error("swing {0} is outside 0..={max}", max = studio_core::SWING_MAX)]
     Swing(f32),
+    /// Channel loop length outside 1 to `MAX_LOOP_STEPS`.
+    #[error("loop_steps {0} is outside 1..={max}", max = studio_core::MAX_LOOP_STEPS)]
+    LoopSteps(u32),
+    /// Channel group name too long or blank.
+    #[error("group names are 1 to {max} characters", max = studio_core::MAX_CHANNEL_GROUP_CHARS)]
+    ChannelGroup,
+    /// Random step density outside 0 to 1 or not finite.
+    #[error("density {0} is outside 0..=1")]
+    StepDensity(f32),
     /// Fill spacing of zero steps.
     #[error("fill spacing must be at least one step")]
     ZeroFillSpacing,
