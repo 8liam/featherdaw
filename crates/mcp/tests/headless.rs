@@ -2011,6 +2011,35 @@ fn midi_files_and_controller_links_work_headless() {
     assert_eq!(notes[1]["length"], 48);
     assert_eq!(notes[1]["key"], 64);
 
+    // Export puts notes where playback starts them: half a step of swing on
+    // the off-beat step, then half a step of time shift.
+    client.call(
+        "write_notes",
+        json!({"pattern": new_pattern, "channel": result["channels"][0], "mode": "replace_lane",
+               "notes": [{"start": 0, "length": 24, "key": 60},
+                         {"start": 24, "length": 24, "key": 60}]}),
+    );
+    client.call("set_swing", json!({"amount": 1.0}));
+    client.call(
+        "set_channel",
+        json!({"channel": result["channels"][0],
+               "setting": {"setting": "time_shift", "value": 0.5}}),
+    );
+    let swung_file = sandbox.path("swung.mid");
+    client.call(
+        "export_midi",
+        json!({"path": swung_file, "pattern": new_pattern}),
+    );
+    let swung = client.call("import_midi", json!({"path": swung_file}));
+    let detail = client.call("get_pattern", json!({"pattern": swung["pattern"]}));
+    let starts: Vec<_> = detail["lanes"][0]["notes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|note| note["start"].as_u64().unwrap())
+        .collect();
+    assert_eq!(starts, vec![12, 48], "{detail}");
+
     // Import into one channel's piano roll.
     let into = client.call(
         "import_midi",

@@ -13,7 +13,7 @@ use studio_core::{
     STRETCH_UNITY_PPM, SampleBuffer, SampleId, SamplePool, TempoMap, Tick,
 };
 
-use studio_core::rack::{channel_loop, loop_starts, shifted_start, swung_start};
+use studio_core::rack::{channel_loop, loop_starts, played_start};
 
 use super::automation::{compile_automation, compile_controllers};
 use super::stretch_cache;
@@ -97,18 +97,12 @@ pub fn compile_song(project: &Project, pool: &SamplePool, slots: &ProcessorSlots
                         for &channel in players {
                             // Each player follows its own share of the swing
                             // and its own time shift.
-                            let (mix, shift) = project.channels.get(channel as usize).map_or(
-                                (0.0, 0.0),
-                                |player| {
-                                    let voice = player.voice.clamped();
-                                    (voice.swing_mix, voice.time_shift)
-                                },
-                            );
-                            let swung = swung_start(start, project.swing * mix);
-                            // Swing never pushes a step out of the loop.
-                            let swung = if swung < length { swung } else { start };
+                            let voice = project
+                                .channels
+                                .get(channel as usize)
+                                .map_or_else(Default::default, |player| player.voice);
                             notes.push(RenderNote {
-                                start: shifted_start(swung, shift, length),
+                                start: played_start(start, project.swing, voice, length),
                                 length: note.length,
                                 channel,
                                 key: note.key,

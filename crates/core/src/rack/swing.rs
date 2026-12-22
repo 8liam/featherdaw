@@ -2,6 +2,7 @@
 //! time shift plays all its notes late.
 
 use crate::config::{SWING_MAX, SWING_MAX_DELAY};
+use crate::project::ChannelVoice;
 use crate::time::{Tick, ticks_per_step};
 
 /// Where a note that starts at `start` plays with `swing` applied. Notes on
@@ -19,6 +20,17 @@ pub fn swung_start(start: Tick, swing: f32) -> Tick {
     }
     let delay = (step as f32 * SWING_MAX_DELAY * amount).round() as u64;
     Tick(start.0.saturating_add(delay))
+}
+
+/// Where the note of a pattern `length` long at `start` plays on a channel
+/// with `voice`, with a global `swing`: the channel's share of the swing,
+/// then its time shift. Playback and MIDI export both use it.
+pub fn played_start(start: Tick, swing: f32, voice: ChannelVoice, length: Tick) -> Tick {
+    let voice = voice.clamped();
+    let swung = swung_start(start, swing * voice.swing_mix);
+    // Swing never pushes a step out of the loop.
+    let swung = if swung < length { swung } else { start };
+    shifted_start(swung, voice.time_shift, length)
 }
 
 /// Where a note that would play at `start` plays with a channel `shift` of

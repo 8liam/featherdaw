@@ -2,8 +2,11 @@
 
 use std::collections::{BTreeMap, HashSet};
 
-use studio_core::rack::{channel_loop, loop_starts};
-use studio_core::{ChannelId, ClipSource, Note, Pattern, PatternId, PatternLane, Project, Tick};
+use studio_core::rack::{channel_loop, loop_starts, played_start};
+use studio_core::{
+    ChannelId, ChannelKind, ChannelVoice, ClipSource, Note, Pattern, PatternId, PatternLane,
+    Project, Tick,
+};
 
 use super::config::CHANNELS;
 use super::types::{MidiNote, MidiPart, MidiSong};
@@ -47,9 +50,26 @@ fn parts(project: &Project, mut notes: BTreeMap<ChannelId, Vec<MidiNote>>) -> Ve
         .collect()
 }
 
+/// The voice rules that time a channel's notes. A layer's children play its
+/// notes, each with its own swing mix and time shift; the layer is one part,
+/// so it takes the timing of its first child.
+fn timing_voice(project: &Project, id: ChannelId) -> ChannelVoice {
+    let Some(channel) = project.channel(id) else {
+        return ChannelVoice::default();
+    };
+    channel
+        .layer_children()
+        .iter()
+        .filter_map(|child| project.channel(*child))
+        .find(|child| !matches!(child.kind, ChannelKind::Layer { .. }))
+        .unwrap_or(channel)
+        .voice
+}
+
 /// The notes `lane` plays in one pass of a pattern `length` long, each with
-/// where it starts: a looped channel repeats its first steps, as playback
-/// does.
+/// where it starts, as playback schedules it: a looped channel repeats its
+/// first steps, swing and time shift move notes later, and notes past the
+/// pattern's end stay out.
 fn played_notes(
     project: &Project,
     lane: &PatternLane,
@@ -58,11 +78,13 @@ fn played_notes(
     let every = project
         .channel(lane.channel)
         .and_then(|channel| channel_loop(channel, length));
+    let voice = timing_voice(project, lane.channel);
     lane.notes
         .iter()
-        .filter(|note| !note.muted)
+        .filter(move |note| !note.muted && note.start < length)
         .flat_map(move |note| {
-            loop_starts(note.start, every, length).map(move |start| (start, *note))
+            loop_starts(note.start, every, length)
+                .map(move |start| (played_start(start, project.swing, voice, length), *note))
         })
 }
 

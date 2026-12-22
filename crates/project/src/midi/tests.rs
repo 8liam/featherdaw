@@ -1,9 +1,14 @@
 #![allow(clippy::unwrap_used, clippy::panic, reason = "test")]
 
+use std::sync::Arc;
+
 use studio_core::{
-    Bpm, Clip, ClipId, ClipSource, Note, NoteExpression, NoteId, PatternLane, PatternLength,
-    Project, Tick, TimeSignature,
+    Bpm, ChannelKind, Clip, ClipId, ClipSource, EngineCommand, EngineControl, Note, NoteExpression,
+    NoteId, PatternLane, PatternLength, PlayMode, Project, SampleBuffer, SampleId, SamplePool,
+    Tick, TimeSignature,
 };
+use studio_engine::Renderer;
+use studio_engine::config::MAX_BLOCK_FRAMES;
 
 use super::*;
 
@@ -194,6 +199,106 @@ fn export_expands_channel_loops_as_playback_does() {
     let song = midi_song(&project, MidiScope::Song).unwrap();
     // 144 of the first pass, then 0 and 72 of the second, less the offset.
     assert_eq!(starts(&song, 0), vec![1044, 1092, 1164]);
+}
+
+const RATE: u32 = 48_000;
+/// Frames in a tick at 120 BPM and `RATE`.
+const FRAMES_PER_TICK: usize = 250;
+
+/// The ticks at which the engine starts notes of channel `solo` in the first
+/// `ticks` ticks of the song, heard as clicks of a one-frame sample.
+fn engine_onsets(project: &Project, solo: usize, ticks: usize) -> Vec<u64> {
+    let mut project = project.clone();
+    for (index, channel) in project.channels.iter_mut().enumerate() {
+        channel.muted = index != solo;
+        channel.kind = ChannelKind::Sampler {
+            sample: Some(SampleId(1)),
+            root_key: 60,
+        };
+    }
+    let mut pool = SamplePool::new();
+    pool.insert(
+        SampleId(1),
+        Arc::new(SampleBuffer {
+            sample_rate: RATE,
+            channels: 1,
+            frames: 1,
+            data: Box::new([1.0]),
+        }),
+    );
+    let song = crate::compile_song(&project, &pool, &Default::default());
+    let (mut renderer, mut handle) = Renderer::new(RATE, MAX_BLOCK_FRAMES);
+    for command in [
+        EngineCommand::SwapSong(Box::new(song)),
+        EngineCommand::SetPlayMode(PlayMode::Song),
+        EngineCommand::Play,
+    ] {
+        handle.send(command).unwrap();
+    }
+    // Each block is one tick, stereo.
+    let mut block = vec![0.0; FRAMES_PER_TICK * 2];
+    (0..ticks as u64)
+        .filter(|_| {
+            renderer.render(&mut block);
+            block.iter().any(|sample| *sample != 0.0)
+        })
+        .collect()
+}
+
+/// Exported notes start on the ticks the engine plays them at, with swing,
+/// time shift, a loop, a clip offset and a clip that ends mid-pattern.
+#[test]
+fn exported_ticks_equal_the_positions_the_engine_plays() {
+    let notes = |first: u64| {
+        [0, 24, 72, 96, 168, 204]
+            .into_iter()
+            .zip(first..)
+            .map(|(start, id)| note(id, start, 6, 60, 1.0))
+            .collect::<Vec<_>>()
+    };
+    let mut project = project_with(notes(1), notes(11));
+    project.tempo = Bpm(120.0);
+    project.swing = 0.6;
+    // The note at 204 lies past the pattern's end and never plays.
+    project.patterns[0].length = PatternLength::Steps(8);
+    project.channels[0].voice.time_shift = 0.7;
+    project.channels[0].voice.swing_mix = 0.5;
+    project.channels[1].loop_steps = Some(3);
+    let pattern = project.patterns[0].id;
+    let track = project.playlist.tracks[0].id;
+    let clip = |id, start, length, offset| Clip {
+        id: ClipId(id),
+        track,
+        start: Tick(start),
+        length: Tick(length),
+        source: ClipSource::Pattern {
+            pattern,
+            offset: Tick(offset),
+        },
+        muted: false,
+    };
+    project.playlist.clips = vec![clip(900, 0, 480, 0), clip(901, 600, 300, 30)];
+    let song = midi_song(&project, MidiScope::Song).unwrap();
+    for (index, part) in song.parts.iter().enumerate() {
+        let exported: Vec<_> = part.notes.iter().map(|note| note.start.0).collect();
+        assert!(exported.len() > 10, "{exported:?}");
+        assert_eq!(exported, engine_onsets(&project, index, 1000));
+    }
+    let shifted = song.parts[0].notes[0].start;
+    assert_eq!(shifted, Tick(17), "0.7 of a 24-tick step");
+}
+
+/// A layer is one part, timed as its first child plays it.
+#[test]
+fn a_layer_exports_with_its_first_childs_timing() {
+    let mut project = project_with(vec![note(1, 0, 24, 60, 0.5)], Vec::new());
+    let child = project.channels[1].id;
+    project.channels[1].voice.time_shift = 0.5;
+    project.channels[0].kind = ChannelKind::Layer {
+        children: vec![child],
+    };
+    let song = midi_song(&project, MidiScope::Pattern(project.patterns[0].id)).unwrap();
+    assert_eq!(song.parts[0].notes[0].start, Tick(12));
 }
 
 /// Bytes of a track chunk around `body`.

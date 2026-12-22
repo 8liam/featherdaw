@@ -21,5 +21,5 @@ pub use ops::{
     pattern_steps,
 };
 pub use steps::{lane_key, melodic_lane, plain_lane, step_cell, step_index, step_shift};
-pub use swing::{shifted_start, swung_start};
+pub use swing::{played_start, shifted_start, swung_start};
 pub use transform::{StepTransform, channel_steps, transform_steps};
