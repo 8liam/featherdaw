@@ -58,8 +58,8 @@ const BUILD: &[VariantSpec] = &[
          mixer_track (0 is master, inserts 1 to 32), sample (absolute library path, samplers only), \
          root_key (0 to 127), atlas_layer (Atlas channels only: {layer: 0-3, patch: {kind: \
          builtin, name} | {kind: file, path: .sfz/.sf2 from browse_library, preset} | null}), \
-         prism_wavetable (Prism channels only: {oscillator: a|b|both, file: absolute library \
-         audio path, 2048-sample frames or one cycle, also selects the Imported table | null}), \
+         prism_wavetable (Prism or Wavetable: {oscillator: a|b|both, file: absolute library \
+         audio path, 2048-sample frames or one cycle, also plays it | null}), \
          cut and cut_by (cut groups 0-99, 0 is none: a note on a channel with cut N releases \
          every channel with cut_by N, e.g. open and closed hats both cut 1, cut_by 1), cut_itself (FL's Cut itself: \
          true puts cut and cut_by on a free shared group so each note silences the channel's \
@@ -73,7 +73,7 @@ const BUILD: &[VariantSpec] = &[
          channel's notes; null stops; mute the channel to hear only the corrected voice), \
          layer_children (layer channels only), loop_steps (1-512 steps looped in every pattern, \
          for polyrhythms; null follows the pattern) or group (rack filter group; null unsorted). \
-         project_snapshot lists each Atlas layer's patch, each Prism oscillator's wavetable and each channel's voice rules.",
+         project_snapshot lists each Atlas layer's patch, each oscillator's wavetable and each channel's voice rules.",
         Effect::Edit,
     ),
     (
@@ -599,6 +599,12 @@ const KITS: &[VariantSpec] = &[
         "Randomize a built-in instrument's or effect's parameters inside their ranges: amount \
          subtle nudges knobs, wild picks any value. Gain, output and level parameters stay put. \
          One undo step; reads back the owner's parameters.",
+        Effect::Edit,
+    ),
+    (
+        "set_plugin_sandbox",
+        "set_plugin_sandbox",
+        "Run a clap:, vst3: or au: plugin in its own process, so its crash only silences it (macOS and Linux).",
         Effect::Edit,
     ),
     (

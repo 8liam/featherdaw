@@ -22,9 +22,10 @@ use serde_json::json;
 use studio_control::config::MAX_BATCH_COMMANDS;
 use studio_control::protocol_config::{PROTOCOL_VERSION, SOCKET_FILE_NAME};
 use studio_control::{
-    EngineHealth, GhostNotesView, Library, LiveCommand, PanelSpec, PlayModeSpec, PunchModeSpec,
-    PunchSpec, RecordFilterView, RequestPayload, Response, ResponseEnvelope, Session,
-    SessionStatus, SpectrumBandView, ThemeSpec, ThemeView, UiView, decode_request, encode_line,
+    CrashedPluginView, EngineHealth, GhostNotesView, Library, LiveCommand, PanelSpec, PlayModeSpec,
+    PluginsView, ProcessorOwner, PunchModeSpec, PunchSpec, RecordFilterView, RequestPayload,
+    Response, ResponseEnvelope, Session, SessionStatus, SpectrumBandView, ThemeSpec, ThemeView,
+    UiView, decode_request, encode_line,
 };
 use studio_core::{ChannelId, PatternId, Tick};
 use studio_plugin::Registry;
@@ -63,6 +64,7 @@ struct FakeUi {
     audio_file: Option<std::path::PathBuf>,
     theme: Option<ThemeSpec>,
     ghosts: GhostNotesView,
+    plugins: PluginsView,
 }
 
 impl FakeUi {
@@ -147,6 +149,12 @@ impl FakeUi {
                     notes: 3,
                 };
             }
+            LiveCommand::SetSandboxDefault { on } => self.plugins.sandbox_default = on,
+            LiveCommand::ReloadPlugin { owner } => {
+                self.plugins
+                    .crashed
+                    .retain(|crashed| crashed.owner != owner);
+            }
             LiveCommand::SetTheme { theme } => self.theme = Some(theme),
             LiveCommand::SetGhostNotes {
                 show,
@@ -182,6 +190,7 @@ impl FakeUi {
                         },
                     },
                     ghost_notes: self.ghosts.clone(),
+                    plugins: self.plugins.clone(),
                 });
             }
             _ => {}
@@ -204,6 +213,8 @@ fn fake_health() -> EngineHealth {
         sample_rate: 48_000,
         last_callback_ms: Some(3),
         master_peak_db: -12.5,
+        xruns: 7,
+        missing_device: Some("Interface".into()),
     }
 }
 
@@ -216,7 +227,18 @@ fn fake_app(listener: UnixListener, socket: std::path::PathBuf, seen: Seen) -> J
         let mut session = Session::new(Arc::new(Registry::with_builtins()))
             .with_library(Library::default())
             .with_templates_dir(templates);
-        let mut ui = FakeUi::default();
+        let mut ui = FakeUi {
+            plugins: PluginsView {
+                sandbox_default: false,
+                crashed: vec![CrashedPluginView {
+                    owner: ProcessorOwner::Channel {
+                        channel: ChannelId(1),
+                    },
+                    reason: "killed by signal 11".into(),
+                }],
+            },
+            ..FakeUi::default()
+        };
         let (stream, _) = listener.accept().unwrap();
         let mut writer = stream.try_clone().unwrap();
         for line in BufReader::new(stream).lines() {
@@ -277,6 +299,8 @@ fn live_mode_talks_to_the_app_and_falls_back_when_it_quits() {
     assert_eq!(status["engine"]["device"], "Fake output", "{status}");
     assert_eq!(status["engine"]["running"], true, "{status}");
     assert_eq!(status["engine"]["master_peak_db"], -12.5, "{status}");
+    assert_eq!(status["engine"]["xruns"], 7, "{status}");
+    assert_eq!(status["engine"]["missing_device"], "Interface", "{status}");
 
     let tempo = client.call("set_tempo", json!({"bpm": 140.0}));
     assert_eq!(tempo["state"]["tempo_bpm"], 140.0, "readback: {tempo}");
@@ -341,6 +365,7 @@ fn live_mode_talks_to_the_app_and_falls_back_when_it_quits() {
     assert_eq!(ui["open_panels"], json!(["piano_roll"]), "{ui}");
     assert_eq!(ui["engine"]["sample_rate"], 48_000, "{ui}");
     assert_eq!(ui["engine"]["last_callback_ms"], 3, "{ui}");
+    assert_eq!(ui["engine"]["xruns"], 7, "{ui}");
     client.call(
         "open_piano_roll",
         json!({"channel": 1, "pattern": pattern, "at": 96, "key": 60}),
@@ -2220,6 +2245,54 @@ fn the_theme_is_read_and_set_in_the_app() {
     let log = seen.lock().unwrap().clone();
     let sets = log.iter().filter(|seen| *seen == "live:set_theme").count();
     assert_eq!(sets, 2, "{log:?}");
+}
+
+#[test]
+fn sandbox_tools_reach_the_app() {
+    let sandbox = Sandbox::new();
+    let socket = sandbox.config().join(SOCKET_FILE_NAME);
+    let listener = UnixListener::bind(&socket).unwrap();
+    let seen: Seen = Arc::default();
+    let app = fake_app(listener, socket.clone(), Arc::clone(&seen));
+
+    let mut client = Client::spawn(&sandbox);
+    let ui = client.call("describe_ui", json!({}));
+    assert_eq!(
+        ui["plugins"],
+        json!({
+            "sandbox_default": false,
+            "crashed": [{"owner": "channel", "channel": 1, "reason": "killed by signal 11"}],
+        })
+    );
+    let on = client.call("set_sandbox_default", json!({"on": true}));
+    assert_eq!(on["state"]["plugins"]["sandbox_default"], true, "{on}");
+    let owner = json!({"owner": "channel", "channel": 1});
+    let reloaded = client.call("reload_plugin", json!({"owner": owner}));
+    assert_eq!(
+        reloaded["state"]["plugins"]["crashed"],
+        json!([]),
+        "{reloaded}"
+    );
+    let slot = &client.call(
+        "add_effect",
+        json!({"track": 1, "processor": "openstudio.delay"}),
+    )["slot"];
+    let refused = client.try_call(
+        "set_plugin_sandbox",
+        json!({"owner": {"owner": "effect", "slot": slot}, "sandbox": true}),
+    );
+    assert!(refused.unwrap_err().contains("openstudio.delay"));
+    client.call("stop", json!({}));
+    app.join().unwrap();
+
+    let log = seen.lock().unwrap().clone();
+    for expected in [
+        "live:set_sandbox_default",
+        "live:reload_plugin",
+        "command:set_plugin_sandbox",
+    ] {
+        assert!(log.iter().any(|seen| seen == expected), "{log:?}");
+    }
 }
 
 #[test]

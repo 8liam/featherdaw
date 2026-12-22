@@ -5,8 +5,8 @@
 use std::borrow::Cow;
 
 use super::types::{
-    BlobCurveFn, BlobWriteFn, CurveFn, EditableCurve, GraphStyle, KeysFn, LayoutWidth, MeterSet,
-    SampleFn, SplitsFn, StepsFn, Widget,
+    BlobCurveFn, BlobWriteFn, CurveFn, EditableCurve, FramesFn, GraphStyle, KeysFn, LayoutWidth,
+    MeterSet, SampleFn, SplitsFn, StepsFn, Widget,
 };
 
 /// A name used in a layout.
@@ -41,6 +41,8 @@ pub enum ItemSpec {
     Keys(KeysFn),
     /// The loaded sample with playback markers.
     Sample(SampleFn),
+    /// The wavetable of one oscillator.
+    Frames(FramesFn, usize),
     /// A curve the processor computes, drawn in a style.
     Graph(CurveFn, GraphStyle),
     /// A strip of live meters.
@@ -226,6 +228,11 @@ pub fn keys(draw: KeysFn) -> ItemSpec {
 /// The loaded sample's overview with playback markers.
 pub fn sample(draw: SampleFn) -> ItemSpec {
     ItemSpec::Sample(draw)
+}
+
+/// The wavetable of oscillator `oscillator` as a stack of frames.
+pub fn frames(draw: FramesFn, oscillator: usize) -> ItemSpec {
+    ItemSpec::Frames(draw, oscillator)
 }
 
 /// A curve drawn in `style`.

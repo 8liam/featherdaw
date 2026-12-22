@@ -56,6 +56,8 @@ pub fn shows_ui(command: &LiveCommand) -> bool {
             | LiveCommand::OpenPianoRoll { .. }
             | LiveCommand::EditPattern { .. }
             | LiveCommand::SetTheme { .. }
+            | LiveCommand::ReloadPlugin { .. }
+            | LiveCommand::SetSandboxDefault { .. }
     )
 }
 
@@ -134,7 +136,14 @@ fn state(
             other => return unexpected(&other),
         },
         (_, Response::ChannelAdded { channel, .. })
-        | (Command::SetChannel { channel, .. }, _)
+        | (
+            Command::SetChannel { channel, .. }
+            | Command::SetPluginSandbox {
+                owner: ProcessorOwner::Channel { channel },
+                ..
+            },
+            _,
+        )
         | (Command::AssignFreeMixerTrack { channel }, _)
         | (Command::LoadSlicerLoop { channel, .. }, _)
         | (Command::LoadDrumPad { channel, .. }, _)
@@ -226,7 +235,14 @@ fn state(
                 None => return Ok(None),
             }
         }
-        (Command::SetEffect { slot, .. }, _) => {
+        (
+            Command::SetEffect { slot, .. }
+            | Command::SetPluginSandbox {
+                owner: ProcessorOwner::Effect { slot },
+                ..
+            },
+            _,
+        ) => {
             let snapshot = snapshot(studio)?;
             let effect = snapshot
                 .mixer

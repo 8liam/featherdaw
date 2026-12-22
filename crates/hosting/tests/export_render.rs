@@ -227,7 +227,7 @@ fn setup() -> Option<(PluginCatalog, Arc<Registry>, tempfile::TempDir)> {
         return None;
     };
     let catalog = catalog(&dir);
-    let registry = Arc::new(registry_with_plugins(&catalog));
+    let registry = Arc::new(registry_with_plugins(&catalog, None));
     Some((catalog, registry, tempfile::tempdir().expect("temp dir")))
 }
 

@@ -85,6 +85,7 @@ pub(crate) fn randomize(
     let config = ProcessorConfig {
         processor: current.processor,
         state,
+        sandbox: None,
     };
     set_config(key, config, RANDOMIZE, cx)
 }

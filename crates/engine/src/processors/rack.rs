@@ -2,6 +2,7 @@
 
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
+use std::time::Instant;
 
 use studio_core::{Garbage, MAX_PROCESSORS, ProcessorBox};
 use studio_plugin::config::{CHANNELS, MAX_EVENTS_PER_BLOCK};
@@ -73,6 +74,10 @@ pub(crate) struct ProcessorRack {
     pub(crate) transport: TransportInfo,
     /// Frames of a gain ramp.
     pub(crate) ramp: u32,
+    /// When every processor of this callback must be done waiting.
+    pub(crate) deadline: Option<Instant>,
+    /// Whether a processor missed `deadline` in this callback.
+    pub(crate) missed_deadline: bool,
     /// Events dropped because a queue was full.
     pub(crate) dropped: u64,
     pub(crate) non_finite_output: Arc<AtomicBool>,
@@ -103,6 +108,8 @@ impl ProcessorRack {
             silence: buffer(),
             transport: TransportInfo::default(),
             ramp: ramp_frames(sample_rate),
+            deadline: None,
+            missed_deadline: false,
             dropped: 0,
             non_finite_output: Arc::new(AtomicBool::new(false)),
             revision: 0,

@@ -538,6 +538,14 @@ pub enum Command {
         #[serde(default)]
         seed: Option<u64>,
     },
+    /// Run a CLAP, VST3 or Audio Unit plugin in its own process, or not.
+    SetPluginSandbox {
+        /// Channel or slot.
+        owner: ProcessorOwner,
+        /// Omitted follows the app default.
+        #[serde(default)]
+        sandbox: Option<bool>,
+    },
     /// Load an impulse response file into a convolver effect slot, or change
     /// its stretch. Loading a file also selects the `Loaded file` impulse.
     /// Other parameters keep their values.

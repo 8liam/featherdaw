@@ -100,6 +100,9 @@ fn apply_one(project: &mut Project, edit: Edit) -> Result<Edit, EditError> {
             value,
         } => effects::set_param(project, target, param, value),
         Edit::SetProcessor { target, config } => effects::set_processor(project, target, config),
+        Edit::SetProcessorSandbox { target, sandbox } => {
+            effects::set_sandbox(project, target, sandbox)
+        }
         Edit::SetTempo { tempo } => Ok(settings::set_tempo(project, tempo)),
         Edit::SetTimeSignature { signature } => settings::set_time_signature(project, signature),
         Edit::SetMpe { mpe } => settings::set_mpe(project, mpe),

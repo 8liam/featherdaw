@@ -52,6 +52,7 @@ impl ProcessorConfig {
         Self {
             processor,
             state: ProcessorState::default(),
+            sandbox: None,
         }
     }
 }

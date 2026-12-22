@@ -937,6 +937,42 @@ pub(super) const TAGS: &[SoundTags] = &[
         &[House, Pop],
         0.6,
     ),
+    tag(
+        "Instruments/Wavetable/Tidal Reese Bass",
+        Bass,
+        &[Dnb, Drill, Techno],
+        0.35,
+    ),
+    tag(
+        "Instruments/Wavetable/Talkback Vowel Lead",
+        Lead,
+        &[Pop, Rage, House],
+        0.6,
+    ),
+    tag(
+        "Instruments/Wavetable/Longwave 808",
+        SubBass,
+        &[Trap, Drill, Jerk],
+        0.15,
+    ),
+    tag(
+        "Instruments/Wavetable/Rust Jaw Growl",
+        Bass,
+        &[Dnb, Rage],
+        0.55,
+    ),
+    tag(
+        "Instruments/Wavetable/Paper Lantern Keys",
+        Keys,
+        &[Lofi, Rnb, Pluggnb],
+        0.4,
+    ),
+    tag(
+        "Instruments/Wavetable/Razor Sync Lead",
+        Lead,
+        &[Techno, Rage],
+        0.85,
+    ),
     // Bass Drum.
     keyed(
         "Instruments/Bass Drum/Classic 808",

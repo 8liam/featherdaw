@@ -93,6 +93,7 @@ mod visualizer;
 mod vocoder;
 mod waveshaper;
 mod wavetable;
+mod wavetable_file;
 mod xenology;
 
 use std::sync::Arc;
@@ -141,11 +142,8 @@ pub use pitch_corrector::PITCH_CORRECTOR_ID;
 pub use pitch_corrector::params as pitch_corrector_params;
 pub use pitch_shifter::PITCH_SHIFTER_ID;
 pub use plate::PLATE_ID;
+pub use prism::PRISM_ID;
 pub use prism::preview as prism_preview;
-pub use prism::{
-    PRISM_ID, PrismWavetables, check_wavetable, set_wavetable as set_prism_wavetable,
-    wavetable_name,
-};
 pub use reverb::REVERB_ID;
 pub use rider::RIDER_ID;
 pub use rotary::ROTARY_ID;
@@ -189,6 +187,9 @@ pub use visualizer::{SPECTRUM_ID, VISUALIZER_ID};
 pub use vocoder::VOCODER_ID;
 pub use waveshaper::WAVESHAPER_ID;
 pub use wavetable::WAVETABLE_ID;
+pub use wavetable_file::{
+    PrismWavetables, check_wavetable, imports_wavetables, set_wavetable, wavetable_name,
+};
 pub use xenology::XENOLOGY_ID;
 
 /// One factory per built-in processor, in menu order.

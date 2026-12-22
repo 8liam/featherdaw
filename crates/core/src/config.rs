@@ -426,6 +426,8 @@ pub mod labels {
     pub const SET_PROCESSOR_PARAM: &str = "Change parameter";
     /// Replace a plugin or its state.
     pub const SET_PROCESSOR: &str = "Change plugin";
+    /// Run a plugin in or out of the sandbox.
+    pub const SET_PROCESSOR_SANDBOX: &str = "Change plugin sandbox";
     /// Add an automation clip.
     pub const ADD_AUTOMATION: &str = "Add automation clip";
     /// Delete an automation envelope and its clips.

@@ -64,7 +64,7 @@ const LIVE: &[VariantSpec] = &[
         "What the user sees in the app now: current pattern (id and name), selected channel ids \
          (the piano roll edits the first), open panels, play mode, whether it is playing, the \
          playhead in ticks, the tempo playing now, the record arm, the record filter and engine health (device, running, sample_rate, \
-         last_callback_ms, master_peak_db; running false or master_peak_db -160 while playing \
+         last_callback_ms, master_peak_db, xruns, missing_device; running false or master_peak_db -160 while playing \
          means nothing is heard) and the color theme. Read this before acting on \"this pattern\" \
          or \"the selected channel\". Keyboard focus is not reported.",
         Effect::Read,
@@ -126,6 +126,18 @@ const LIVE: &[VariantSpec] = &[
          take per loop pass, see select_take; song mode loops the loop region), punch, count_in, \
          count_in_bars (1-4), latency_offset_us (saved). Omitted fields keep; notes, audio or \
          automation stays on.",
+        Effect::Edit,
+    ),
+    (
+        "reload_plugin",
+        "reload_plugin",
+        "Restart a hosted plugin from its last state, after a crash. describe_ui lists crashed ones under plugins.",
+        Effect::Edit,
+    ),
+    (
+        "set_sandbox_default",
+        "set_sandbox_default",
+        "Whether plugins without a set_plugin_sandbox choice run in their own process. Saved.",
         Effect::Edit,
     ),
     (
