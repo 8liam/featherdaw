@@ -63,6 +63,7 @@ impl ParamEditor {
             visual: None,
             prism: PrismState::default(),
             slicer: Default::default(),
+            weave: Default::default(),
             refresh: None,
             analyzer_refresh: None,
             _subscriptions: [
@@ -145,6 +146,7 @@ impl Render for ParamEditor {
         let sampler = self.sampler_row(&config, colors, cx);
         let slicer = self.slicer_rows(&config, colors, cx);
         let pads = self.pads_row(&config, cx);
+        let weave = self.weave_rows(&config, colors, cx);
         let atlas = self.atlas_rows(&config, cx);
         // Prism shows its files on a page of its own editor.
         let wavetables = (config.processor.as_str() != PRISM_ID)
@@ -162,6 +164,7 @@ impl Render for ParamEditor {
             .children(sampler)
             .children(slicer)
             .children(pads)
+            .children(weave)
             .children(atlas)
             .children(wavetables)
             .children(visual)

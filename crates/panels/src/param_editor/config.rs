@@ -375,3 +375,17 @@ pub(super) const FRAMES_BACK_ALPHA: f32 = 0.2;
 /// Gap from a frame's end to the position rail, and the marker's side.
 pub(super) const FRAMES_RAIL_GAP: f32 = 0.015;
 pub(super) const FRAMES_MARKER: f32 = 6.0;
+
+/// Right-click entries of a control inside a chain, with the macro each
+/// gives it to, from 0. The last frees it.
+pub(super) const MACRO_ACTIONS: [(&str, Option<usize>); 9] = [
+    ("Map to macro 1", Some(0)),
+    ("Map to macro 2", Some(1)),
+    ("Map to macro 3", Some(2)),
+    ("Map to macro 4", Some(3)),
+    ("Map to macro 5", Some(4)),
+    ("Map to macro 6", Some(5)),
+    ("Map to macro 7", Some(6)),
+    ("Map to macro 8", Some(7)),
+    ("Free from its macro", None),
+];

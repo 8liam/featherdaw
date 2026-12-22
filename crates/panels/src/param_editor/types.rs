@@ -29,6 +29,8 @@ pub struct ParamEditor {
     pub(crate) prism: super::prism::PrismState,
     /// Slicing settings and the marker under drag, for the Loop Slicer.
     pub(crate) slicer: super::slicer_view::SlicerView,
+    /// Selection and drag of Weave's graph editor.
+    pub(super) weave: super::weave::WeaveView,
     pub(crate) _subscriptions: [Subscription; 3],
     /// The pending repaint while a live readout is shown.
     pub(crate) refresh: Option<Task<()>>,

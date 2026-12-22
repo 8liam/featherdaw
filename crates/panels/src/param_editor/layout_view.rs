@@ -37,6 +37,7 @@ use super::measure::{
 use super::point_view::{PointParams, point_curve};
 use super::split_view::split_curve;
 use super::types::ParamEditor;
+use super::weave::{link_param, unlink_param};
 use crate::automation_menu::{CREATE_AUTOMATION, automation_action, link_action};
 
 /// What the controls of one render read.
@@ -644,6 +645,14 @@ pub(super) fn automatable(key: ProcessorKey, param: ParamId, element: AnyElement
         .w_full()
         .child(element)
         .context_menu(move |menu, _, _| {
+            if key.node().is_some() {
+                return MACRO_ACTIONS.into_iter().fold(menu, |menu, (label, knob)| {
+                    menu.item(
+                        PopupMenuItem::new(label)
+                            .on_click(move |_, _, cx| map_macro(key, param, knob, cx)),
+                    )
+                });
+            }
             menu.item(
                 PopupMenuItem::new(CREATE_AUTOMATION).on_click(move |_, _, cx| {
                     create_automation_clip(target, cx);
@@ -693,11 +702,30 @@ pub(super) fn labeled(
         .into_any_element()
 }
 
-fn automation(key: ProcessorKey, param: ParamId) -> ContextAction {
-    automation_action(
-        CREATE_AUTOMATION,
-        AutomationTarget::Processor { owner: key, param },
-    )
+/// The right-click menu of a knob or fader. A plugin in a chain is moved
+/// from outside through the chain's macros, so its controls map to those.
+fn param_actions(key: ProcessorKey, param: ParamId) -> Vec<ContextAction> {
+    if key.node().is_some() {
+        return MACRO_ACTIONS
+            .into_iter()
+            .map(|(label, knob)| {
+                ContextAction::new(label, move |_, cx| map_macro(key, param, knob, cx))
+            })
+            .collect();
+    }
+    let target = AutomationTarget::Processor { owner: key, param };
+    vec![
+        automation_action(CREATE_AUTOMATION, target),
+        link_action(target),
+    ]
+}
+
+/// Maps a parameter of a plugin in a chain to a macro, or frees it.
+fn map_macro(key: ProcessorKey, param: ParamId, knob: Option<usize>, cx: &mut App) {
+    match knob {
+        Some(knob) => link_param(key, param, knob, cx),
+        None => unlink_param(key, param, cx),
+    }
 }
 
 /// Moves the engine while a control is dragged and names the value.
@@ -743,22 +771,20 @@ pub(super) fn set(key: ProcessorKey, id: ParamId, value: f64, cx: &mut App) {
 pub(super) fn knob(key: ProcessorKey, param: ParamDescriptor, value: f64) -> Knob {
     let (live, id) = (param.clone(), param.id);
     let bipolar = param.min < 0.0 && param.max > 0.0;
-    Knob::new((PARAM_ID, id.0 as usize), param.to_normalized(value) as f32)
+    let knob = Knob::new((PARAM_ID, id.0 as usize), param.to_normalized(value) as f32)
         .default_value(param.to_normalized(param.default) as f32)
         .bipolar(bipolar)
         .step(setting_step(&param))
         .size(KnobSize::Large)
         .label(param.name.to_string().into())
-        .context_action(automation(key, id))
-        .context_action(link_action(AutomationTarget::Processor {
-            owner: key,
-            param: id,
-        }))
         .on_change(move |position, _, cx| preview(key, &live, position, cx))
         .on_commit(move |position, _, cx| {
             LiveParams::clear(key, id, cx);
             set(key, id, param.from_normalized(f64::from(position)), cx);
-        })
+        });
+    param_actions(key, id)
+        .into_iter()
+        .fold(knob, Knob::context_action)
 }
 
 /// Distance on a control between two settings of `param`, or zero for one
@@ -774,22 +800,20 @@ fn setting_step(param: &ParamDescriptor) -> f32 {
 
 pub(super) fn slider(key: ProcessorKey, param: ParamDescriptor, value: f64, text: String) -> Fader {
     let (live, id) = (param.clone(), param.id);
-    Fader::new((PARAM_ID, id.0 as usize), param.to_normalized(value) as f32)
+    let fader = Fader::new((PARAM_ID, id.0 as usize), param.to_normalized(value) as f32)
         .label(param.name.to_string())
         .value_text(move |_| text.clone().into())
         .step(setting_step(&param))
         .default_value(param.to_normalized(param.default) as f32)
         .height(px(SLIDER_HEIGHT))
-        .context_action(automation(key, id))
-        .context_action(link_action(AutomationTarget::Processor {
-            owner: key,
-            param: id,
-        }))
         .on_change(move |position, _, cx| preview(key, &live, position, cx))
         .on_commit(move |position, _, cx| {
             LiveParams::clear(key, id, cx);
             set(key, id, param.from_normalized(f64::from(position)), cx);
-        })
+        });
+    param_actions(key, id)
+        .into_iter()
+        .fold(fader, Fader::context_action)
 }
 
 /// A value display stepped by dragging or clicking its edges.
