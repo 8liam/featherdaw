@@ -142,6 +142,21 @@ impl Default for SampleMarks {
 /// values.
 pub type SampleFn = fn(ValueOf<'_>) -> SampleMarks;
 
+/// An oscillator's wavetable: every frame, and the one playing now.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct FrameStack {
+    /// Cycles of evenly spaced samples from -1 to 1, first frame first.
+    pub frames: Vec<Vec<f32>>,
+    /// The cycle playing, between frames and warped.
+    pub current: Vec<f32>,
+    /// Where that cycle sits in the stack, 0 to 1.
+    pub position: f32,
+}
+
+/// Reads a wavetable from the current parameter values and the frames of
+/// the oscillator's imported file, if it has one.
+pub type FramesFn = fn(ValueOf<'_>, Option<&[Vec<f32>]>) -> FrameStack;
+
 /// How a graph is gridded and drawn. The points are always `x` and `y` in
 /// 0 to 1; the style says what the axes mean.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -245,6 +260,14 @@ pub enum Display {
     /// The loaded sample's overview (`Controller::sample_overview`) with
     /// playback markers.
     Sample(SampleFn),
+    /// A wavetable as a stack of receding frames with the playing one lit.
+    Frames {
+        /// The frames.
+        draw: FramesFn,
+        /// Which oscillator's imported file to read
+        /// (`Controller::imported_frames`).
+        oscillator: usize,
+    },
     /// A curve the processor computes, drawn in a style.
     Graph {
         /// The curve.

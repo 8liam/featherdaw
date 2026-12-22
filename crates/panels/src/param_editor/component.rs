@@ -144,6 +144,10 @@ impl Render for ParamEditor {
         let slicer = self.slicer_row(&config, colors, cx);
         let pads = self.pads_row(&config, cx);
         let atlas = self.atlas_rows(&config, cx);
+        // Prism shows its files on a page of its own editor.
+        let wavetables = (config.processor.as_str() != PRISM_ID)
+            .then(|| self.wavetable_rows(&config, colors, cx))
+            .flatten();
         let visual = self.visual_row(&config, colors, window, cx);
         let readout = readout.map(|readout| self.readout_row(&config, readout, colors, cx));
         let column = div()
@@ -156,6 +160,7 @@ impl Render for ParamEditor {
             .children(slicer)
             .children(pads)
             .children(atlas)
+            .children(wavetables)
             .children(visual)
             .children(readout);
         let Some((params, _)) = loaded else {

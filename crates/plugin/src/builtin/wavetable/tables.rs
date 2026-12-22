@@ -1,15 +1,17 @@
 //! The built-in wavetables. Each frame is generated from a formula, either
 //! as harmonic amplitudes or as a shape analysed at eight times the frame
 //! size, then stored as one band-limited copy per octave. Built once, on the
-//! first editor or factory call; the audio thread only reads.
+//! first editor or factory call; the audio thread only reads. Imported files
+//! go through the same analysis when an instance is created.
 
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 
 use realfft::RealFftPlanner;
 use realfft::num_complex::Complex;
 
 use super::config::*;
+use crate::builtin::wavetable_file::{Cycles, IMPORTED};
 
 /// Shapes are sampled this many times finer than a frame before analysis,
 /// so their edges fold back far below the kept harmonics.
@@ -73,12 +75,36 @@ pub(super) fn mip_level(step: f64) -> usize {
     }
 }
 
-/// One table: `TABLE_FRAMES` frames, each a chain of band-limited copies.
+/// One table of frames, each a chain of band-limited copies.
 pub(super) struct Wavetable {
+    frames: usize,
     data: Vec<f32>,
 }
 
 impl Wavetable {
+    /// Builds a table from single cycles of `FRAME_SIZE` samples each.
+    fn from_cycles(cycles: Cycles) -> Self {
+        let mut builder = Builder::new();
+        let mut cycles = cycles.into_iter();
+        builder.build(cycles.len().max(1), |builder, _| {
+            if let Some(cycle) = cycles.next() {
+                builder.analyze(cycle);
+            }
+        })
+    }
+
+    pub(super) fn frames(&self) -> usize {
+        self.frames
+    }
+
+    /// The frame and crossfade for a position from 0 to 1.
+    #[inline]
+    pub(super) fn frame_position(&self, position: f64) -> (usize, f32) {
+        let scaled = position.clamp(0.0, 1.0) * (self.frames - 1) as f64;
+        let first = (scaled as usize).min(self.frames.saturating_sub(2));
+        (first, (scaled - first as f64) as f32)
+    }
+
     /// The sample at `phase` (0 to 1) of copy `level`, crossfading from
     /// frame `first` to the next by `mix`.
     #[inline]
@@ -102,14 +128,6 @@ impl Wavetable {
     }
 }
 
-/// The frame and crossfade for a position from 0 to 1.
-#[inline]
-pub(super) fn frame_position(position: f64) -> (usize, f32) {
-    let scaled = position.clamp(0.0, 1.0) * (TABLE_FRAMES - 1) as f64;
-    let first = (scaled as usize).min(TABLE_FRAMES - 2);
-    (first, (scaled - first as f64) as f32)
-}
-
 /// Every built-in table, in `TABLE_LABELS` order.
 pub(super) fn tables() -> &'static [Wavetable; TABLE_COUNT] {
     static TABLES: OnceLock<[Wavetable; TABLE_COUNT]> = OnceLock::new();
@@ -117,6 +135,35 @@ pub(super) fn tables() -> &'static [Wavetable; TABLE_COUNT] {
         let mut builder = Builder::new();
         std::array::from_fn(|table| builder.table(SOURCES[table]))
     })
+}
+
+/// The tables one instance plays.
+pub(super) struct TableSet {
+    builtin: &'static [Wavetable; TABLE_COUNT],
+    imported: [Option<Arc<Wavetable>>; IMPORTED],
+}
+
+impl TableSet {
+    pub(super) fn new(imported: [Option<Cycles>; IMPORTED]) -> Self {
+        Self {
+            builtin: tables(),
+            imported: imported.map(|cycles| cycles.map(Wavetable::from_cycles).map(Arc::new)),
+        }
+    }
+
+    /// The imported table of each oscillator.
+    pub(super) fn imported(&self) -> &[Option<Arc<Wavetable>>; IMPORTED] {
+        &self.imported
+    }
+
+    /// Oscillator `osc`'s table: its imported file when it wants one and has
+    /// one, else built-in `table`.
+    pub(super) fn get(&self, osc: usize, table: usize, imported: bool) -> &Wavetable {
+        match &self.imported[osc] {
+            Some(file) if imported => file,
+            _ => &self.builtin[table],
+        }
+    }
 }
 
 /// Harmonic `k` of a frame: the amplitude of its sine and of its cosine.
@@ -159,10 +206,17 @@ impl Builder {
     }
 
     fn table(&mut self, source: Source) -> Wavetable {
-        let mut data = vec![0.0_f32; TABLE_FRAMES * FRAME_STRIDE];
-        for frame in 0..TABLE_FRAMES {
-            let t = frame as f64 / (TABLE_FRAMES - 1) as f64;
-            self.spectrum(source, t);
+        self.build(TABLE_FRAMES, |builder, frame| {
+            builder.spectrum(source, frame as f64 / (TABLE_FRAMES - 1) as f64);
+        })
+    }
+
+    /// A table of `frames` frames; `fill` puts each one's harmonics in `bins`.
+    fn build(&mut self, frames: usize, mut fill: impl FnMut(&mut Self, usize)) -> Wavetable {
+        let mut data = vec![0.0_f32; frames * FRAME_STRIDE];
+        for frame in 0..frames {
+            self.bins.fill(Complex::default());
+            fill(self, frame);
             let chain = &mut data[frame * FRAME_STRIDE..(frame + 1) * FRAME_STRIDE];
             for level in 0..MIP_LEVELS {
                 let copy = &mut chain[MIP_OFFSETS[level]..MIP_OFFSETS[level] + MIP_LENS[level]];
@@ -175,13 +229,12 @@ impl Builder {
                 chain.iter_mut().for_each(|sample| *sample /= peak);
             }
         }
-        Wavetable { data }
+        Wavetable { frames, data }
     }
 
     /// Fills `bins` with harmonics 0 to `TOP_HARMONIC` as unit-scaled complex
     /// amplitudes: a cycle is `sum re cos(k t) - im sin(k t)`.
     fn spectrum(&mut self, source: Source, t: f64) {
-        self.bins.fill(Complex::default());
         match source {
             Source::Spectral(harmonic) => {
                 for (k, bin) in self.bins.iter_mut().enumerate().skip(1) {
@@ -191,17 +244,23 @@ impl Builder {
             }
             Source::Shape(shape) => {
                 let len = FRAME_SIZE * ANALYSIS_OVERSAMPLE;
-                let fft = self.planner.plan_fft_forward(len);
-                let mut input: Vec<f64> = (0..len)
-                    .map(|index| shape(t, index as f64 / len as f64))
-                    .collect();
-                let mut output = fft.make_output_vec();
-                if fft.process(&mut input, &mut output).is_ok() {
-                    let scale = 2.0 / len as f64;
-                    for (bin, value) in self.bins.iter_mut().zip(&output).skip(1) {
-                        *bin = value * scale;
-                    }
-                }
+                self.analyze(
+                    (0..len)
+                        .map(|index| shape(t, index as f64 / len as f64))
+                        .collect(),
+                );
+            }
+        }
+    }
+
+    /// Fills `bins` with the harmonics of one sampled cycle, without its DC.
+    fn analyze(&mut self, mut cycle: Vec<f64>) {
+        let fft = self.planner.plan_fft_forward(cycle.len());
+        let mut output = fft.make_output_vec();
+        if fft.process(&mut cycle, &mut output).is_ok() {
+            let scale = 2.0 / cycle.len() as f64;
+            for (bin, value) in self.bins.iter_mut().zip(&output).skip(1) {
+                *bin = value * scale;
             }
         }
     }

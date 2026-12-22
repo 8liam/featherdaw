@@ -89,6 +89,9 @@ pub(super) fn display_size(display: &Display) -> ItemSize {
         Display::Steps(_) => ItemSize::stretch(STEPS_MIN_WIDTH, STEPS_WIDTH, STEPS_HEIGHT),
         Display::Keys(_) => ItemSize::stretch(DISPLAY_MIN_WIDTH, DISPLAY_WIDTH, KEYS_HEIGHT),
         Display::Sample(_) => ItemSize::stretch(DISPLAY_MIN_WIDTH, DISPLAY_WIDTH, SAMPLE_HEIGHT),
+        Display::Frames { .. } => {
+            ItemSize::stretch(DISPLAY_MIN_WIDTH, DISPLAY_WIDTH, FRAMES_HEIGHT)
+        }
         Display::Graph { style, .. } => match style {
             GraphStyle::Transfer | GraphStyle::Shape => ItemSize::fixed(GRAPH_SQUARE, GRAPH_SQUARE),
             GraphStyle::Response => {
@@ -113,6 +116,7 @@ pub(super) fn fills_height(display: &Display) -> bool {
         | Display::Points { .. }
         | Display::Analyzer(_)
         | Display::Wave(_)
+        | Display::Frames { .. }
         | Display::Sample(_) => true,
         Display::Graph { style, .. } => !matches!(style, GraphStyle::Transfer | GraphStyle::Shape),
         Display::Steps(_) | Display::Keys(_) | Display::Meters(_) | Display::Editable(_) => false,

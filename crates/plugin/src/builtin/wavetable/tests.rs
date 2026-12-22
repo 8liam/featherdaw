@@ -8,6 +8,7 @@ use super::config::*;
 use super::params::{PARAM_COUNT, SPECS};
 use super::tables::{frame_samples, top_harmonic};
 use crate::builtin::probe::*;
+use crate::builtin::set_wavetable;
 use crate::layout::{Display, Item};
 use crate::preset::{Preset, factory_entries};
 use crate::{ParamKind, Registry, TransportInfo};
@@ -168,6 +169,343 @@ fn a_bright_saw_at_c8_does_not_alias() {
     }
 }
 
+/// Off-harmonic energy, in dB, of one unfiltered oscillator at `key`.
+fn alias_db(key: u8, settings: &[(&str, f64)]) -> f64 {
+    let mut synth = instance(WAVETABLE_ID);
+    set(&mut synth, "Filter Cutoff", 20_000.0);
+    set(&mut synth, "Filter Resonance", 0.0);
+    // Quiet, so the output saturator stays linear.
+    set(&mut synth, "Level", 0.02);
+    for &(name, value) in settings {
+        set(&mut synth, name, value);
+    }
+    let audio = render(
+        &mut synth,
+        frames(1.0),
+        &[on(key, 0)],
+        TransportInfo::default(),
+    );
+    assert_clean(&audio);
+    let fundamental = 440.0 * ((f64::from(key) - 69.0) / 12.0).exp2();
+    let window = &audio[0][frames(0.2)..frames(0.2) + 32_768];
+    10.0 * alias_ratio(window, fundamental).log10()
+}
+
+#[test]
+fn warps_keep_aliases_down() {
+    // Most off-harmonic energy up to each key, in dB. The corners a warp
+    // cuts cost more near the top of the keyboard.
+    for (key, limit) in [(48, -36.0), (72, -36.0), (96, -29.0), (108, -29.0)] {
+        for (mode, label) in WARP_MODES.iter().enumerate().skip(1) {
+            for (table, position) in [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (7.0, 0.5)] {
+                for warp in [0.3, 1.0] {
+                    let db = alias_db(
+                        key,
+                        &[
+                            ("Osc 1 Table", table),
+                            ("Osc 1 Position", position),
+                            ("Osc 1 Warp Mode", mode as f64),
+                            ("Osc 1 Warp", warp),
+                            // A silent sine for the FM mode to read.
+                            ("Osc 2 On", 1.0),
+                            ("Osc 2 Level", 0.0),
+                            ("Osc 2 Table", 0.0),
+                        ],
+                    );
+                    assert!(
+                        db < limit,
+                        "{label} {warp} of table {table} at {position}, key {key}: {db:.1} dB"
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// Renders the default patch with `settings` on one A3.
+fn a3(settings: &[(&str, f64)]) -> [Vec<f32>; 2] {
+    let mut synth = instance(WAVETABLE_ID);
+    set(&mut synth, "Osc 1 Random Phase", 0.0);
+    set(&mut synth, "Osc 2 Random Phase", 0.0);
+    for &(name, value) in settings {
+        set(&mut synth, name, value);
+    }
+    let audio = render(
+        &mut synth,
+        frames(0.5),
+        &[on(57, 0)],
+        TransportInfo::default(),
+    );
+    assert_clean(&audio);
+    audio
+}
+
+#[test]
+fn every_warp_changes_the_cycle_and_keeps_its_pitch_without_dc() {
+    let silent_osc_2 = [("Osc 2 On", 1.0), ("Osc 2 Level", 0.0)];
+    let plain = a3(&silent_osc_2);
+    for (mode, label) in WARP_MODES.iter().enumerate().skip(1) {
+        let settings = [
+            silent_osc_2[0],
+            silent_osc_2[1],
+            ("Osc 1 Warp Mode", mode as f64),
+            ("Osc 1 Warp", 0.6),
+        ];
+        let audio = a3(&settings);
+        assert!(
+            difference_db(&plain, &audio) > -40.0,
+            "{label} does nothing"
+        );
+        let steady = &audio[0][frames(0.25)..];
+        assert_pitch(pitch(steady, 220.0), 220.0, 8.0);
+        // Whole cycles of A3: 24 000 frames hold 110.
+        let dc = steady.iter().map(|&s| f64::from(s)).sum::<f64>() / steady.len() as f64;
+        assert!(dc.abs() < 0.01, "{label} leaves {dc:.4} DC");
+        // At 0 only the DC filter is left, which turns A3 by a degree.
+        let off = a3(&[silent_osc_2[0], silent_osc_2[1], settings[2]]);
+        assert!(difference_db(&plain, &off) < -42.0, "{label} at 0");
+    }
+}
+
+#[test]
+fn a_silent_oscillator_drives_fm_only_while_it_is_on() {
+    let fm = [
+        ("Osc 1 Warp Mode", WARP_FM as f64),
+        ("Osc 1 Warp", 0.5),
+        ("Osc 2 Level", 0.0),
+    ];
+    let quiet = a3(&fm);
+    let driven = a3(&[fm[0], fm[1], fm[2], ("Osc 2 On", 1.0)]);
+    let plain = a3(&[]);
+    assert_eq!(plain, quiet);
+    assert!(difference_db(&plain, &driven) > -40.0);
+}
+
+#[test]
+fn blend_fades_the_outer_unison_copies() {
+    let spread = |blend: f64| {
+        let audio = a3(&[
+            ("Osc 1 Unison", 7.0),
+            ("Osc 1 Detune (cents)", 60.0),
+            ("Osc 1 Spread", 1.0),
+            ("Osc 1 Blend", blend),
+        ]);
+        let side: Vec<f32> = audio[0].iter().zip(&audio[1]).map(|(l, r)| l - r).collect();
+        rms(&side[frames(0.1)..]) / rms(&audio[0][frames(0.1)..])
+    };
+    // Only the centred middle copy is left at 0.
+    assert!(spread(0.0) < 1e-6);
+    assert!(spread(1.0) > 0.1);
+}
+
+#[test]
+fn the_second_filter_works_in_series_and_in_parallel() {
+    let level = |settings: &[(&str, f64)]| rms(&a3(settings)[0][frames(0.1)..]);
+    let saw = ("Osc 1 Table", 1.0);
+    let (low, high) = (("Filter Cutoff", 200.0), ("Filter 2 Mode", 1.0));
+    let high_cutoff = ("Filter 2 Cutoff", 4_000.0);
+    let one = level(&[saw, low]);
+    let on = ("Filter 2 On", 1.0);
+    let series = level(&[saw, low, high, high_cutoff, on]);
+    let parallel = level(&[saw, low, high, high_cutoff, on, ("Filter Routing", 1.0)]);
+    // A high pass far above a low pass leaves almost nothing in series; side
+    // by side the low pass is still heard.
+    assert!(series < one * 0.05, "{series} {one}");
+    assert!(parallel > one * 0.3, "{parallel} {one}");
+}
+
+#[test]
+fn env_3_reaches_the_matrix() {
+    // Env 3 falls to nothing and opens the amp only while it is up.
+    let audio = a3(&[
+        ("Env 3 Attack", 1.0),
+        ("Env 3 Decay", 100.0),
+        ("Env 3 Sustain", 0.0),
+        ("Osc 1 Level", 0.001),
+        ("Mod 1 Source", SOURCE_ENV_3 as f64),
+        ("Mod 1 Destination", DEST_OSC_LEVEL[0] as f64),
+        ("Mod 1 Amount", 1.0),
+    ]);
+    let start = rms(&audio[0][..frames(0.05)]);
+    let end = rms(&audio[0][frames(0.2)..]);
+    assert!(start > 0.05 && end < start * 0.02, "{start} {end}");
+}
+
+#[test]
+fn a_full_synth_steals_the_released_then_the_oldest_voice() {
+    // Each key's level by correlation with its own sine and cosine.
+    let level = |samples: &[f32], key: u8| {
+        let step = 440.0 * ((f64::from(key) - 69.0) / 12.0).exp2() / f64::from(RATE);
+        let (sin, cos) =
+            samples
+                .iter()
+                .enumerate()
+                .fold((0.0, 0.0), |(sin, cos), (index, &sample)| {
+                    let angle = std::f64::consts::TAU * step * index as f64;
+                    let sample = f64::from(sample);
+                    (sin + sample * angle.sin(), cos + sample * angle.cos())
+                });
+        2.0 * sin.hypot(cos) / samples.len() as f64
+    };
+    let heard = |events: &[crate::Event]| {
+        let mut synth = instance(WAVETABLE_ID);
+        set(&mut synth, "Polyphony", 3.0);
+        set(&mut synth, "Amp Release", 5_000.0);
+        set(&mut synth, "Level", 0.2);
+        let audio = render(&mut synth, frames(1.0), events, TransportInfo::default());
+        assert_clean(&audio);
+        [48, 55, 64, 71].map(|key| level(&audio[0][frames(0.5)..], key) > 0.01)
+    };
+    let keys = [on(48, 0), on(55, 10), on(64, 20)];
+    let late = on(71, frames(0.2));
+    assert_eq!(heard(&keys), [true, true, true, false]);
+    // Nothing released: the oldest goes.
+    let mut events = keys.to_vec();
+    events.push(late);
+    assert_eq!(heard(&events), [false, true, true, true]);
+    // A releasing voice goes before an older held one.
+    let mut events = keys.to_vec();
+    events.extend([off(55, frames(0.1)), late]);
+    assert_eq!(heard(&events), [true, false, true, true]);
+}
+
+#[test]
+fn each_channel_bends_its_own_notes_and_channel_one_bends_them_all() {
+    let bent = |note_channel: u8, bend_channel: u8| {
+        let mut synth = instance(WAVETABLE_ID);
+        let events = [
+            crate::Event {
+                offset: 0,
+                kind: crate::EventKind::PitchBend {
+                    channel: bend_channel,
+                    value: 1.0,
+                },
+            },
+            crate::Event {
+                offset: 0,
+                kind: crate::EventKind::NoteOn(crate::NoteEvent {
+                    channel: note_channel,
+                    ..note(57)
+                }),
+            },
+        ];
+        let audio = render(&mut synth, frames(0.4), &events, TransportInfo::default());
+        pitch(&audio[0][frames(0.1)..], 230.0)
+    };
+    let up = 220.0 * (crate::config::PITCH_BEND_RANGE_SEMITONES / 12.0).exp2();
+    assert_pitch(bent(0, 0), up, 5.0);
+    assert_pitch(bent(3, 0), up, 5.0);
+    assert_pitch(bent(3, 3), up, 5.0);
+    assert_pitch(bent(3, 4), 220.0, 5.0);
+    assert_pitch(bent(0, 3), 220.0, 5.0);
+}
+
+/// Writes `samples` as a mono 32-bit float WAV.
+fn write_wav(path: &std::path::Path, samples: &[f32]) {
+    let data = samples.len() as u32 * 4;
+    let mut file = Vec::new();
+    file.extend(b"RIFF");
+    file.extend((36 + data).to_le_bytes());
+    file.extend(b"WAVEfmt ");
+    file.extend(16_u32.to_le_bytes());
+    // Format 3 is float; one channel.
+    file.extend(3_u16.to_le_bytes());
+    file.extend(1_u16.to_le_bytes());
+    file.extend(RATE.to_le_bytes());
+    file.extend((RATE * 4).to_le_bytes());
+    file.extend(4_u16.to_le_bytes());
+    file.extend(32_u16.to_le_bytes());
+    file.extend(b"data");
+    file.extend(data.to_le_bytes());
+    file.extend(samples.iter().flat_map(|sample| sample.to_le_bytes()));
+    std::fs::write(path, file).expect("write wav");
+}
+
+#[test]
+fn an_imported_file_plays_its_frames_and_survives_saving() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let path = dir.path().join("Two Octaves.wav");
+    // Frame one is the second harmonic, frame two the fourth.
+    let samples: Vec<f32> = [2.0, 4.0]
+        .iter()
+        .flat_map(|harmonic| {
+            (0..FRAME_SIZE).map(move |n| {
+                let phase = harmonic * n as f64 / FRAME_SIZE as f64;
+                (phase * std::f64::consts::TAU).sin() as f32
+            })
+        })
+        .collect();
+    write_wav(&path, &samples);
+    let registry = Registry::with_builtins();
+    let mut config = crate::ProcessorConfig::new(crate::ProcessorId::new(WAVETABLE_ID));
+    let file = path.to_string_lossy().into_owned();
+    set_wavetable(WAVETABLE_ID, &mut config.state, Some(0), Some(file)).expect("sets");
+    let setup = crate::ProcessSetup {
+        sample_rate: RATE,
+        max_block_frames: BLOCK,
+    };
+    for (position, expected) in [(0.0, 440.0), (1.0, 880.0)] {
+        let mut synth = registry.instantiate(&config, &setup).expect("builds");
+        set(&mut synth, "Osc 1 Position", position);
+        let audio = render(
+            &mut synth,
+            frames(0.3),
+            &[on(57, 0)],
+            TransportInfo::default(),
+        );
+        assert_clean(&audio);
+        assert_pitch(pitch(&audio[0][frames(0.1)..], expected), expected, 5.0);
+    }
+    let mut synth = registry.instantiate(&config, &setup).expect("builds");
+    assert_eq!(
+        synth.controller.save_blob(),
+        Some(config.state.blob.clone())
+    );
+    let drawn = synth.controller.imported_frames(0).expect("frames to draw");
+    assert_eq!(drawn.len(), 2);
+    assert!(synth.controller.imported_frames(1).is_none());
+
+    // Without its file the oscillator falls back to its built-in table.
+    std::fs::remove_file(&path).expect("removes");
+    let mut synth = registry.instantiate(&config, &setup).expect("builds");
+    let audio = render(
+        &mut synth,
+        frames(0.3),
+        &[on(57, 0)],
+        TransportInfo::default(),
+    );
+    assert_pitch(pitch(&audio[0][frames(0.1)..], 220.0), 220.0, 5.0);
+}
+
+#[test]
+fn long_tails_never_leave_denormals() {
+    let mut synth = instance(WAVETABLE_ID);
+    for (name, value) in [
+        ("Osc 1 Table", 6.0),
+        ("Osc 1 Unison", 8.0),
+        ("Osc 1 Warp Mode", WARP_SYNC as f64),
+        ("Osc 1 Warp", 0.7),
+        ("Osc 2 On", 1.0),
+        ("Osc 2 Warp Mode", WARP_FM as f64),
+        ("Osc 2 Warp", 0.8),
+        ("Sub Level", 1.0),
+        ("Noise Level", 1.0),
+        ("Filter Slope", 1.0),
+        ("Filter Resonance", 1.0),
+        ("Filter 2 On", 1.0),
+        ("Filter 2 Mode", 1.0),
+        ("Filter 2 Slope", 1.0),
+        ("Filter 2 Resonance", 1.0),
+        ("Amp Release", 2_000.0),
+    ] {
+        set(&mut synth, name, value);
+    }
+    let events = [on(36, 0), on(96, 0), off(36, 2_000), off(96, 2_000)];
+    let audio = render(&mut synth, frames(3.0), &events, TransportInfo::default());
+    assert_clean(&audio);
+    assert_eq!(peak(&audio[0][frames(2.5)..]), 0.0);
+}
+
 #[test]
 fn extreme_settings_stay_finite_and_release_to_silence() {
     for high in [false, true] {
@@ -248,6 +586,12 @@ fn parameters_have_sane_ranges_and_unique_names() {
         "Mod 8 Amount",
         "Voice Mode",
         "Glide",
+        "Osc 2 Warp Mode",
+        "Osc 1 Blend",
+        "Osc 1 Imported",
+        "Filter 2 Cutoff",
+        "Filter Routing",
+        "Env 3 Attack",
     ] {
         assert!(names.contains(name), "{name}");
     }
@@ -337,7 +681,7 @@ fn factory_presets_survive_save_and_load() {
     let entries: Vec<_> = factory_entries()
         .filter(|entry| entry.processor == WAVETABLE_ID)
         .collect();
-    assert!(entries.len() >= 12, "{}", entries.len());
+    assert!(entries.len() >= 18, "{}", entries.len());
     for entry in entries {
         let preset = entry.build(&registry).expect("builds");
         let text = preset.to_json().expect("serializes");
@@ -406,8 +750,8 @@ fn the_editor_draws_frames_shapes_and_the_response() {
             _ => None,
         })
         .collect();
-    // Two frames, the filter and two LFOs.
-    assert_eq!(curves.len(), 5);
+    // Two filters and two LFOs.
+    assert_eq!(curves.len(), 4);
     for points in &curves {
         assert!(points.len() > 2);
         assert!(
@@ -416,13 +760,27 @@ fn the_editor_draws_frames_shapes_and_the_response() {
                 .all(|[x, y]| (0.0..=1.0).contains(x) && (0.0..=1.0).contains(y))
         );
     }
-    // The default frame is a sine, so it spans the box.
-    let (low, high) = curves[0]
+    let stacks: Vec<_> = layout
+        .tabs
         .iter()
-        .fold((1.0_f32, 0.0_f32), |(low, high), [_, y]| {
-            (low.min(*y), high.max(*y))
+        .flat_map(|tab| &tab.sections)
+        .flat_map(|section| section.rows.iter().flatten())
+        .filter_map(|item| match item {
+            Item::Display(Display::Frames { draw, .. }) => Some(draw(&value, None)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(stacks.len(), OSCILLATORS);
+    assert_eq!(stacks[0].frames.len(), TABLE_FRAMES);
+    // The default frame is an unwarped sine, the first of its stack.
+    assert_eq!(stacks[0].position, 0.0);
+    let (low, high) = stacks[0]
+        .current
+        .iter()
+        .fold((0.0_f32, 0.0_f32), |(low, high), &sample| {
+            (low.min(sample), high.max(sample))
         });
-    assert!(low < 0.05 && high > 0.95, "{low} {high}");
+    assert!(low < -0.95 && high > 0.95, "{low} {high}");
 }
 
 /// `cargo test -p studio-plugin --release wavetable_cpu -- --ignored --nocapture`
@@ -457,5 +815,31 @@ fn wavetable_cpu_for_a_16_voice_chord() {
             elapsed,
             elapsed / seconds * 100.0
         );
+    }
+}
+
+/// `cargo test -p studio-plugin --release wavetable_ns -- --ignored --nocapture`
+#[test]
+#[ignore = "timing, run in release"]
+fn wavetable_ns_per_sample_at_8_voices_of_8_unison() {
+    let events: Vec<_> = (0..8).map(|voice| on(36 + voice * 5, 0)).collect();
+    let mut synth = instance(WAVETABLE_ID);
+    set(&mut synth, "Osc 1 Table", 1.0);
+    set(&mut synth, "Osc 1 Unison", 8.0);
+    set(&mut synth, "Osc 1 Position", 0.3);
+    let ns = render_ns_per_frame(synth.processor.as_mut(), frames(2.0), &events, 9);
+    println!("wavetable 1 osc: 8 voices x 8 unison, {ns:.0} ns/sample");
+    set(&mut synth, "Osc 2 On", 1.0);
+    set(&mut synth, "Osc 2 Unison", 8.0);
+    let ns = render_ns_per_frame(synth.processor.as_mut(), frames(2.0), &events, 9);
+    println!("wavetable 2 osc: 8 voices x 8 unison, {ns:.0} ns/sample");
+    set(&mut synth, "Filter 2 On", 1.0);
+    for (mode, label) in WARP_MODES.iter().enumerate().skip(1) {
+        for osc in 1..=OSCILLATORS {
+            set(&mut synth, &format!("Osc {osc} Warp Mode"), mode as f64);
+            set(&mut synth, &format!("Osc {osc} Warp"), 0.5);
+        }
+        let ns = render_ns_per_frame(synth.processor.as_mut(), frames(2.0), &events, 9);
+        println!("wavetable 2 osc, 2 filters, {label}: 8 voices x 8 unison, {ns:.0} ns/sample");
     }
 }

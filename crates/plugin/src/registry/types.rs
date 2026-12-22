@@ -67,6 +67,14 @@ pub trait Controller {
         None
     }
 
+    /// The frames of the wavetable file oscillator `oscillator` imports, for
+    /// its editor display: cycles of evenly spaced samples, first frame
+    /// first. `None` without a file.
+    fn imported_frames(&self, oscillator: usize) -> Option<Arc<[Vec<f32>]>> {
+        let _ = oscillator;
+        None
+    }
+
     /// The live meters of an effect: input and output peaks, gain reduction
     /// and the stereo picture. `None` for processors without them.
     fn meters(&self) -> Option<crate::visual::MeterReading> {

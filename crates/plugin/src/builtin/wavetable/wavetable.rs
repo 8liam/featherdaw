@@ -3,7 +3,8 @@
 use super::config::*;
 use super::params::*;
 use super::patch::Patch;
-use super::tables::{Wavetable as Table, tables};
+use super::preview::{Frames, overview};
+use super::tables::TableSet;
 use super::voice::{Glide, Voice, render};
 use crate::builtin::factory::apply_params;
 use crate::builtin::instrument::{
@@ -11,11 +12,12 @@ use crate::builtin::instrument::{
     set,
 };
 use crate::builtin::segments::{self, Segmented};
+use crate::builtin::wavetable_file::{self, IMPORTED};
 use crate::config::CHANNELS;
-use crate::registry::ParamController;
 use crate::{
-    EventKind, NoteEvent, ParamId, PluginError, ProcessBlock, ProcessSetup, Processor,
-    ProcessorFactory, ProcessorInfo, ProcessorInstance, ProcessorState,
+    Controller, EventKind, NoteEvent, ParamDescriptor, ParamId, PluginError, ProcessBlock,
+    ProcessSetup, Processor, ProcessorFactory, ProcessorInfo, ProcessorInstance, ProcessorState,
+    StateBlob,
 };
 
 pub(in crate::builtin) fn factory() -> impl ProcessorFactory {
@@ -31,12 +33,44 @@ impl ProcessorFactory for WavetableFactory {
 
     fn create(&self, state: &ProcessorState) -> Result<ProcessorInstance, PluginError> {
         let params = descriptors(&SPECS);
-        let mut processor = WavetableSynth::new(tables());
+        let tables = TableSet::new(wavetable_file::load(&state.blob)?);
+        let imported = tables.imported().each_ref().map(|table| {
+            table
+                .as_ref()
+                .map(|table| Frames::from(overview(table.as_ref())))
+        });
+        let mut processor = WavetableSynth::new(tables);
         apply_params(&mut processor, &params, state);
         Ok(ProcessorInstance {
             processor: Box::new(processor),
-            controller: Box::new(ParamController::new(params)),
+            controller: Box::new(WavetableController {
+                params,
+                blob: state.blob.clone(),
+                imported,
+            }),
         })
+    }
+}
+
+/// Keeps the imported files' paths in saved state, and their frames for the
+/// editor.
+struct WavetableController {
+    params: Vec<ParamDescriptor>,
+    blob: StateBlob,
+    imported: [Option<Frames>; IMPORTED],
+}
+
+impl Controller for WavetableController {
+    fn params(&self) -> &[ParamDescriptor] {
+        &self.params
+    }
+
+    fn save_blob(&mut self) -> Option<StateBlob> {
+        Some(self.blob.clone())
+    }
+
+    fn imported_frames(&self, oscillator: usize) -> Option<Frames> {
+        self.imported.get(oscillator)?.clone()
     }
 }
 
@@ -74,15 +108,25 @@ impl HeldNotes {
     }
 }
 
+/// The bend a note on `channel` hears: the master channel's, plus its own
+/// when it plays on another, as MPE does.
+fn channel_bend(bends: &[f64; MIDI_CHANNELS], channel: u8) -> f64 {
+    let master = bends[MASTER_CHANNEL];
+    match usize::from(channel) {
+        MASTER_CHANNEL => master,
+        channel => master + bends.get(channel).copied().unwrap_or(0.0),
+    }
+}
+
 struct WavetableSynth {
     rate: f64,
     tempo: f64,
     params: [f64; PARAM_COUNT],
-    tables: &'static [Table; TABLE_COUNT],
+    tables: TableSet,
     voices: Voices<Voice>,
     held: HeldNotes,
-    /// Pitch bend in semitones.
-    bend: f64,
+    /// Pitch bend of each MIDI channel, in semitones.
+    bends: [f64; MIDI_CHANNELS],
     last_key: Option<f64>,
     /// Phases of the LFOs that do not restart with each note.
     free_lfo: [f64; LFOS],
@@ -90,7 +134,7 @@ struct WavetableSynth {
 }
 
 impl WavetableSynth {
-    fn new(tables: &'static [Table; TABLE_COUNT]) -> Self {
+    fn new(tables: TableSet) -> Self {
         Self {
             rate: DEFAULT_RATE,
             tempo: 0.0,
@@ -101,7 +145,7 @@ impl WavetableSynth {
                 notes: [None; HELD_NOTES],
                 len: 0,
             },
-            bend: 0.0,
+            bends: [0.0; MIDI_CHANNELS],
             last_key: None,
             free_lfo: [0.0; LFOS],
             noise: Noise::default(),
@@ -214,7 +258,11 @@ impl Segmented for WavetableSynth {
             EventKind::NoteOff(note) => self.note_off(note),
             EventKind::AllNotesOff => self.release_all(),
             EventKind::Param { id, value } => self.set_param(id, value),
-            EventKind::PitchBend { value, .. } => self.bend = bend_semitones(value),
+            EventKind::PitchBend { channel, value } => {
+                if let Some(bend) = self.bends.get_mut(usize::from(channel)) {
+                    *bend = bend_semitones(value);
+                }
+            }
         }
     }
 
@@ -226,8 +274,11 @@ impl Segmented for WavetableSynth {
             *phase = (*phase + lfo.step * left.len() as f64).fract();
         }
         for slot in &mut self.voices.slots {
-            if slot.note.is_some() && slot.amp.active() {
-                render(slot, &patch, self.tables, self.bend, left, right);
+            if let Some(note) = slot.note
+                && slot.amp.active()
+            {
+                let bend = channel_bend(&self.bends, note.channel);
+                render(slot, &patch, &self.tables, bend, left, right);
             }
         }
         let level = self.params[LEVEL] as f32;
@@ -245,7 +296,7 @@ impl Processor for WavetableSynth {
     fn reset(&mut self) {
         self.voices = Voices::default();
         self.held.len = 0;
-        self.bend = 0.0;
+        self.bends = [0.0; MIDI_CHANNELS];
         self.last_key = None;
         self.free_lfo = [0.0; LFOS];
     }

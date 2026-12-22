@@ -4,14 +4,14 @@ use super::config::*;
 use super::fx::FxChain;
 use super::params::*;
 use super::patch::Patch;
-use super::tables::TableSet;
+use super::tables::{TableSet, Wavetable};
 use super::voice::{Shared, Voice};
-use super::wav;
 use crate::builtin::factory::apply_params;
 use crate::builtin::instrument::{
     DEFAULT_RATE, bend_semitones, defaults, descriptors, info, matches_note, output, set,
 };
 use crate::builtin::segments::{self, Segmented};
+use crate::builtin::wavetable_file;
 use crate::config::CHANNELS;
 use crate::{
     Controller, EventKind, NoteEvent, ParamDescriptor, ParamId, PluginError, ProcessBlock,
@@ -32,7 +32,9 @@ impl ProcessorFactory for PrismFactory {
 
     fn create(&self, state: &ProcessorState) -> Result<ProcessorInstance, PluginError> {
         let params = descriptors(&SPECS);
-        let mut processor = Prism::new(TableSet::new(wav::load(&state.blob)?), FxChain::new()?);
+        let user = wavetable_file::load(&state.blob)?
+            .map(|cycles| cycles.map(|cycles| Wavetable::from_cycles(&cycles)));
+        let mut processor = Prism::new(TableSet::new(user), FxChain::new()?);
         apply_params(&mut processor, &params, state);
         Ok(ProcessorInstance {
             processor: Box::new(processor),
