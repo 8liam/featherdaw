@@ -55,7 +55,7 @@ const BUILD: &[VariantSpec] = &[
         "set_channel",
         "set_channel",
         "Change one channel setting: name, color, volume (0 to 1.25), pan (-1 to 1), muted, \
-         mixer_track (0 is master, inserts 1 to 32), sample (absolute library path, samplers only), \
+         mixer_track (0 is master, inserts 1 to 32), sample (absolute library path; sampler, openstudio.sampler and openstudio.grain channels), \
          root_key (0 to 127), atlas_layer (Atlas channels only: {layer: 0-3, patch: {kind: \
          builtin, name} | {kind: file, path: .sfz/.sf2 from browse_library, preset} | null}), \
          prism_wavetable (Prism or Wavetable: {oscillator: a|b|both, file: absolute library \

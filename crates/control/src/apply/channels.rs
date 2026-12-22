@@ -8,13 +8,13 @@ use studio_core::{
     ProcessorKey, Project,
 };
 use studio_plugin::builtin::{
-    ATLAS_ID, ATLAS_LAYERS, AtlasPatch, AtlasState, check_atlas_patch, check_wavetable,
-    imports_wavetables, sample_blob, set_wavetable,
+    ATLAS_ID, ATLAS_LAYERS, AtlasPatch, AtlasState, GRAIN_ID, SAMPLER_ID, check_atlas_patch,
+    check_wavetable, imports_wavetables, sample_blob, set_wavetable,
 };
 use studio_plugin::{PluginError, ProcessorConfig, ProcessorId, builtin_name};
 
 use super::presets;
-use super::samples::{check_patch_path, sample_for};
+use super::samples::{check_patch_path, check_sample_path, sample_for};
 use super::types::Built;
 use super::validate;
 use crate::command::{
@@ -152,8 +152,12 @@ pub(super) fn set(
             ChannelField::MixerTrack(track)
         }
         ChannelSetting::Sample(path) => {
-            let ChannelKind::Sampler { root_key, .. } = current else {
-                return Err(Invalid::NotASampler.into());
+            let root_key = match current {
+                ChannelKind::Sampler { root_key, .. } => root_key,
+                ChannelKind::Instrument { processor } => {
+                    return instrument_sample(id, processor, &path);
+                }
+                _ => return Err(Invalid::NotASampler.into()),
             };
             let sample = sample_for(project, &path, &mut edits)?;
             ChannelField::Kind(ChannelKind::Sampler {
@@ -246,6 +250,24 @@ fn loop_units(count: u32, unit: u32) -> Result<ChannelField, Invalid> {
 pub(super) fn delete(project: &Project, id: ChannelId) -> Result<Built, ControlError> {
     validate::channel(project, id)?;
     Ok(Built::done(vec![Edit::RemoveChannel { id }]))
+}
+
+/// Loads `path` into the Sampler or Grain Cloud instrument of channel `id`,
+/// which keep their file in the plugin state.
+fn instrument_sample(
+    id: ChannelId,
+    mut config: ProcessorConfig,
+    path: &Path,
+) -> Result<Built, ControlError> {
+    if ![SAMPLER_ID, GRAIN_ID].contains(&config.processor.as_str()) {
+        return Err(Invalid::NotASampler.into());
+    }
+    check_sample_path(path)?;
+    config.state.blob = sample_blob(path);
+    Ok(Built::done(vec![Edit::SetProcessor {
+        target: ProcessorKey::Channel(id),
+        config,
+    }]))
 }
 
 /// Points one layer of an Atlas channel at a new patch, keeping its
