@@ -3017,6 +3017,67 @@ fn audio_clips_fade_crossfade_stretch_and_pitch_headless() {
     assert!(not_audio.contains("is not an audio clip"), "{not_audio}");
 }
 
+#[test]
+fn audio_clip_gain_and_tempo_follow_headless() {
+    let sandbox = Sandbox::new();
+    let tone = sandbox.write_tone("Loop.wav", 220.0, 2.0, 0.5);
+    sandbox.write_library_config();
+    let mut client = Client::spawn(&sandbox);
+    client.call("set_tempo", json!({"bpm": 120.0}));
+    let snapshot = client.call("project_snapshot", json!({}));
+    let track = snapshot["tracks"][0]["id"].as_u64().unwrap();
+    let clip = client.call(
+        "place_audio_clip",
+        json!({"track": track, "sample": tone, "start": 0}),
+    )["clip"]
+        .as_u64()
+        .unwrap();
+
+    let peak = |client: &mut Client, name: &str| {
+        let rendered = client.call("render_wav", json!({"path": sandbox.path(name)}));
+        rendered["measured"]["peak_dbfs"].as_f64().unwrap()
+    };
+    let plain = peak(&mut client, "plain.wav");
+    let quiet = client.call(
+        "set_audio_clip_gain",
+        json!({"clip": clip, "gain_db": -12.0}),
+    );
+    assert_eq!(quiet["state"]["audio"]["gain_db"], -12.0, "{quiet}");
+    let change = peak(&mut client, "quiet.wav") - plain;
+    assert!((change + 12.0).abs() < 0.2, "{change} dB");
+    let unknown = client
+        .try_call(
+            "set_audio_clip_stretch",
+            json!({"clip": clip, "follow_tempo": true}),
+        )
+        .unwrap_err();
+    assert!(unknown.contains("no source tempo"), "{unknown}");
+    let declared = client.call(
+        "set_audio_clip_stretch",
+        json!({"clip": clip, "source_bpm": 60.0}),
+    );
+    assert_eq!(declared["clip"]["length"], 384, "{declared}");
+    assert_eq!(declared["clip"]["audio"]["source_bpm"], 60.0);
+    assert_eq!(declared["clip"]["audio"]["stretch"]["mode"], "off");
+    let on = client.call(
+        "set_audio_clip_stretch",
+        json!({"clip": clip, "follow_tempo": true}),
+    );
+    assert_eq!(on["clip"]["length"], 192, "{on}");
+    assert_eq!(on["clip"]["audio"]["stretch"]["mode"], "tempo");
+    // A following clip keeps its length in beats when the tempo changes.
+    client.call("set_tempo", json!({"bpm": 90.0}));
+    let snapshot = client.call("project_snapshot", json!({}));
+    assert_eq!(snapshot["clips"][0]["length"], 192, "{snapshot}");
+    client.call("set_tempo", json!({"bpm": 120.0}));
+    let off = client.call(
+        "set_audio_clip_stretch",
+        json!({"clip": clip, "follow_tempo": false}),
+    );
+    assert_eq!(off["clip"]["length"], 384, "{off}");
+    assert_eq!(off["clip"]["audio"]["source_bpm"], 60.0);
+}
+
 /// RMS of the left channel between two frames.
 fn window_rms(left: &[f32], from: usize, to: usize) -> f32 {
     let window = &left[from..to];

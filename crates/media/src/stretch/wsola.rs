@@ -35,31 +35,39 @@ pub fn time_stretch(buffer: &SampleBuffer, ratio: f64) -> SampleBuffer {
     let weights: Vec<f32> = (0..window)
         .map(|i| 0.5 - 0.5 * (TAU * i as f32 / window as f32).cos())
         .collect();
+    let mut first_weights = weights.clone();
+    first_weights[..hop].fill(1.0);
 
     let span = frames_out + window;
     let mut output = vec![0.0_f32; span * channels];
     let mut weight_sum = vec![0.0_f32; span];
     let mut previous: Option<usize> = None;
-    let last_start = frames_in.saturating_sub(1);
     for grain in 0.. {
         let at = grain * hop;
         if at >= frames_out {
             break;
         }
-        let nominal = ((grain as f64 * analysis_hop).round() as usize).min(last_start);
+        // Late grains stay where the input still covers the rest of the
+        // output, so the end plays at full level instead of running dry.
+        let latest = frames_in.saturating_sub(window.min(frames_out - at));
+        let nominal = ((grain as f64 * analysis_hop).round() as usize).min(latest);
         let start = match previous {
             None => nominal,
-            Some(previous) => best_match(&guide, previous + hop, nominal, tolerance, hop),
+            Some(previous) => best_match(&guide, previous + hop, nominal, tolerance, hop, latest),
         };
+        // Nothing plays under the first grain's rise, so it starts at full
+        // level and keeps the attack.
+        let weights = if grain == 0 { &first_weights } else { &weights };
+        let covered = frames_in.saturating_sub(start).min(window);
         for (plane, out) in planes.iter().zip(output.chunks_exact_mut(span)) {
             let source = plane.get(start..).unwrap_or_default();
             for ((target, weight), sample) in
-                out[at..at + window].iter_mut().zip(&weights).zip(source)
+                out[at..at + window].iter_mut().zip(weights).zip(source)
             {
                 *target += sample * weight;
             }
         }
-        for (sum, weight) in weight_sum[at..at + window].iter_mut().zip(&weights) {
+        for (sum, weight) in weight_sum[at..at + covered].iter_mut().zip(weights) {
             *sum += weight;
         }
         previous = Some(start);
@@ -93,7 +101,7 @@ fn mono(planes: &[&[f32]], frames: usize) -> Vec<f32> {
         .collect()
 }
 
-/// The start within `tolerance` of `nominal` whose first `length` frames
+/// The start within `tolerance` of `nominal`, no later than `latest`, whose first `length` frames
 /// look most like the frames at `natural`, the previous grain's continuation.
 fn best_match(
     guide: &[f32],
@@ -101,10 +109,11 @@ fn best_match(
     nominal: usize,
     tolerance: usize,
     length: usize,
+    latest: usize,
 ) -> usize {
     let at = |index: usize| guide.get(index).copied().unwrap_or(0.0);
     let low = nominal.saturating_sub(tolerance);
-    let high = (nominal + tolerance).min(guide.len().saturating_sub(1));
+    let high = (nominal + tolerance).min(latest);
     let mut best = (nominal, f32::NEG_INFINITY);
     for candidate in low..=high.max(low) {
         let score: f32 = (0..length)
