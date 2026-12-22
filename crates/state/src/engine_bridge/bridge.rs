@@ -44,6 +44,10 @@ impl EngineBridge {
                 ProjectEvent::Changed(ChangeScope::Info) | ProjectEvent::Saved => {}
                 // Compiled on the next tick, once for any number of edits.
                 ProjectEvent::Changed(_) | ProjectEvent::Loaded => {
+                    if *event == ProjectEvent::Loaded {
+                        // The take belongs to the project that is gone.
+                        bridge.launch_capture = None;
+                    }
                     bridge.mark_song_dirty();
                     // Without an engine nothing ticks, but editors still need
                     // the instances' parameter lists.

@@ -176,6 +176,9 @@ fn state(
             clips_state(&snapshot(studio)?, std::slice::from_ref(clip))?
         }
         (_, Response::AudioClipSet { clip }) => to_value(clip)?,
+        (Command::SetLaunchSlot { .. } | Command::SetPerformanceMode { .. }, _) => {
+            json!({"performance": snapshot(studio)?.performance})
+        }
         (Command::MoveClips { moves }, _) => {
             let ids: Vec<ClipId> = moves.iter().map(|change| change.clip).collect();
             clips_state(&snapshot(studio)?, &ids)?

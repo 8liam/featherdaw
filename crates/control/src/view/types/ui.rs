@@ -2,7 +2,7 @@
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use studio_core::{ChannelId, PatternId, Tick};
+use studio_core::{ChannelId, PatternId, PlaylistTrackId, Tick};
 
 use crate::model::{PanelSpec, PlayModeSpec, ThemeSpec};
 
@@ -20,7 +20,7 @@ pub struct UiView {
     #[schemars(with = "Vec<u32>")]
     pub selected_channels: Vec<ChannelId>,
     /// Open panels, in the order playlist, channel_rack, piano_roll, mixer,
-    /// browser, audio_editor. Which one has the keyboard focus is not tracked.
+    /// browser, audio_editor, performance. Which one has the keyboard focus is not tracked.
     pub open_panels: Vec<PanelSpec>,
     /// Pattern or song playback.
     pub play_mode: PlayModeSpec,
@@ -43,8 +43,42 @@ pub struct UiView {
     /// Whether the audio engine is running and what the master plays.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub engine: Option<EngineHealth>,
+    /// Launched clips; left out while performance mode is off.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub performance: Option<LaunchesView>,
     /// The color theme.
     pub theme: ThemeView,
+}
+
+/// What performance mode is playing, as of the engine's last poll.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct LaunchesView {
+    /// Whether launches are being recorded into the playlist.
+    pub recording: bool,
+    /// Tracks that play or wait.
+    pub tracks: Vec<LaunchedTrackView>,
+}
+
+/// One playlist track of the launch grid.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct LaunchedTrackView {
+    /// Playlist track id.
+    #[schemars(with = "u32")]
+    pub track: PlaylistTrackId,
+    /// Scene playing now.
+    pub scene: Option<u8>,
+    /// What happens next, if anything waits.
+    pub queued: Option<QueuedLaunchView>,
+}
+
+/// A launch or stop that waits for the grid.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct QueuedLaunchView {
+    /// Scene to launch, or null to stop the track.
+    pub scene: Option<u8>,
+    /// Playhead tick it takes effect.
+    #[schemars(with = "u64")]
+    pub at: Tick,
 }
 
 /// The app's color theme.

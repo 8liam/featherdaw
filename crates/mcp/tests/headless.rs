@@ -340,6 +340,7 @@ fn builds_and_renders_a_drum_and_bass_song() {
     assert!(bad.unwrap_err().contains("absolute"));
     for (tool, args) in [
         ("play", json!({})),
+        ("launch", json!({"action": "press", "scene": 0})),
         ("show_panel", json!({"panel": "piano_roll"})),
         ("select_channel", json!({"channel": 1})),
         ("open_piano_roll", json!({"channel": 1, "pattern": 1})),
@@ -3248,4 +3249,73 @@ fn prism_bass_bank_lists_by_role_loads_and_renders() {
         .unwrap()
         .clone();
     assert_eq!(attack["value"], 3_000.0, "{loaded}");
+}
+
+#[test]
+fn a_launch_grid_is_filled_saved_and_undone() {
+    let sandbox = Sandbox::new();
+    let tone = sandbox.write_tone("Loop.wav", 220.0, 1.0, 1.0);
+    let outside = sandbox.path("outside.wav");
+    common::write_tone(&outside, 440.0, 0.2, 5.0);
+    sandbox.write_library_config();
+    let mut client = Client::spawn(&sandbox);
+    client.call("new_project", json!({"name": "Jam"}));
+    let track = client.call("add_playlist_track", json!({"index": 0}))["track"].clone();
+    let pattern = client.call("create_pattern", json!({"name": "Hats"}))["pattern"].clone();
+
+    let set = client.call(
+        "set_performance_mode",
+        json!({"enabled": true, "quantize": "two_bars"}),
+    );
+    assert_eq!(set["state"]["performance"]["quantize"], "two_bars", "{set}");
+    client.call(
+        "set_launch_slot",
+        json!({"track": track, "scene": 0, "key": 36,
+               "content": {"type": "pattern", "pattern": pattern}}),
+    );
+    client.call(
+        "set_launch_slot",
+        json!({"track": track, "scene": 1, "mode": "gate",
+               "content": {"type": "audio", "sample": tone, "length": 384}}),
+    );
+    let filled = client.call(
+        "set_launch_slot",
+        json!({"track": track, "scene": 2, "content": {"type": "stop"}}),
+    );
+    let slots = &filled["state"]["performance"]["slots"];
+    assert_eq!(slots.as_array().unwrap().len(), 3, "{filled}");
+    assert_eq!(slots[0]["key"], 36);
+    assert_eq!(slots[0]["mode"], "trigger");
+    assert_eq!(slots[1]["content"]["length"], 384);
+    assert_eq!(slots[2]["content"]["type"], "stop");
+
+    for (args, expected) in [
+        (
+            json!({"track": track, "scene": 8, "content": {"type": "stop"}}),
+            "scenes are 0 to 7",
+        ),
+        (
+            json!({"track": track, "scene": 3, "content": {"type": "pattern", "pattern": 9999}}),
+            "pattern 9999 not found",
+        ),
+        (
+            json!({"track": track, "scene": 3, "content": {"type": "audio", "sample": outside}}),
+            "library",
+        ),
+    ] {
+        let error = client.try_call("set_launch_slot", args).unwrap_err();
+        assert!(error.contains(expected), "{error}");
+    }
+
+    let path = sandbox.path("jam.osp");
+    client.call("save_project", json!({"path": path}));
+    client.call("undo", json!({}));
+    let undone = client.call("project_snapshot", json!({}));
+    assert_eq!(undone["performance"]["slots"].as_array().unwrap().len(), 2);
+    client.call("redo", json!({}));
+    client.call("save_project", json!({"path": path}));
+    client.call("open_project", json!({"path": path}));
+    let reopened = client.call("project_snapshot", json!({}));
+    assert_eq!(reopened["performance"]["enabled"], true);
+    assert_eq!(&reopened["performance"]["slots"], slots);
 }

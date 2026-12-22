@@ -10,7 +10,10 @@ use studio_core::{
 };
 
 use super::fields::*;
-use crate::model::{AutomationTargetSpec, ClipStretchSpec, FadeCurveSpec, ProcessorOwner};
+use crate::model::{
+    AutomationTargetSpec, ClipStretchSpec, FadeCurveSpec, LaunchContentSpec, LaunchModeSpec,
+    LaunchQuantizeSpec, ProcessorOwner,
+};
 use crate::view::ClipSourceView;
 
 /// One project mutation. Each command is one undo step in the app.
@@ -353,6 +356,33 @@ pub enum Command {
     },
     /// Clear the playlist timeline selection.
     ClearLoopRegion,
+    /// Fill, replace or clear one slot of the launch grid.
+    SetLaunchSlot {
+        /// Playlist track id: the grid's column.
+        #[schemars(with = "u32")]
+        track: PlaylistTrackId,
+        /// Scene row, 0 to 7.
+        scene: u8,
+        /// What the slot launches; omitted clears it.
+        #[serde(default)]
+        content: Option<LaunchContentSpec>,
+        /// Reaction to a press; defaults to trigger.
+        #[serde(default)]
+        mode: Option<LaunchModeSpec>,
+        /// MIDI key, 0 to 127, that presses it in performance mode.
+        #[serde(default)]
+        key: Option<u8>,
+    },
+    /// Turn performance mode on or off, or set its launch grid. Omitted
+    /// fields keep their value.
+    SetPerformanceMode {
+        /// Launched clips play instead of the pattern or song.
+        #[serde(default)]
+        enabled: Option<bool>,
+        /// When launches take effect; a new project uses bar.
+        #[serde(default)]
+        quantize: Option<LaunchQuantizeSpec>,
+    },
     /// Change one mixer track setting.
     SetMixerTrack {
         /// Mixer track index: 0 is master, inserts are 1 to 32.

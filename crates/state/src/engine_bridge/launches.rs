@@ -7,7 +7,7 @@ use gpui::Context;
 use studio_core::audio::{LaunchPlaying, LaunchSpan, LaunchState, LaunchTarget};
 use studio_core::time::frames_per_tick;
 use studio_core::{
-    Bpm, Clip, ClipSource, Edit, EditLabel, EngineCommand, LaunchContent, LaunchQuantize,
+    Bpm, Clip, ClipId, ClipSource, Edit, EditLabel, EngineCommand, LaunchContent, LaunchQuantize,
     LaunchSlot, PlaylistTrackId, Project, Tick, labels, stretched_frames,
 };
 
@@ -178,11 +178,11 @@ impl EngineBridge {
 
     /// Starts recording launches, or ends the take and adds its clips to the
     /// playlist as one undo step. Clips land where they were heard, on top of
-    /// what is there. Stopping playback ends the take too. Returns the number
-    /// of clips added.
-    pub fn record_launches(&mut self, on: bool, cx: &mut Context<Self>) -> usize {
+    /// what is there. Stopping playback ends the take too. Returns the
+    /// clips added.
+    pub fn record_launches(&mut self, on: bool, cx: &mut Context<Self>) -> Vec<ClipId> {
         if on == self.recording_launches() {
-            return 0;
+            return Vec::new();
         }
         cx.notify();
         if !on {
@@ -202,7 +202,7 @@ impl EngineBridge {
         };
         capture.remember_slots(self.project.read(cx).project());
         self.launch_capture = Some(capture);
-        0
+        Vec::new()
     }
 
     /// Follows the engine's log. `stopped` says playback just ended.
@@ -217,9 +217,9 @@ impl EngineBridge {
         }
     }
 
-    fn finish_launch_capture(&mut self, cx: &mut Context<Self>) -> usize {
+    fn finish_launch_capture(&mut self, cx: &mut Context<Self>) -> Vec<ClipId> {
         let Some(mut capture) = self.launch_capture.take() else {
-            return 0;
+            return Vec::new();
         };
         let playhead = self.state.playhead;
         capture.take_ended(&self.state.launch);
@@ -235,22 +235,23 @@ impl EngineBridge {
             })
         }));
         let mut clips = capture.clips(self.project.read(cx).project(), self.sample_rate);
-        let count = clips.len();
-        if count == 0 {
-            return 0;
+        if clips.is_empty() {
+            return Vec::new();
         }
         self.project.update(cx, |store, cx| {
             for clip in &mut clips {
                 clip.id = store.allocate_clip_id();
             }
+            let ids = clips.iter().map(|clip| clip.id).collect();
             let edit = Edit::Batch {
                 label: EditLabel(labels::RECORD_LAUNCHES.into()),
                 edits: vec![Edit::AddClips { clips }],
             };
             if let Err(error) = store.apply(edit, cx) {
                 tracing::warn!(%error, "recorded launches were not added");
+                return Vec::new();
             }
-        });
-        count
+            ids
+        })
     }
 }

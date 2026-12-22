@@ -4,7 +4,8 @@ use std::path::{Path, PathBuf};
 
 use studio_control::{
     AtlasLayerSpec, AtlasPatchSpec, BouncePatternSpec, ChannelSetting, Command, ConsolidateSpec,
-    LiveCommand, PrismWavetableSpec, RequestPayload, SessionCommand, format_of_path,
+    LaunchContentSpec, LiveCommand, PrismWavetableSpec, RequestPayload, SessionCommand,
+    format_of_path,
 };
 use studio_library::LibraryConfig;
 
@@ -168,7 +169,11 @@ fn command_samples(command: &Command) -> Option<&Path> {
         | Command::PlaceAudioClip { sample, .. }
         | Command::LoadSlicerLoop { sample, .. }
         | Command::LoadDrumPad { sample, .. }
-        | Command::LoadGrainSample { sample, .. } => Some(sample),
+        | Command::LoadGrainSample { sample, .. }
+        | Command::SetLaunchSlot {
+            content: Some(LaunchContentSpec::Audio { sample, .. }),
+            ..
+        } => Some(sample),
         Command::SetChannel {
             setting: ChannelSetting::Sample(sample),
             ..

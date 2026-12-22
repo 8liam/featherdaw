@@ -255,6 +255,20 @@ These mirror the playlist's clip menu (Make unique, Select source), the Slip too
 
 Audio clip settings mirror the playlist: dragging an audio clip's top corners sets its fades, and the clip menu has the stretch and pitch entries. Fades are ticks with a curve each: `linear`, `equal_power`, `exponential`, `logarithmic` or `s_curve`. Audio clips that overlap on one track crossfade without a command: the earlier clip fades out and the later fades in over the overlap with an equal power curve, unless a longer fade is already set. Crossfades are worked out when the song is compiled and are not saved. `stretch` is `{mode: off}`, `{mode: ratio, ratio}` from 0.25 to 4, or `{mode: tempo, source_bpm}`, which fits a loop recorded at that tempo to the song tempo. `semitones` and `cents` shift the pitch by up to an octave either way without changing the length. With `varispeed` true the shift also changes the speed, as on a tape machine: +12 semitones plays twice as fast, an octave up, and the clip length follows unless `resize` is false. `reverse` plays the sample backwards; `offset` then counts from the end of the file. The clip menu has Varispeed and Reverse toggles in the stretch submenu. Stretch and pitch use a WSOLA time stretch computed off the audio thread when the song compiles and cached per sample and ratio; the first compile after a change to a long clip can take a moment. `project_snapshot` and the tools' results show these settings as a clip's `audio` field, left out when every setting is at its default. A tempo fit follows the song's base tempo, not tempo automation.
 
+### Performance mode
+
+| Tool | Purpose | Maps to |
+| --- | --- | --- |
+| `set_launch_slot` | Fill, replace or clear one slot of the launch grid | `Command::SetLaunchSlot` |
+| `set_performance_mode` | Turn performance mode on or off, set the launch grid | `Command::SetPerformanceMode` |
+| `launch` | Press, release or stop slots and scenes, record launches (live) | `LiveCommand::Launch` |
+
+The launch grid has one column per playlist track and eight scene rows. A slot holds a looping `pattern`, an `audio` file or a `stop`. Its `mode` is `trigger` (a press starts it from the top and it loops until something else stops it), `gate` (it loops while held) or `toggle` (the next press stops it). `key` is a MIDI key that presses the slot while performance mode is on. `set_launch_slot` replaces the whole slot, so send every field you want to keep; without `content` it clears the slot. An audio path follows the library rules of `place_audio_clip`. A loop without a `length` follows its pattern, or its audio rounded to whole beats.
+
+While `enabled` is true, launched clips play instead of the pattern or the arrangement and automation does not run. Each track plays one slot at a time: a new launch replaces the old one at its boundary. `quantize` is `off`, `beat`, `bar` (default), `two_bars` or `four_bars`, counted from the start of the timeline. Releasing a gate slot stops it at once, whatever the grid. Both commands are saved with the project and undoable. `project_snapshot` lists them as `performance`, left out when nothing was ever set. Renders ignore performance mode and always hold the arrangement.
+
+`launch` takes an `action`. `press` and `release` need a `scene`; with a `track` they mean one slot, without one the whole row. A scene press starts every filled slot of the row, and tracks without a slot there keep playing. `stop` ends one track, or all without a `track`. A press starts playback when stopped; `stop` leaves the transport running. `record` notes every launch from then on, and `end_record` (or stopping playback) writes them into the playlist as clips where they were heard, as one undo step, on top of what is there. `end_record` returns the new clip ids. `launch` fails with `invalid_argument` while performance mode is off. `describe_ui` shows which scene each track plays and what waits, under `performance`.
+
 ### Mixer and effects
 
 | Tool | Purpose | Maps to |
@@ -426,19 +440,19 @@ These move the app's view the way the FL Studio gestures do. They change nothing
 
 | Tool | Purpose | Maps to |
 | --- | --- | --- |
-| `show_panel` | Open a panel in front with the focus; an open panel stays open (F5 to F9 toggle instead). Panels include `audio_editor` | `LiveCommand::ShowPanel` |
+| `show_panel` | Open a panel in front with the focus; an open panel stays open (F5 to F9 toggle instead). Panels include `audio_editor` and `performance` | `LiveCommand::ShowPanel` |
 | `open_audio_editor` | Load a library sample into the audio editor and show it | `LiveCommand::OpenAudioEditor` |
 | `read_visualizer` | Peak and RMS meters and log-spaced spectrum bands from a Visualizer or Spectrum Analyzer effect slot | `LiveCommand::ReadVisualizer` |
 | `select_channel` | Make a channel the only selected one, which the piano roll shows | `LiveCommand::SelectChannel` |
 | `open_piano_roll` | Show a channel's notes in the piano roll, optionally making a pattern current first (channel menu "Piano roll") | `LiveCommand::OpenPianoRoll` |
 | `edit_pattern` | Open a pattern like double-clicking its playlist clip; `alternate` is Alt+double-click | `LiveCommand::EditPattern` |
 | `set_edit_patterns_in` | Choose where patterns open: `automatic`, `channel_rack` or `piano_roll`, like the playlist's "Edit patterns in" menu | `LiveCommand::SetEditPatternsIn` |
-| `describe_ui` | Current pattern, selected channels, open panels, play mode, play state, playhead, tempo, record arm, record filter, engine health and color theme | `LiveCommand::DescribeUi` |
+| `describe_ui` | Current pattern, selected channels, open panels, play mode, play state, playhead, tempo, record arm, record filter, launched clips, engine health and color theme | `LiveCommand::DescribeUi` |
 | `set_theme` | Switch the color theme: `dark`, `light`, `classic`, `lagoon` or `system`, like Settings > Appearance | `LiveCommand::SetTheme` |
 
 `edit_pattern` follows the playlist's "Edit patterns in > Automatic" rule from the FL Studio manual. A pattern with piano roll notes opens in the piano roll. The selected channel stays the target when it has piano roll notes in the pattern; otherwise the first channel that does becomes the target. An empty or step-only pattern opens in the channel rack. Unknown pattern or channel ids fail with `not_found` and list the valid ids. `set_edit_patterns_in` overrides the rule for double-clicks and `edit_pattern` until the app quits; it is not saved with the project.
 
-`describe_ui` returns `Response::Ui` so a client can act on what the user sees: `current_pattern` and its name, `selected_channels` (the piano roll edits the first), `open_panels`, `play_mode`, `playing`, `playhead` in ticks, `tempo_bpm` after tempo automation, `record_armed`, `record_filter`, `audio_editor_file` (the file the audio editor has open), `engine` and `theme`. `playing` and `playhead` come from the engine's last poll, a few milliseconds old.
+`describe_ui` returns `Response::Ui` so a client can act on what the user sees: `current_pattern` and its name, `selected_channels` (the piano roll edits the first), `open_panels`, `play_mode`, `playing`, `playhead` in ticks, `tempo_bpm` after tempo automation, `record_armed`, `record_filter`, `audio_editor_file` (the file the audio editor has open), `performance` (launched clips, while performance mode is on), `engine` and `theme`. `playing` and `playhead` come from the engine's last poll, a few milliseconds old.
 
 `theme` holds `choice` (what the user picked) and `shown` (the theme on screen). They differ only for `system`, where `shown` is `dark` or `light` and follows the operating system while the app runs. `set_theme` repaints every window at once and saves the choice as `theme` in `settings.json`, so it lasts past the session. It does not touch the project, its undo history or its colors. Headless mode has no window, so it fails with `live_only` instead of editing a settings file behind a closed app.
 
@@ -639,7 +653,8 @@ Changes from the table in section 4: `status` is `connection_status` (it also re
 | MIDI | `export_midi`, `import_midi`, `link_controller`, `unlink_controller`, `list_controller_links` |
 | Mix assistant and set builder | `mix_analyze`, `mix_apply_suggestions`, `set_plan`, `set_build`, `set_render` |
 | Reference songs | `analyze_reference`, `plan_from_reference`, `build_from_reference`, `compare_to_reference` |
-| Live only | `play`, `stop`, `set_play_mode`, `set_position`, `select_pattern`, `show_panel`, `select_channel`, `open_piano_roll`, `edit_pattern`, `set_edit_patterns_in`, `describe_ui`, `dump_score_log`, `set_record_filter`, `open_audio_editor`, `read_visualizer`, `set_theme` |
+| Performance mode | `set_launch_slot`, `set_performance_mode`, `launch` |
+| Live only | `play`, `stop`, `set_play_mode`, `set_position`, `select_pattern`, `show_panel`, `select_channel`, `open_piano_roll`, `edit_pattern`, `set_edit_patterns_in`, `describe_ui`, `dump_score_log`, `set_record_filter`, `open_audio_editor`, `read_visualizer`, `launch`, `set_theme` |
 
 `search_samples` filters by name words and by analysis: class, one-shot or loop, tempo range and key. Analysis filters only see files that `analyze_folder` has analyzed; results are cached by path, size and modification time. The cache carries an analysis version, so after an upgrade that changes analysis every file reads as unanalyzed until `analyze_folder` runs again.
 

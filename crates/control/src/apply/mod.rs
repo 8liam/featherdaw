@@ -11,6 +11,7 @@ mod midi;
 mod mixer;
 mod notes;
 mod patterns;
+mod performance;
 mod playlist;
 mod presets;
 mod rack;

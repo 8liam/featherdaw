@@ -155,6 +155,12 @@ pub enum Invalid {
     /// MIDI key above 127.
     #[error("key {0} is above {max}", max = crate::config::MIDI_KEY_MAX)]
     Key(u8),
+    /// A scene row outside the launch grid.
+    #[error("scene {0} is out of range; scenes are 0 to {max}", max = studio_core::MAX_LAUNCH_SCENES - 1)]
+    Scene(u8),
+    /// A press or release without a scene.
+    #[error("press and release need a scene")]
+    NoScene,
     /// A note or clip with zero length.
     #[error("length must be at least one tick")]
     ZeroLength,

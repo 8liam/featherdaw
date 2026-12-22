@@ -193,6 +193,17 @@ fn ui_view_round_trips() {
             last_callback_ms: Some(4),
             master_peak_db: -6.0,
         }),
+        performance: Some(crate::view::LaunchesView {
+            recording: true,
+            tracks: vec![crate::view::LaunchedTrackView {
+                track: studio_core::PlaylistTrackId(4),
+                scene: Some(1),
+                queued: Some(crate::view::QueuedLaunchView {
+                    scene: None,
+                    at: studio_core::Tick(768),
+                }),
+            }],
+        }),
         theme: crate::view::ThemeView {
             choice: crate::model::ThemeSpec::System,
             shown: crate::model::ThemeSpec::Light,

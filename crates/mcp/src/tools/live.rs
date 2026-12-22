@@ -37,7 +37,15 @@ const LIVE: &[VariantSpec] = &[
     (
         "show_panel",
         "show_panel",
-        "Open a panel (playlist, channel_rack, piano_roll, mixer, browser, audio_editor) in front with the focus. An open panel stays open.",
+        "Open a panel (playlist, channel_rack, piano_roll, mixer, browser, audio_editor, performance) in front with the focus. An open panel stays open.",
+        Effect::Edit,
+    ),
+    (
+        "launch",
+        "launch",
+        "Play the launch grid while performance mode is on: press or release a slot (track and \
+         scene) or a whole scene (no track), stop one track or all, or record launches into the \
+         playlist until end_record. describe_ui shows what plays and waits.",
         Effect::Edit,
     ),
     (

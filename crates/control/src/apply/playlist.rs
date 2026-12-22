@@ -92,7 +92,7 @@ pub(super) fn place_patterns(
 
 /// The audio clip channel for a sample: an existing one, rerouted if asked,
 /// or a new one.
-fn audio_channel(
+pub(super) fn audio_channel(
     project: &mut Project,
     path: &Path,
     route: Option<MixerTrackIndex>,

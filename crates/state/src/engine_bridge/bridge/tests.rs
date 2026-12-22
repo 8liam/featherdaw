@@ -465,7 +465,7 @@ fn recorded_launches_become_clips_in_one_undo_step(cx: &mut TestAppContext) {
     wait(cx);
     assert_eq!(recorded(cx), [], "nothing is written during the take");
     let added = bridge.update(cx, |bridge, cx| bridge.record_launches(false, cx));
-    assert_eq!(added, 2);
+    assert_eq!(added.len(), 2);
     assert_eq!(recorded(cx), [(480, 288, 96), (1_152, 148, 0)]);
     cx.update(|cx| {
         let project = AppState::global(cx).project.clone();

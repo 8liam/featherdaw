@@ -21,11 +21,12 @@ use common::{Client, Sandbox};
 use serde_json::json;
 use studio_control::protocol_config::{PROTOCOL_VERSION, SOCKET_FILE_NAME};
 use studio_control::{
-    EngineHealth, Library, LiveCommand, PanelSpec, PlayModeSpec, RecordFilterView, RequestPayload,
-    Response, ResponseEnvelope, Session, SessionStatus, SpectrumBandView, ThemeSpec, ThemeView,
-    UiView, decode_request, encode_line,
+    EngineHealth, LaunchAction, LaunchQuantizeSpec, LaunchedTrackView, LaunchesView, Library,
+    LiveCommand, PanelSpec, PlayModeSpec, RecordFilterView, RequestPayload, Response,
+    ResponseEnvelope, Session, SessionStatus, SpectrumBandView, ThemeSpec, ThemeView, UiView,
+    decode_request, encode_line,
 };
-use studio_core::{ChannelId, PatternId, Tick};
+use studio_core::{ChannelId, ClipId, PatternId, Tick};
 use studio_plugin::Registry;
 
 /// Requests the fake app saw, by kind.
@@ -61,6 +62,7 @@ struct FakeUi {
     record_filter: RecordFilterView,
     audio_file: Option<std::path::PathBuf>,
     theme: Option<ThemeSpec>,
+    launched: Vec<LaunchedTrackView>,
 }
 
 impl FakeUi {
@@ -116,6 +118,31 @@ impl FakeUi {
                     notes: 3,
                 };
             }
+            LiveCommand::Launch {
+                action: LaunchAction::Press,
+                track: Some(track),
+                scene,
+                quantize,
+            } => {
+                assert_eq!(quantize, Some(LaunchQuantizeSpec::Beat));
+                self.launched = vec![LaunchedTrackView {
+                    track,
+                    scene,
+                    queued: None,
+                }];
+            }
+            LiveCommand::Launch {
+                action: LaunchAction::Stop,
+                ..
+            } => self.launched.clear(),
+            LiveCommand::Launch {
+                action: LaunchAction::EndRecord,
+                ..
+            } => {
+                return Response::ClipsPlaced {
+                    clips: vec![ClipId(77)],
+                };
+            }
             LiveCommand::SetTheme { theme } => self.theme = Some(theme),
             LiveCommand::DescribeUi => {
                 let theme = self.theme.unwrap_or(ThemeSpec::Dark);
@@ -132,6 +159,10 @@ impl FakeUi {
                     record_filter: self.record_filter,
                     audio_editor_file: self.audio_file.clone(),
                     engine: Some(fake_health()),
+                    performance: Some(LaunchesView {
+                        recording: false,
+                        tracks: self.launched.clone(),
+                    }),
                     theme: ThemeView {
                         choice: theme,
                         shown: match theme {
@@ -278,12 +309,38 @@ fn live_mode_talks_to_the_app_and_falls_back_when_it_quits() {
     assert_eq!(detail["lanes"][0]["notes"][0]["glide"], "slide", "{detail}");
     assert_eq!(detail["lanes"][0]["notes"][0]["release"], 0.25);
     client.call("set_edit_patterns_in", json!({"editor": "channel_rack"}));
+    let first_track = client.call("project_snapshot", json!({}))["tracks"][0]["id"]
+        .as_u64()
+        .unwrap();
     let marker = client.call("add_time_marker", json!({"at": 384, "name": "Drop"}))["marker"]
         .as_u64()
         .unwrap();
     client.call("set_time_marker", json!({"marker": marker, "at": 768}));
     client.call("set_loop_region", json!({"start": 0, "end": 384}));
     client.call("clear_loop_region", json!({}));
+    let on = client.call("set_performance_mode", json!({"enabled": true}));
+    assert_eq!(on["state"]["performance"]["enabled"], true, "{on}");
+    let grid = client.call(
+        "set_launch_slot",
+        json!({"track": first_track, "scene": 2, "mode": "gate",
+               "content": {"type": "pattern", "pattern": pattern}}),
+    );
+    assert_eq!(
+        grid["state"]["performance"]["slots"][0]["scene"], 2,
+        "{grid}"
+    );
+    client.call("launch", json!({"action": "record"}));
+    client.call(
+        "launch",
+        json!({"action": "press", "track": first_track, "scene": 2, "quantize": "beat"}),
+    );
+    let ui = client.call("describe_ui", json!({}));
+    assert_eq!(ui["performance"]["tracks"][0]["scene"], 2, "{ui}");
+    client.call("launch", json!({"action": "stop"}));
+    let ui = client.call("describe_ui", json!({}));
+    assert_eq!(ui["performance"]["tracks"], json!([]), "{ui}");
+    let recorded = client.call("launch", json!({"action": "end_record"}));
+    assert_eq!(recorded["clips"], json!([77]), "{recorded}");
     let track = client.call("add_playlist_track", json!({"index": 0}))["track"]
         .as_u64()
         .unwrap();
@@ -508,6 +565,9 @@ fn live_mode_talks_to_the_app_and_falls_back_when_it_quits() {
         "command:set_time_marker",
         "command:set_loop_region",
         "command:clear_loop_region",
+        "command:set_performance_mode",
+        "command:set_launch_slot",
+        "live:launch",
         "command:add_playlist_track",
         "command:resize_clips",
         "command:make_clips_unique",
