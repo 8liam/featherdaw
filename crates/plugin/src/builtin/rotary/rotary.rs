@@ -16,18 +16,18 @@ use crate::builtin::dsp::{
     flush_denormal, ms_to_frames,
 };
 use crate::builtin::effect::{
-    DEFAULT_SAMPLE_RATE, Effect, EffectProcessor, db_param, effect_factory, hz_param, is_on,
-    ms_param, percent_param, toggle_param,
+    DEFAULT_SAMPLE_RATE, Effect, EffectProcessor, db_param, hz_param, is_on,
+    metered_effect_factory, ms_param, percent_param, toggle_param,
 };
-use crate::builtin::factory::BuiltinFactory;
+use crate::builtin::factory::MeteredFactory;
 use crate::config::CHANNELS;
 use crate::param::ParamDescriptor;
 use crate::processor::TransportInfo;
 
 /// Registry entry of the rotary.
-pub(in crate::builtin) fn factory() -> BuiltinFactory {
-    effect_factory(ROTARY_ID, NAME, params, || {
-        Box::new(EffectProcessor::new(Rotary::new()))
+pub(in crate::builtin) fn factory() -> MeteredFactory {
+    metered_effect_factory(ROTARY_ID, NAME, params, |meter| {
+        Box::new(EffectProcessor::metered(Rotary::new(), meter))
     })
 }
 

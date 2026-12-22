@@ -7,18 +7,18 @@ use super::presets::{TIME_PRESETS, VOLUME_PRESETS, time_shape, volume_shape};
 use super::shape::{Point, Shape};
 use crate::builtin::dsp::{ms_to_frames, time_coef};
 use crate::builtin::effect::{
-    DEFAULT_SAMPLE_RATE, Effect, EffectProcessor, effect_factory, ms_linear_param, number_param,
-    percent_param, stepped_param,
+    DEFAULT_SAMPLE_RATE, Effect, EffectProcessor, metered_effect_factory, ms_linear_param,
+    number_param, percent_param, stepped_param,
 };
-use crate::builtin::factory::BuiltinFactory;
+use crate::builtin::factory::MeteredFactory;
 use crate::config::CHANNELS;
 use crate::param::{ParamCurve, ParamDescriptor, ParamUnit};
 use crate::processor::TransportInfo;
 
 /// Registry entry of Shift.
-pub(in crate::builtin) fn factory() -> BuiltinFactory {
-    effect_factory(SHIFT_ID, NAME, params, || {
-        Box::new(EffectProcessor::new(Shift::new()))
+pub(in crate::builtin) fn factory() -> MeteredFactory {
+    metered_effect_factory(SHIFT_ID, NAME, params, |meter| {
+        Box::new(EffectProcessor::metered(Shift::new(), meter))
     })
 }
 

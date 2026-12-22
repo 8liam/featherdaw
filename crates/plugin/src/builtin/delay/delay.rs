@@ -1,20 +1,24 @@
 //! The delay processor.
 
+use std::sync::Arc;
+
 use super::config::*;
 use crate::builtin::dsp::{
     Biquad, Coeffs, DelayLine, Follower, Lfo, SmoothedParam, db_to_lin, flush_denormal,
     ms_to_frames, one_pole_coef, saturate,
 };
+use crate::builtin::effect::metered_effect_factory;
 use crate::builtin::effect::{
     db_param, hz_param, is_on, ms_linear_param, percent_param, toggle_param,
 };
-use crate::builtin::factory::BuiltinFactory;
+use crate::builtin::factory::{BuiltinFactory, MeteredFactory};
 use crate::builtin::segments::{self, Segmented};
 use crate::config::CHANNELS;
 use crate::param::{ParamCurve, ParamDescriptor, ParamId, ParamUnit};
 use crate::processor::{EventKind, ProcessBlock, ProcessSetup, Processor};
 use crate::registry::{ProcessorInfo, ProcessorKind};
 use crate::state::ProcessorId;
+use crate::visual::{MeterBlock, MeterTap};
 
 /// Registry entry of the delay.
 pub(in crate::builtin) fn factory() -> BuiltinFactory {
@@ -28,6 +32,16 @@ pub(in crate::builtin) fn factory() -> BuiltinFactory {
         params,
         build: || Box::new(Delay::new()),
     }
+}
+
+/// Registry entry of the editor's instance, with live meters.
+pub(in crate::builtin) fn metered_factory() -> MeteredFactory {
+    metered_effect_factory(DELAY_ID, NAME, params, |meter| {
+        Box::new(Delay {
+            meter: Some(meter),
+            ..Delay::new()
+        })
+    })
 }
 
 fn params() -> Vec<ParamDescriptor> {
@@ -198,6 +212,8 @@ pub(super) struct Delay {
     duck: Follower,
     lines: [Vec<f32>; CHANNELS],
     write: usize,
+    /// Where the editor's meters read the levels, when it has any.
+    meter: Option<Arc<MeterTap>>,
 }
 
 impl Delay {
@@ -236,6 +252,7 @@ impl Delay {
             duck: Follower::default(),
             lines: [Vec::new(), Vec::new()],
             write: 0,
+            meter: None,
         };
         delay.update();
         delay
@@ -408,12 +425,22 @@ impl Segmented for Delay {
         }
         self.write = write;
         self.mix.advance(in_left.len());
+        if let Some(meter) = &self.meter {
+            meter.record(MeterBlock {
+                input: inputs,
+                output: [&*out_left, &*out_right],
+                reduction_db: 0.0,
+            });
+        }
     }
 }
 
 impl Processor for Delay {
     fn prepare(&mut self, setup: &ProcessSetup) {
         self.sample_rate = f64::from(setup.sample_rate.max(1));
+        if let Some(meter) = &self.meter {
+            meter.set_sample_rate(self.sample_rate);
+        }
         self.mix.set_rate(self.sample_rate);
         self.mix.snap();
         let length = (BUFFER_MS / MS_PER_SECOND * self.sample_rate).ceil() as usize + 1;

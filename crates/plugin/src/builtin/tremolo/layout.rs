@@ -4,7 +4,9 @@
 use super::config::*;
 use super::shape::{pan_gains, tremolo_gain, wave};
 use crate::builtin::display::read;
-use crate::layout::{CurvePoints, LayoutSpec, LayoutWidth, SectionSpec, ValueOf, timeline};
+use crate::layout::{
+    CurvePoints, LayoutSpec, LayoutWidth, MeterSet, SectionSpec, ValueOf, meters, param, timeline,
+};
 
 /// The gain of `channel` (0 left, 1 right) over `PREVIEW_CYCLES` cycles,
 /// full gain at the top. Auto-pan tops out at its +3 dB edge.
@@ -63,7 +65,7 @@ pub(in crate::builtin) fn layout() -> LayoutSpec {
             SectionSpec::new("LFO").params([SHAPE_NAME, SMOOTH_NAME, DEPTH_NAME]),
             SectionSpec::new("Rate").params([SYNC_NAME, RATE_NAME]),
             SectionSpec::new("Stereo").params([MODE_NAME, PHASE_NAME]),
-            SectionSpec::new("Output").params([OUTPUT_NAME]),
+            SectionSpec::new("Output").row([meters(MeterSet::LEVELS), param(OUTPUT_NAME)]),
         ],
     )
 }

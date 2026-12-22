@@ -6,8 +6,8 @@ use super::rotary::{Speeds, weights};
 use crate::builtin::display::{band_split, read, to_db};
 use crate::builtin::dsp::MS_PER_SECOND;
 use crate::layout::{
-    CurvePoints, LayoutSpec, LayoutWidth, SectionSpec, ValueOf, response as response_graph,
-    timeline,
+    CurvePoints, LayoutSpec, LayoutWidth, MeterSet, SectionSpec, ValueOf, meters,
+    response as response_graph, timeline,
 };
 
 /// A rotor's speed over `RAMP_CURVE_SECONDS`: switched to fast at the
@@ -74,7 +74,9 @@ pub(in crate::builtin) fn layout() -> LayoutSpec {
             SectionSpec::new("Mics")
                 .params([DOPPLER_NAME, AMPLITUDE_NAME])
                 .params([DISTANCE_NAME, SPREAD_NAME]),
-            SectionSpec::new("Output").params([OUTPUT_NAME, MIX_NAME]),
+            SectionSpec::new("Output")
+                .row([meters(MeterSet::LEVELS)])
+                .params([OUTPUT_NAME, MIX_NAME]),
         ],
     )
 }
