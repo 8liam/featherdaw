@@ -258,7 +258,7 @@ Every noise layer comes from one seeded generator that draws the same values eve
 
 `openstudio.tideline` is an eight-band dynamic EQ. Each band has a Shape (Bell, Low shelf, High shelf, Low cut, High cut, Notch), Frequency, Gain, Q, a Slope for cuts (12 to 48 dB/oct) and a Channel (Stereo, Mid or Side). At its defaults the plugin returns the input bit for bit.
 
-Dynamics turns a bell or shelf into a moving band; cuts and notches have no gain and stay still. Above acts while the band's level is over Threshold, Below while it is under. The gain moves by `1 - 1/Ratio` dB for each dB past the threshold, with a 4 dB soft knee, and stops at Range. A negative Range cuts and a positive one boosts, so the two modes give downward and upward compression and expansion. Attack and Release are time constants of the gain in dB.
+Dynamics turns a bell or shelf into a moving band; cuts and notches have no gain and stay still. When above acts while the band's level is over Threshold, When below while it is under. The gain moves by `1 - 1/Ratio` dB for each dB past the threshold, with a 4 dB soft knee, and stops at Range. A negative Range cuts and a positive one boosts, so the two modes give downward and upward compression and expansion. Attack and Release are time constants of the gain in dB.
 
 The detector hears only the band's own part of the spectrum: a band-pass for a bell, the shelf side for a shelf, and mid or side alone when Channel says so. It listens to the plugin's input, so bands do not affect each other's detection. It combines the filtered key with a copy turned by 90 degrees, which reads a tone at the band's frequency without ripple. Fast times therefore do not distort low notes.
 

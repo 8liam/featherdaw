@@ -171,7 +171,7 @@ impl Dynamics {
     }
 }
 
-pub(super) const DYNAMICS_LABELS: [&str; 3] = ["Off", "Above", "Below"];
+pub(super) const DYNAMICS_LABELS: [&str; 3] = ["Off", "When above", "When below"];
 
 /// What a band's detector hears.
 pub(super) const KEY_LABELS: [&str; 2] = ["Internal", "External"];

@@ -3,8 +3,11 @@
 use gpui::{Hsla, hsla};
 use studio_plugin::builtin::tideline_view::BANDS;
 
-/// Graph size. Fixed, so a node's position is known before layout.
-pub(super) const GRAPH_WIDTH: f32 = 848.0;
+use crate::param_editor::config::{DIALOG_INSET, WIDE_WIDTH};
+
+/// Graph size: the whole page across. Fixed, so a node's position is known
+/// before layout.
+pub(super) const GRAPH_WIDTH: f32 = WIDE_WIDTH - 2.0 * DIALOG_INSET;
 pub(super) const GRAPH_HEIGHT: f32 = 270.0;
 pub(super) const GRAPH_CORNER: f32 = 4.0;
 /// Frequencies with a grid line, and the ones that are labelled.
@@ -59,7 +62,7 @@ pub(super) const SCROLL_Q_OCTAVES: f64 = 0.125;
 
 /// Band chips under the graph, with a gauge of the band's live gain.
 pub(super) const CHIP_GAP: f32 = 4.0;
-pub(super) const CHIP_WIDTH: f32 = 102.0;
+pub(super) const CHIP_WIDTH: f32 = (GRAPH_WIDTH - (BANDS - 1) as f32 * CHIP_GAP) / BANDS as f32;
 pub(super) const CHIP_PADDING: f32 = 5.0;
 pub(super) const GAUGE_HEIGHT: f32 = 4.0;
 /// Gain change at either end of a gauge, in dB.
