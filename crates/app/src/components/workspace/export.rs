@@ -369,6 +369,11 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if AppState::global(cx).engine.read(cx).analyzing() {
+            // The render needs the file, and would analyze it on this thread.
+            notify_error(EXPORT_ANALYZING.to_owned(), window, cx);
+            return;
+        }
         let app = AppState::global(cx);
         let samples = app.samples.read(cx);
         let bridge = app.engine.read(cx);

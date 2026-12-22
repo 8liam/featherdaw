@@ -58,7 +58,7 @@ pub trait ProcessorFactory: Send + Sync {
 
 An effect whose `sidechain_input()` returns true gets `block.sidechain`: planar stereo key audio, `Some` while it sits on a mixer track. Every sidechain send into that track sums into one key, silent when none play. Other processors always see `None`. The compressor and gate use it through their `Sidechain` choice parameter (id 7): Internal detects on their own input, External on the key. External with no key detects silence, so the gain stays at rest (open on the compressor, closed on the gate). The ducker reads it when its `Trigger` choice (id 0) is Sidechain: each hit on the key starts one duck cycle. The vocoder plays the key as its carrier when `Carrier source` (id 12) is Sidechain.
 
-Events are `NoteOn` and `NoteOff` (key, velocity, MIDI channel, optional note id), `AllNotesOff`, `PitchBend { channel, value }` (value from -1 to 1, centre 0), `NoteExpression` and `Param { id, value }`, each at a frame offset inside the block. `NoteExpression` changes one sounding note, found by key, channel and note id: `Bend` in semitones, `Pressure` 0 to 1 or `Timbre` 0 to 1 with 0.5 neutral. A note starts neutral. Wavetable, Synth and FM follow it per voice: bend moves the pitch, pressure adds up to 60% gain and timbre moves the filter up to two octaves either way. The other built-in instruments ignore it. Inside the crate, `builtin/segments.rs` splits a block at event offsets so the built-ins get sample-accurate changes without writing that loop each time.
+Events are `NoteOn` and `NoteOff` (key, velocity, MIDI channel, optional note id), `AllNotesOff`, `PitchBend { channel, value }` (value from -1 to 1, centre 0), `NoteExpression` and `Param { id, value }`, each at a frame offset inside the block. `NoteExpression` changes one sounding note, found by key, channel and note id: `Bend` in semitones, `Pressure` 0 to 1 or `Timbre` 0 to 1 with 0.5 neutral. A note starts neutral. Wavetable, Synth, FM and Filament follow it per voice: bend moves the pitch, pressure adds up to 60% gain and timbre moves the filter up to two octaves either way. The other built-in instruments ignore it. Inside the crate, `builtin/segments.rs` splits a block at event offsets so the built-ins get sample-accurate changes without writing that loop each time.
 
 ## Parameters and state
 
@@ -118,7 +118,7 @@ Offline export builds fresh instances with `studio_project::compile_offline_host
 
 ## Built-ins
 
-`builtin::factories()` registers 64 processors: 21 instruments and 43 effects. The id is what a project saves and what `add_instrument_channel` and `add_effect` take. `get_processor_params` lists every parameter with its id, range, unit and choices; parameters are set by name or id with `set_processor_param`. Parameter counts grow as processors gain features, so treat `get_processor_params` as the source of truth.
+`builtin::factories()` registers 66 processors: 22 instruments and 44 effects. The id is what a project saves and what `add_instrument_channel` and `add_effect` take. `get_processor_params` lists every parameter with its id, range, unit and choices; parameters are set by name or id with `set_processor_param`. Parameter counts grow as processors gain features, so treat `get_processor_params` as the source of truth.
 
 | Id | Name | Kind | Parameters |
 | --- | --- | --- | --- |
@@ -143,6 +143,7 @@ Offline export builds fresh instances with `studio_project::compile_offline_host
 | `openstudio.wavetable` | Wavetable | instrument | 102 |
 | `openstudio.drawbar` | Drawbar | instrument | 31 |
 | `openstudio.bellwood` | Bellwood | instrument | 19 |
+| `openstudio.filament` | Filament | instrument | 82 |
 | `openstudio.delay` | Delay | effect | 15 |
 | `openstudio.eq` | Equalizer | effect | 43 |
 | `openstudio.compressor` | Compressor | effect | 8 |
@@ -195,6 +196,22 @@ Offline export builds fresh instances with `studio_project::compile_offline_host
 The mallet is a half-sine contact pulse with an area of 1. Hardness sets the contact time from 6 ms (yarn) to 0.25 ms (plastic), and a shorter pulse reaches higher modes, so the brightness comes from the strike itself rather than a filter. Velocity Hardness lets a harder strike harden the mallet; Velocity sets how much velocity changes the level. Position moves the strike from the centre, which leaves out modes with a node there, towards the end. Mallet Noise adds a contact burst. Decay is the fundamental's ring time at middle C, halving every 24 keys up; Damping shortens the upper modes in proportion to their ratio, and Stretch spreads them out or squeezes them in.
 
 Resonator adds a tube under the bar: a second phasor 1.5 cents sharp of the fundamental that fills over 25 ms and rings 1.5 times as long, so it swells and beats slowly against the bar. Striking a key that still rings adds to the ring instead of restarting it, as a real bar does. Release damps a body after its note off. Sustain is a toggle that holds every body past its note off until it is turned off, at which point those whose keys are up are damped; link it to CC 64 with `link_controller` for a sustain pedal, since the engine sends no pedal events. Motor is a vibraphone-style amplitude wobble at Motor Rate, and Spread pans keys across the field (and offsets the motor between the sides). Tone is a low-pass after the voice sum, then Tune, Fine and Level. Fine pitch on notes is not played: `NoteEvent` does not carry it. The editor shows the struck modes as stems on an octave axis and the summed ring over 8 seconds, both from the functions the voice uses. A 24-voice chord at full Resonator renders 10 s in about 0.1 s in a release build. Its factory presets are under `Instruments/Bellwood/`.
+
+## Filament
+
+`openstudio.filament` is an additive synth and resynthesizer: 82 parameters, 16 voices, up to 512 partials each and 8 unison copies. A voice plays a partial map, a list of moments that hold the pitch, level and noise of a sound. Nine maps are generated (Saw, Square, Reed, Choir, Voice, Bell, Glass, Growl, Wind) and the tenth Source, File, is made from an audio file or a picture.
+
+The voice sums its partials with an inverse FFT (`spectrum.rs`). Each partial is deposited as the eight bins of a Blackman-Harris lobe, the frame is transformed back, reshaped to a triangle and overlapped four times. Frames are 20 ms, rounded up to a power of two, and start on the note, so a note begins on its exact sample and there is no latency. Pitch, level and modulation change once per hop, about 5 ms, so attacks are softer than an oscillator's. `bank.rs` holds a plain sine bank for the tests: the two agree to -80 dB. `engine_speed` in `filament/tests.rs` times both; the inverse FFT was 3.4 times faster at 512 partials and about even at 64.
+
+`analysis.rs` turns up to 30 seconds of a file into a map. It finds spectral peaks in 60 ms windows, corrects their frequencies by reassignment and joins them into tracks. Short or shaky tracks go to the noise layer with whatever the partials leave behind. A pitch detector checked against the harmonics gives the melody and the root. A steady tone comes back within 0.01 cents in the tests, whatever the file's sample rate. Consonants, drums and dense mixes come back softened, since everything that is not a steady partial is played as shaped noise. A PNG up to 4096 pixels a side is read left to right over four seconds, with its rows as harmonics (the bottom row is the first) and brightness as level.
+
+The blob is the file's path, as the Sampler's is. The app decodes and analyzes the file on a background thread (`EngineBridge::analyze`) and shows the progress in the editor. The processor host leaves the old instance playing until then (`ProcessorHost::defer_analysis`), also after an undo, a preset or opening a project. Offline renders analyze when the processor is created. A map is kept while anything plays it, and so are the last eight. A file that cannot be read plays the Saw map and keeps its path. A debug build takes about 2 seconds for a 10 second file and 7 for a 60 second one, of which it reads the first 30.
+
+Scan Position, Scan Speed (negative plays backwards), Freeze and Scan Mode move through the map without changing pitch. With Auto Root a file plays at the pitch of its key; Pitch Follow sets how much of its melody remains. Formant Keep holds the spectral envelope still while the pitch moves, and Formant Shift moves it. Noise Balance fades from partials only to noise only.
+
+Shape draws a gain curve over the harmonics with six points. Ripple is a phaser or comb over the partials, Blur smears levels over time, and Harmonic Stretch widens or narrows the octaves between harmonics. A low-pass follows with a slope of up to 96 dB per octave. The amp envelope, Env 2, two LFOs, velocity, key and a random value per note feed a six-row matrix. Pitch bend is kept per channel with channel 0 as the master, and note bend, pressure and timbre move each voice's pitch, gain and cutoff. Past -3 dB the output bends towards full scale.
+
+The editor has Source, Spectrum and Motion tabs. The map is drawn as a ridge with the scan position lit. Load a file with the button above the tabs, or drop one from the browser on that row or on the channel. The ten presets are under `Instruments/Filament/`.
 
 ## Multiband Dynamics
 

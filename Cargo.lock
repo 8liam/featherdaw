@@ -7909,6 +7909,7 @@ name = "studio-plugin"
 version = "0.1.0-alpha.9"
 dependencies = [
  "assert_no_alloc",
+ "png",
  "realfft",
  "serde",
  "serde_json",

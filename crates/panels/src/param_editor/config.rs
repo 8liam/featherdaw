@@ -141,6 +141,15 @@ pub(super) const LOAD: &str = "Load preset file...";
 pub(super) const NO_PRESETS: &str = "No presets for this plugin yet";
 pub(super) const LOAD_SAMPLE: &str = "Load sample";
 pub(super) const LOAD_SAMPLE_TOOLTIP: &str = "Load sample";
+/// Filament's load button, and what its row shows before a file is loaded.
+pub(super) const LOAD_RESYNTHESIS: &str = "Load audio or picture";
+pub(super) const LOAD_RESYNTHESIS_TOOLTIP: &str =
+    "Resynthesize an audio file, or play a PNG picture as a spectrum";
+pub(super) const NO_RESYNTHESIS: &str = "No file";
+/// The same row while a file is analyzed, followed by its name.
+pub(super) const ANALYZING: &str = "Analyzing";
+pub(super) const ANALYSIS_ID: &str = "resynthesis-progress";
+pub(super) const ANALYSIS_WIDTH: f32 = 120.0;
 pub(super) const LOAD_WAVETABLE: &str = "Load wavetable";
 pub(super) const LOAD_WAVETABLE_TOOLTIP: &str = "Load wavetable";
 pub(super) const CLEAR_WAVETABLE: &str = "Clear";

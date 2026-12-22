@@ -671,6 +671,17 @@ fn live_mode_talks_to_the_app_and_falls_back_when_it_quits() {
     let voice = sandbox.lib().join("Voice.wav");
     common::chop::write_voice(&voice);
     common::chop::check_chop_loop(&mut client, &voice);
+    let filament = client.call(
+        "add_instrument_channel",
+        json!({"processor": "openstudio.filament"}),
+    )["channel"]
+        .as_u64()
+        .unwrap();
+    let loaded = client.call(
+        "load_grain_sample",
+        json!({"channel": filament, "sample": clicks}),
+    );
+    assert_eq!(loaded["state"]["id"], filament, "readback: {loaded}");
     client.call("play", json!({}));
     // Compose helpers never reach the app.
     client.call(

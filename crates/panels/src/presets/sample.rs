@@ -1,4 +1,4 @@
-//! Pointing the Sampler at a sample file, or the oscillators of Prism and
+//! Pointing the Sampler, Grain Cloud or Filament at a file, or the oscillators of Prism and
 //! Wavetable at wavetable files.
 
 use std::borrow::Cow;
@@ -7,10 +7,11 @@ use std::path::Path;
 use gpui::{App, Context};
 use studio_core::{Edit, EditLabel, ProcessorKey};
 use studio_library::config::AUDIO_EXTENSIONS;
-use studio_plugin::ProcessorConfig;
 use studio_plugin::builtin::{
-    GRAIN_ID, SAMPLER_ID, imports_wavetables, sample_blob, set_wavetable,
+    FILAMENT_ID, GRAIN_ID, SAMPLER_ID, imports_wavetables, is_picture, sample_blob,
+    set_resynthesis, set_wavetable,
 };
+use studio_plugin::{PluginError, ProcessorConfig};
 use studio_state::{AppState, ProjectStore};
 
 use super::config::*;
@@ -19,10 +20,19 @@ use super::config::*;
 /// `key` to `path`, keeping its parameters,
 /// as one undo step. A file inside the packs folder is saved as a `pack:/`
 /// reference. The file is decoded when the engine rebuilds the processor,
-/// on the UI thread, never on the audio thread.
+/// on the UI thread, never on the audio thread. Filament also takes a
+/// picture, and starts playing the file once it has been analyzed.
 pub fn load_sample(key: ProcessorKey, path: &Path, cx: &mut App) -> Result<(), String> {
-    check_audio(path)?;
     let project = AppState::global(cx).project.clone();
+    let resynthesizes = project
+        .read(cx)
+        .project()
+        .processor(key)
+        .is_some_and(|config| config.processor.as_str() == FILAMENT_ID);
+    if resynthesizes {
+        return load_resynthesis(key, path, cx);
+    }
+    check_audio(path)?;
     project.update(cx, |store, cx| {
         let mut config = store.project().processor(key).cloned().ok_or(REMOVED)?;
         match config.processor.as_str() {
@@ -35,6 +45,41 @@ pub fn load_sample(key: ProcessorKey, path: &Path, cx: &mut App) -> Result<(), S
         }
         apply(store, key, config, LOAD_SAMPLE, cx)
     })
+}
+
+/// Analyzes `path` in the background, then gives it to the Filament at
+/// `key`. Until then the old sound stays, and it stays for good if the file
+/// is no use; the engine bridge shows how it goes.
+fn load_resynthesis(key: ProcessorKey, path: &Path, cx: &mut App) -> Result<(), String> {
+    if !is_picture(path) {
+        check_audio(path)?;
+    }
+    let app = AppState::global(cx);
+    let project = app.project.clone();
+    let engine = app.engine.clone();
+    let path = path.to_path_buf();
+    let file = path.clone();
+    let done = move |result: Result<(), PluginError>, cx: &mut App| {
+        if result.is_err() {
+            return;
+        }
+        let applied = project.update(cx, |store, cx| {
+            let mut config = store
+                .project()
+                .processor(key)
+                .filter(|config| config.processor.as_str() == FILAMENT_ID)
+                .cloned()
+                .ok_or(REMOVED)?;
+            set_resynthesis(&mut config.state, &file);
+            apply(store, key, config, LOAD_SAMPLE, cx)
+        });
+        if let Err(error) = applied {
+            let workspace = AppState::global(cx).workspace.clone();
+            workspace.update(cx, |state, cx| state.set_hint(error, cx));
+        }
+    };
+    engine.update(cx, |bridge, cx| bridge.analyze_for(key, path, done, cx));
+    Ok(())
 }
 
 /// Points one oscillator (0 is the first) of Prism or Wavetable at a

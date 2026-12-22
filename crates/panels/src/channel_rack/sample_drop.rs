@@ -11,7 +11,7 @@ use studio_core::{
     Channel, ChannelField, ChannelId, ChannelKind, Edit, EditLabel, MixerTrackIndex, ProcessorKey,
     SampleRef,
 };
-use studio_plugin::builtin::{PADS_ID, SAMPLER_ID, SLICER_ID};
+use studio_plugin::builtin::{FILAMENT_ID, PADS_ID, SAMPLER_ID, SLICER_ID};
 use studio_state::{AppState, ProjectEvent};
 
 use super::super::config::{ADD_SAMPLE, MIDI_MAX, REPLACE_SAMPLE};
@@ -29,7 +29,8 @@ pub(crate) enum SampleTarget {
     },
 }
 
-/// A browser sample dropped on a Sampler instrument sets that instrument's file
+/// A browser sample dropped on a Sampler or Filament instrument sets that instrument's
+/// file
 /// and keeps its settings. Returns false for any other channel.
 pub(crate) fn load_into_sampler(channel: ChannelId, path: &Path, cx: &mut App) -> bool {
     let app = AppState::global(cx);
@@ -39,7 +40,7 @@ pub(crate) fn load_into_sampler(channel: ChannelId, path: &Path, cx: &mut App) -
         .project()
         .channel(channel)
         .and_then(Channel::processor)
-        .is_some_and(|config| config.processor.as_str() == SAMPLER_ID);
+        .is_some_and(|config| matches!(config.processor.as_str(), SAMPLER_ID | FILAMENT_ID));
     if !is_sampler {
         return false;
     }

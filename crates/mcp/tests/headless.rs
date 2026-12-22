@@ -2292,7 +2292,7 @@ fn slicer_and_drum_pads_load_samples_and_dump_slices() {
     assert!(
         not_grain
             .unwrap_err()
-            .contains("not played by the openstudio.grain instrument")
+            .contains("not played by the openstudio.grain or openstudio.filament instrument")
     );
     let wrong = client.try_call("dump_slices", json!({"pattern": pattern, "channel": pads}));
     assert!(
@@ -2300,6 +2300,67 @@ fn slicer_and_drum_pads_load_samples_and_dump_slices() {
             .unwrap_err()
             .contains("not played by the openstudio.slicer instrument")
     );
+}
+
+#[test]
+fn filament_resynthesizes_a_loaded_file_headless() {
+    let sandbox = Sandbox::new();
+    sandbox.write_library_config();
+    let tone = sandbox.write_tone("tone.wav", 330.0, 0.5, 0.0);
+    let mut client = Client::spawn(&sandbox);
+    let added = client.call(
+        "add_instrument_channel",
+        json!({"processor": "openstudio.filament", "preset": "Instruments/Filament/Frozen Choir"}),
+    );
+    let channel = added["channel"].as_u64().unwrap();
+    let owner = json!({"owner": "channel", "channel": channel});
+    let shown = |client: &mut Client, name: &str| {
+        let params = client.call("get_processor_params", json!({"owner": owner}));
+        params["params"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|param| param["name"] == name)
+            .unwrap_or_else(|| panic!("{name} in {params}"))
+            .clone()
+    };
+    assert_eq!(shown(&mut client, "Source")["display"], "Choir");
+    client.call(
+        "load_grain_sample",
+        json!({"channel": channel, "sample": tone}),
+    );
+    // The file plays at once, and the preset's other settings stay.
+    assert_eq!(shown(&mut client, "Source")["display"], "File");
+    assert_eq!(shown(&mut client, "Freeze")["value"], 1.0);
+    let position = shown(&mut client, "Scan Position")["id"].clone();
+    let set = client.call(
+        "set_processor_param",
+        json!({"owner": owner, "param": position, "value": 0.5}),
+    );
+    assert_eq!(set["state"]["param"]["value"], 0.5, "{set}");
+    // A file that is no picture, whatever its name, is refused.
+    let broken = sandbox.path("lib").join("broken.png");
+    std::fs::write(&broken, b"not a picture").unwrap();
+    let refused = client.try_call(
+        "load_grain_sample",
+        json!({"channel": channel, "sample": broken}),
+    );
+    assert!(refused.unwrap_err().contains("could not be analyzed"));
+
+    let pattern = client.call("create_pattern", json!({"name": "Held"}))["pattern"].clone();
+    client.call(
+        "write_notes",
+        json!({"pattern": pattern, "channel": channel, "notes": [
+            {"start": 0, "length": 192, "key": 57}
+        ]}),
+    );
+    let track = client.call("project_snapshot", json!({}))["tracks"][0]["id"].clone();
+    client.call(
+        "place_pattern_clips",
+        json!({"clips": [{"track": track, "pattern": pattern, "start": 0}]}),
+    );
+    let rendered = client.call("render_wav", json!({"path": sandbox.path("filament.wav")}));
+    assert_eq!(rendered["silent"], false, "{rendered}");
 }
 
 #[test]

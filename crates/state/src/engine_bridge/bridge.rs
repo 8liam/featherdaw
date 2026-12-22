@@ -1,5 +1,6 @@
 //! Command sending and state access.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -46,6 +47,10 @@ impl EngineBridge {
                 ProjectEvent::Changed(ChangeScope::Info) | ProjectEvent::Saved => {}
                 // Compiled on the next tick, once for any number of edits.
                 ProjectEvent::Changed(_) | ProjectEvent::Loaded => {
+                    if matches!(event, ProjectEvent::Loaded) {
+                        // Keys mean other instruments now.
+                        bridge.loading.clear();
+                    }
                     bridge.mark_song_dirty();
                     // Without an engine nothing ticks, but editors still need
                     // the instances' parameter lists.
@@ -62,10 +67,11 @@ impl EngineBridge {
             }),
         ];
         let poll = engine.is_some().then(|| Self::poll(cx));
-        let processors = ProcessorHost::new(
+        let mut processors = ProcessorHost::new(
             Arc::new(Registry::with_builtins()),
             setup(DEFAULT_SAMPLE_RATE),
         );
+        processors.defer_analysis();
         let mut bridge = Self {
             engine,
             state: EngineState::default(),
@@ -91,6 +97,8 @@ impl EngineBridge {
             last_tweaked: None,
             sent_monitor_routes: NO_MONITOR_ROUTES,
             stretching: None,
+            analyses: Vec::new(),
+            loading: HashMap::new(),
             _poll: poll,
             _subscriptions: subscriptions,
         };
@@ -492,11 +500,13 @@ impl EngineBridge {
     /// Updates the processor instances and returns the engine commands that
     /// install them.
     fn processor_commands(&mut self, cx: &mut Context<Self>) -> Vec<EngineCommand> {
-        self.processors.sync(self.project.read(cx).project())
+        let commands = self.processors.sync(self.project.read(cx).project());
+        self.analyze_pending(cx);
+        commands
     }
 
     /// Creates the project's processor instances without an engine.
-    fn sync_processors(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn sync_processors(&mut self, cx: &mut Context<Self>) {
         drop(self.processor_commands(cx));
         self.processors.confirm_delivered();
         cx.notify();

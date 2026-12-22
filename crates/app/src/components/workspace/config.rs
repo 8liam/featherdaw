@@ -200,6 +200,8 @@ pub(super) const EXPORT_FAILED: &str = "Export failed";
 pub(super) const EXPORT_BUSY: &str = "An export is already running.";
 pub(super) const EXPORT_EMPTY: &str =
     "The project has no clips or patterns, so there is nothing to export.";
+pub(super) const EXPORT_ANALYZING: &str =
+    "A file is still being analyzed. Export again once it is done";
 pub(super) const EXPORT_MISSING: &str = "Some samples are not loaded and will be silent";
 
 pub(super) const RENAME_PATTERN_TITLE: &str = "Rename pattern";

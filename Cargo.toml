@@ -65,6 +65,7 @@ libloading = "=0.8.9"
 walkdir = "=2.5.1"
 schemars = "=1.2.3"
 studio-control = { path = "crates/control" }
+png = "=0.18.1"
 realfft = "=3.5.1"
 rmcp = { version = "=3.13.0", default-features = false, features = ["server", "transport-io"] }
 tokio = { version = "=1.54.1", features = ["rt-multi-thread", "macros", "io-std", "sync"] }

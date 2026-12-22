@@ -1,7 +1,7 @@
 use gpui::TestAppContext;
 use studio_core::{Channel, ChannelId, Edit, ProcessorKey};
 use studio_library::packs;
-use studio_plugin::builtin::{DELAY_ID, SAMPLER_ID, SYNTH_ID, sample_name};
+use studio_plugin::builtin::{DELAY_ID, FILAMENT_ID, SAMPLER_ID, SYNTH_ID, sample_name};
 use studio_plugin::{Preset, ProcessorConfig, ProcessorId, StateBlob};
 use studio_project::{PresetSource, list_presets, load_preset};
 use studio_state::AppState;
@@ -164,6 +164,27 @@ fn load_sample_keeps_the_settings_and_undoes(cx: &mut TestAppContext) {
     assert_eq!(saved, Some(loaded.state.blob.clone()));
     undo(cx);
     assert_eq!(config(key, cx), with_preset);
+
+    let filament = ProcessorKey::Channel(add_instrument(FILAMENT_ID, cx));
+    let old = config(filament, cx);
+    cx.update(|cx| load_sample(filament, &kick, cx)).unwrap();
+    // Nothing changes until the file has been analyzed.
+    assert_eq!(config(filament, cx), old);
+    let progress = cx.update(|cx| {
+        let engine = AppState::global(cx).engine.read(cx);
+        assert_eq!(engine.loading(filament), Some(kick.as_path()));
+        engine.analysis_progress(&kick)
+    });
+    assert_eq!(progress, Some(0.0));
+    cx.run_until_parked();
+    assert!(!cx.update(|cx| AppState::global(cx).engine.read(cx).analyzing()));
+    let loaded = config(filament, cx);
+    assert_eq!(sample_name(&loaded.state.blob), "Kick - Deep.wav");
+    assert_eq!(loaded.state.params.len(), 1, "only Source changed");
+    let gone = packs::root().unwrap().join("gone.png");
+    cx.update(|cx| load_sample(filament, &gone, cx)).unwrap();
+    cx.run_until_parked();
+    assert_eq!(config(filament, cx), loaded);
 
     let text = packs::root().unwrap().join("LICENSE.txt");
     let error = cx.update(|cx| load_sample(key, &text, cx)).unwrap_err();

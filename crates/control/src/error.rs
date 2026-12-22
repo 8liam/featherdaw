@@ -324,6 +324,9 @@ pub enum Invalid {
     /// Sample path that is not an absolute path to an audio file.
     #[error("{0} is not an absolute path to an existing audio file")]
     SamplePath(std::path::PathBuf),
+    /// A file Filament cannot resynthesize, with the reason.
+    #[error("the file could not be analyzed: {0}")]
+    Resynthesis(String),
     /// The channel is not an Atlas instrument.
     #[error("channel is not an Atlas instrument (openstudio.atlas)")]
     NotAtlas,

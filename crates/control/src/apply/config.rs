@@ -100,6 +100,9 @@ pub(crate) mod slicing {
     pub const MS_PER_SEC: f64 = 1_000.0;
 }
 
+/// The instruments `load_grain_sample` gives a file, as its error names them.
+pub(super) const SAMPLE_READERS: &str = "openstudio.grain or openstudio.filament";
+
 /// `openstudio.sampler` parameters a sampler channel sets when it becomes
 /// one. Ids follow the order of the sampler's parameter list.
 pub(super) mod sampler {

@@ -1,5 +1,5 @@
 //! Loop Slicer, Drum Pads and Grain Cloud commands: load and cut a loop, set
-//! a pad or grain sample and dump slices to the piano roll.
+//! a pad, grain or resynthesis sample and dump slices to the piano roll.
 
 use std::path::{Path, PathBuf};
 
@@ -11,14 +11,18 @@ use studio_core::{
     ChannelId, Edit, EditError, Pattern, PatternId, PatternLength, ProcessorKey, Project, Tick,
     ticks_per_bar, ticks_per_step,
 };
-use studio_plugin::builtin::{GRAIN_ID, SLICER_ID, SlicerLoop, sample_blob};
+use studio_plugin::builtin::{
+    FILAMENT_ID, GRAIN_ID, SLICER_ID, SlicerLoop, check_resynthesis, is_picture,
+    resynthesis_pending, sample_blob, set_resynthesis,
+};
 
+use super::config::SAMPLE_READERS;
 use super::config::chops::*;
 use super::samples::check_sample_path;
 use super::types::Built;
 use super::validate;
 use crate::chop::{Cut, cut_file, marker_frames};
-use crate::command::{ChopOrderSpec, ChopPatternSpec, ChopRollSpec, SliceSpec};
+use crate::command::{ChopOrderSpec, ChopPatternSpec, ChopRollSpec, Command, SliceSpec};
 use crate::error::{ControlError, Invalid};
 use crate::view::Response;
 
@@ -111,24 +115,59 @@ pub(super) fn load_pad(
     Ok(Built::done(vec![edit]))
 }
 
-/// Points the Grain Cloud on `channel` at a sample, keeping its parameters.
-/// The engine decodes the file when it rebuilds the processor.
+/// Points the Grain Cloud or Filament on `channel` at a sample, keeping its
+/// parameters; Filament also takes a PNG and switches its source to the file.
+/// The engine decodes the file when it rebuilds the processor. Filament's is
+/// analyzed here too, so a bad file is refused, and the engine finds it done.
 pub(super) fn load_grain(
     project: &Project,
     channel: ChannelId,
     sample: &Path,
 ) -> Result<Built, ControlError> {
-    let config = validate::channel(project, channel)?
+    let mut config = validate::channel(project, channel)?
         .processor()
-        .filter(|config| config.processor.as_str() == GRAIN_ID)
-        .ok_or(EditError::WrongInstrument(channel, GRAIN_ID))?;
-    check_sample_path(sample)?;
-    let mut config = config.clone();
-    config.state.blob = sample_blob(sample);
+        .cloned()
+        .ok_or(EditError::WrongInstrument(channel, SAMPLE_READERS))?;
+    match config.processor.as_str() {
+        GRAIN_ID => {
+            check_sample_path(sample)?;
+            config.state.blob = sample_blob(sample);
+        }
+        FILAMENT_ID => {
+            if !(is_picture(sample) && sample.is_absolute() && sample.is_file()) {
+                check_sample_path(sample)?;
+            }
+            check_resynthesis(sample).map_err(|error| Invalid::Resynthesis(error.to_string()))?;
+            set_resynthesis(&mut config.state, sample);
+        }
+        _ => return Err(EditError::WrongInstrument(channel, SAMPLE_READERS).into()),
+    }
     Ok(Built::done(vec![Edit::SetProcessor {
         target: ProcessorKey::Channel(channel),
         config,
     }]))
+}
+
+/// The files `commands` give to a Filament that still have to be analyzed, so
+/// the app can do that off its main thread before it applies them. A channel
+/// the project lacks may be one an earlier command adds, so it counts.
+pub fn pending_resynthesis(project: &Project, commands: &[Command]) -> Vec<PathBuf> {
+    commands
+        .iter()
+        .filter_map(|command| match command {
+            Command::LoadGrainSample { channel, sample } => Some((*channel, sample)),
+            _ => None,
+        })
+        .filter(|(channel, _)| {
+            project.channel(*channel).is_none_or(|channel| {
+                channel
+                    .processor()
+                    .is_some_and(|config| config.processor.as_str() == FILAMENT_ID)
+            })
+        })
+        .filter(|(_, sample)| resynthesis_pending(sample))
+        .map(|(_, sample)| sample.clone())
+        .collect()
 }
 
 pub(super) fn dump(

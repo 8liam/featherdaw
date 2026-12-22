@@ -366,3 +366,39 @@ fn a_setup_change_keeps_unsaved_plugin_state() {
         ]
     );
 }
+
+#[test]
+fn a_deferring_host_keeps_the_old_sound_until_the_file_is_analyzed() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("tone.wav");
+    let spec = hound::WavSpec {
+        channels: 1,
+        sample_rate: 48_000,
+        bits_per_sample: 16,
+        sample_format: hound::SampleFormat::Int,
+    };
+    let mut wav = hound::WavWriter::create(&path, spec).unwrap();
+    for frame in 0..9_600 {
+        wav.write_sample(((frame as f32 * 0.05).sin() * 9_000.0) as i16)
+            .unwrap();
+    }
+    wav.finalize().unwrap();
+    let mut project = Project::new_default();
+    let id = project.allocate_channel_id();
+    let config = ProcessorConfig::new(ProcessorId::new(builtin::FILAMENT_ID));
+    project
+        .channels
+        .push(Channel::instrument(id, "Filament", config));
+    let key = ProcessorKey::Channel(id);
+    let mut host = host();
+    host.defer_analysis();
+    assert_eq!(summary(&host.sync(&project)), ["install 0"]);
+
+    builtin::set_resynthesis(&mut project.processor_mut(key).unwrap().state, &path);
+    assert!(host.sync(&project).is_empty());
+    assert!(host.controller(key).is_some(), "the old one still plays");
+    assert_eq!(host.take_pending(), std::slice::from_ref(&path));
+    builtin::analyze_resynthesis(&path, &|_| {}).unwrap();
+    assert_eq!(summary(&host.sync(&project)), ["install 0"]);
+    assert!(host.take_pending().is_empty());
+}
