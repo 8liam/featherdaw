@@ -43,6 +43,8 @@ impl ParamEditor {
             Readout::Pitch(reading) => tuner_panel(reading, colors),
             Readout::Correction(reading) => correction_panel(self.key, config, reading, colors),
             Readout::Gain(gain) => gain_row(gain, colors),
+            // Slackline draws its playheads on its own curve editor.
+            Readout::Slots(_) => div().into_any_element(),
         }
     }
 }

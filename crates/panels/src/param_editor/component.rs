@@ -63,6 +63,7 @@ impl ParamEditor {
             visual: None,
             prism: PrismState::default(),
             slicer: Default::default(),
+            slackline: Default::default(),
             refresh: None,
             analyzer_refresh: None,
             _subscriptions: [
@@ -144,6 +145,7 @@ impl Render for ParamEditor {
         let browser = self.browser_panel(colors, cx);
         let sampler = self.sampler_row(&config, colors, cx);
         let slicer = self.slicer_rows(&config, colors, cx);
+        let slackline = self.slackline_rows(&config, colors, cx);
         let pads = self.pads_row(&config, cx);
         let atlas = self.atlas_rows(&config, cx);
         // Prism shows its files on a page of its own editor.
@@ -161,6 +163,7 @@ impl Render for ParamEditor {
             .children(browser)
             .children(sampler)
             .children(slicer)
+            .children(slackline)
             .children(pads)
             .children(atlas)
             .children(wavetables)

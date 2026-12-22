@@ -1568,7 +1568,7 @@ fn stutter_pattern_reaches_the_store(cx: &mut TestAppContext) {
         slot,
         pattern: 2,
         volume: None,
-        time: Some(time.clone()),
+        time: Some(time.iter().map(|point| point.to_vec()).collect()),
     });
     let replies = exchange(&server, &queue, vec![hello(), request(3, draw)], cx);
     ok(&replies[1]);

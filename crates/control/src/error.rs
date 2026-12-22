@@ -298,16 +298,25 @@ pub enum Invalid {
     /// Impulse stretch outside its range or not finite.
     #[error("stretch {0} is outside {min}..={max}", min = studio_plugin::builtin::STRETCH_RANGE.0, max = studio_plugin::builtin::STRETCH_RANGE.1)]
     Stretch(f64),
-    /// The effect slot does not hold Reelcut.
-    #[error("effect slot holds {0}, not {STUTTER_ID}", STUTTER_ID = studio_plugin::builtin::STUTTER_ID)]
+    /// The effect slot holds neither Reelcut nor Slackline.
+    #[error(
+        "effect slot holds {0}, not {STUTTER_ID} or {SLACKLINE_ID}",
+        STUTTER_ID = studio_plugin::builtin::STUTTER_ID,
+        SLACKLINE_ID = studio_plugin::builtin::SLACKLINE_ID
+    )]
     NotAStutter(String),
-    /// A Reelcut pattern number outside 1 to 16.
-    #[error("pattern {0} is outside 1..={max}", max = studio_plugin::builtin::STUTTER_PATTERNS)]
-    StutterPattern(u8),
+    /// A pattern number outside the effect's patterns.
+    #[error("pattern {pattern} is outside 1..={max}")]
+    StutterPattern {
+        /// The number given.
+        pattern: u8,
+        /// Patterns the effect has.
+        max: usize,
+    },
     /// A pattern change with no curve.
     #[error("give volume, time or both")]
     NoStutterChange,
-    /// A Reelcut curve that cannot be drawn.
+    /// A curve that cannot be drawn.
     #[error("{lane} curve: {problem}")]
     StutterCurve {
         /// Which curve.

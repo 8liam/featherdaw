@@ -1265,6 +1265,17 @@ fn stutter_pattern_reaches_the_app_as_a_command() {
         json!({"slot": slot, "pattern": 3, "volume": [[0, 1], [1, 0]], "time": [[0, 0], [1, 0.5]]}),
     );
     assert!(drawn["state"]["params"].is_array(), "{drawn}");
+    let slackline = client.call(
+        "add_effect",
+        json!({"track": 1, "processor": "openstudio.slackline"}),
+    )["slot"]
+        .as_u64()
+        .unwrap();
+    let drawn = client.call(
+        "set_stutter_pattern",
+        json!({"slot": slackline, "pattern": 36, "time": [[0, 1], [1, 0.5, 0.3]]}),
+    );
+    assert_eq!(drawn["state"]["owner"]["slot"], slackline, "{drawn}");
     let error = client
         .try_call("set_stutter_pattern", json!({"slot": slot, "pattern": 3}))
         .unwrap_err();

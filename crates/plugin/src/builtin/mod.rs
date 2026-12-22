@@ -65,6 +65,7 @@ mod sampler;
 mod segments;
 mod shift;
 mod shimmer;
+pub mod slackline;
 mod slicer;
 mod soft_clipper;
 mod spring;
@@ -148,6 +149,7 @@ pub use rotary::ROTARY_ID;
 pub use sampler::{SAMPLER_ID, sample_blob, sample_file, sample_name};
 pub use shift::SHIFT_ID;
 pub use shimmer::SHIMMER_ID;
+pub use slackline::SLACKLINE_ID;
 pub use slicer::{
     MAX_SLICES, SLICER_BASE_KEY, SLICER_ID, SlicerLoop, move_slice_params, slice_sources,
     slicer_base_key,
@@ -240,6 +242,7 @@ pub fn factories() -> Vec<Arc<dyn ProcessorFactory>> {
         Arc::new(stereo::factory()),
         Arc::new(shift::factory()),
         Arc::new(stutter::factory()),
+        Arc::new(slackline::factory()),
         Arc::new(multiband::factory()),
         Arc::new(trisquash::factory()),
         Arc::new(maximizer::factory()),
@@ -278,6 +281,7 @@ pub fn layout_spec(processor: &str) -> Option<LayoutSpec> {
         REVERB_ID => reverb::layout(),
         SHIFT_ID => shift::layout(),
         STUTTER_ID => stutter::layout(),
+        SLACKLINE_ID => slackline::layout(),
         STACK_ID => stack::layout(),
         MULTIBAND_ID => multiband::layout(),
         MAXIMIZER_ID => maximizer::layout(),

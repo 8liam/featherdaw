@@ -474,7 +474,11 @@ const MIX: &[VariantSpec] = &[
         "set_stutter_pattern",
         "Draw pattern 1-16 of an openstudio.stutter (Reelcut) slot: volume (gain) and/or time \
          (read position: diagonal plays straight, flatter slows, falling reverses, a step down \
-         repeats), each 2-64 [x, y] points 0 to 1, x never falling. Pattern param picks it.",
+         repeats), each 2-64 [x, y] points 0 to 1, x never falling. Pattern param picks it. On \
+         openstudio.slackline: slot 1-36 of each bank (Time slot, Volume slot params), points may \
+         add a tension (-1 to 1) for the segment ending there, and time y is how live playback is: \
+         1 is live, 0 a cycle late, flat plays normally, falling 1 per cycle stops, faster \
+         reverses.",
         Effect::Edit,
     ),
     (
