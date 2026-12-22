@@ -137,6 +137,12 @@ impl Layout {
 pub(super) struct Model {
     pub(super) items: Vec<Item>,
     pub(super) spans: Spans,
+    /// The later passes of a looped piano roll channel: copies of its notes
+    /// that play but cannot be edited, sorted by start.
+    pub(super) repeats: Vec<Item>,
+    pub(super) repeat_spans: Spans,
+    /// How often the piano roll channel's lane repeats in the pattern.
+    pub(super) lane_loop: Option<Tick>,
     /// Other channels' notes in the piano roll pattern, sorted by start.
     pub(super) ghosts: Vec<Item>,
     pub(super) ghost_spans: Spans,

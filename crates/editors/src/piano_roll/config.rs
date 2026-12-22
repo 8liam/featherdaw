@@ -32,6 +32,8 @@ pub(crate) const SCALE_ROOT_ALPHA: f32 = 0.10;
 
 /// Opacity of other channels' notes.
 pub(crate) const GHOST_ALPHA: f32 = 0.30;
+/// Opacity of the repeats of a looped channel's notes.
+pub(crate) const REPEAT_ALPHA: f32 = 0.35;
 pub(crate) const GHOST_BUTTON_ID: &str = "piano-ghosts";
 pub(crate) const GHOST_TOOLTIP: &str = "Ghost notes";
 
