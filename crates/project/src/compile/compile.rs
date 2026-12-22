@@ -14,8 +14,7 @@ use studio_core::{
     SamplePool, TempoMap, Tick,
 };
 
-use studio_core::rack::{channel_steps, swung_start};
-use studio_core::time::step_to_tick;
+use studio_core::rack::{channel_loop, loop_starts, played_start};
 
 use super::automation::{compile_automation, compile_controllers};
 use super::stretch_cache;
@@ -82,21 +81,13 @@ pub fn compile_song(project: &Project, pool: &SamplePool, slots: &ProcessorSlots
                 let Some(players) = players.get(&lane.channel) else {
                     continue;
                 };
-                let lane_loop = lane_loop_ticks(project, lane.channel, length);
+                let lane_loop = project
+                    .channel(lane.channel)
+                    .and_then(|channel| channel_loop(channel, length));
                 for note in &lane.notes {
                     if note.muted {
                         continue;
                     }
-                    // A channel shorter than the pattern repeats its first
-                    // steps; notes past its loop stay silent.
-                    let offsets: Vec<Tick> = match lane_loop {
-                        None => vec![Tick::ZERO],
-                        Some(every) if note.start < every => (0..)
-                            .map(|n: u64| Tick(every.0.saturating_mul(n)))
-                            .take_while(|at| note.start.saturating_add(*at) < length)
-                            .collect(),
-                        Some(_) => Vec::new(),
-                    };
                     let velocity = if note.expr.accent {
                         (note.velocity + ACCENT_VELOCITY_BOOST).min(1.0)
                     } else {
@@ -113,18 +104,18 @@ pub fn compile_song(project: &Project, pool: &SamplePool, slots: &ProcessorSlots
                         });
                         curves.len() as u32 - 1
                     });
-                    for offset in offsets {
-                        let start = note.start.saturating_add(offset);
+                    // A channel shorter than the pattern repeats its first
+                    // steps; notes past its loop stay silent.
+                    for start in loop_starts(note.start, lane_loop, length) {
                         for &channel in players {
-                            // Each player follows its own share of the swing.
-                            let mix = project
+                            // Each player follows its own share of the swing
+                            // and its own time shift.
+                            let voice = project
                                 .channels
                                 .get(channel as usize)
-                                .map_or(0.0, |player| player.voice.clamped().swing_mix);
-                            let swung = swung_start(start, project.swing * mix);
+                                .map_or_else(Default::default, |player| player.voice);
                             notes.push(RenderNote {
-                                // Swing never pushes a step out of the loop.
-                                start: if swung < length { swung } else { start },
+                                start: played_start(start, project.swing, voice, length),
                                 length: note.length,
                                 channel,
                                 key: note.key,
@@ -232,21 +223,6 @@ fn sort_curves(curves: &mut [RenderCurve], patterns: &mut [RenderPattern]) {
     for note in patterns.iter_mut().flat_map(|pattern| &mut pattern.notes) {
         note.curve = note.curve.map(|index| places[index as usize]);
     }
-}
-
-/// How often a channel's lane repeats in a pattern `length` long: its loop
-/// length when it sets one shorter than the pattern.
-fn lane_loop_ticks(project: &Project, channel: ChannelId, length: Tick) -> Option<Tick> {
-    let channel = project.channel(channel)?;
-    channel.loop_steps?;
-    let pattern = u32::try_from(
-        length
-            .0
-            .div_ceil(studio_core::time::ticks_per_step().0.max(1)),
-    )
-    .unwrap_or(u32::MAX);
-    let every = step_to_tick(u64::from(channel_steps(channel, pattern)));
-    (every < length && every > Tick::ZERO).then_some(every)
 }
 
 /// Prepared audio frames per sample frame, in parts per million.

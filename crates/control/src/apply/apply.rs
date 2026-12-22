@@ -413,6 +413,7 @@ fn build(
             transform,
             key,
         } => rack::transform(project, pattern, channel, transform, key),
+        Command::RenameChannelGroup { group, name } => rack::rename_group(project, &group, name),
         Command::AssignFreeMixerTrack { channel } => rack::assign_free_track(project, channel),
         Command::ImportMidi {
             path,
@@ -592,6 +593,7 @@ fn label_of(command: &Command) -> &'static str {
         Command::MoveChannel { .. } => labels::MOVE_CHANNEL,
         Command::FillSteps { .. } => labels::FILL_STEPS,
         Command::TransformSteps { .. } => labels::TRANSFORM_STEPS,
+        Command::RenameChannelGroup { .. } => labels::RENAME_CHANNEL_GROUP,
         Command::AssignFreeMixerTrack { .. } => labels::ASSIGN_FREE_MIXER_TRACK,
         Command::ImportMidi { .. } => labels::IMPORT_MIDI,
         Command::LinkController { .. } => labels::LINK_CONTROLLER,
