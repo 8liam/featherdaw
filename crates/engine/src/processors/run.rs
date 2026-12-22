@@ -45,7 +45,7 @@ fn is_note(kind: &EventKind) -> bool {
 }
 
 /// Reads a processor's latency again after a parameter change, such as a
-/// lookahead. Returns whether it changed.
+/// lookahead, or when it says it changed. Returns whether it changed.
 fn refresh_latency(installed: &mut Installed) -> bool {
     let processor = &installed.processor.0;
     let latency = guarded(installed.realtime_safe, || processor.latency());
@@ -77,8 +77,8 @@ impl ProcessorRack {
     }
 
     /// Processes one slot from `inputs` into `outputs` with its queued events.
-    /// An instrument's note events are also forwarded to its channel's note
-    /// target; an effect that accepts notes gets those forwarded to its
+    /// An instrument's note events, or the ones it sends out itself, are also
+    /// forwarded to its channel's note target; an effect that accepts notes gets those forwarded to its
     /// track, on their frames. A key reaches an effect only if it has a
     /// sidechain input. Returns false when the slot is empty.
     fn run(&mut self, slot: u32, frames: usize, role: Role) -> bool {
@@ -96,24 +96,14 @@ impl ProcessorRack {
         }
         self.pending.retain(|(target, _)| *target != slot);
         self.slot_events[slot as usize].queued = 0;
-        match role {
-            Role::Instrument {
-                forward: Some(track),
-            } => {
-                for event in self.events.as_slice() {
-                    if is_note(&event.kind) {
-                        forward(&mut self.forwarded, &mut self.dropped, track, *event);
-                    }
+        if let Role::Effect { track, .. } = role
+            && installed.accepts_notes
+        {
+            for (to, event) in &self.forwarded {
+                if *to == track && !self.events.push(*event) {
+                    self.dropped = self.dropped.saturating_add(1);
                 }
             }
-            Role::Effect { track, .. } if installed.accepts_notes => {
-                for (to, event) in &self.forwarded {
-                    if *to == track && !self.events.push(*event) {
-                        self.dropped = self.dropped.saturating_add(1);
-                    }
-                }
-            }
-            _ => {}
         }
         let (effect, keyed) = match role {
             Role::Instrument { .. } => (false, false),
@@ -143,11 +133,23 @@ impl ProcessorRack {
         }
         guarded(installed.realtime_safe, || processor.process(&mut block));
         self.missed_deadline |= processor.missed_deadline();
-        let changed = self
-            .events
-            .as_slice()
-            .iter()
-            .any(|event| matches!(event.kind, EventKind::Param { .. }));
+        if let Role::Instrument {
+            forward: Some(track),
+        } = role
+        {
+            let notes = processor.note_output();
+            for event in notes.unwrap_or(self.events.as_slice()) {
+                if is_note(&event.kind) {
+                    forward(&mut self.forwarded, &mut self.dropped, track, *event);
+                }
+            }
+        }
+        let changed = processor.take_latency_change()
+            || self
+                .events
+                .as_slice()
+                .iter()
+                .any(|event| matches!(event.kind, EventKind::Param { .. }));
         if changed && refresh_latency(installed) {
             self.revision = self.revision.wrapping_add(1);
         }

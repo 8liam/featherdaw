@@ -239,22 +239,13 @@ fn session(command: SessionCommand, cx: &mut App) -> Handled {
 /// save does, since the project's copy can lag behind.
 fn save_preset(key: ProcessorKey, name: &str, tags: &[String], cx: &mut App) -> Reply {
     let app = AppState::global(cx);
-    let mut config = app
-        .project
-        .read(cx)
-        .project()
-        .processor(key)
-        .cloned()
+    let (project, engine) = (app.project.clone(), app.engine.clone());
+    let config = engine
+        .update(cx, |engine, cx| {
+            let project = project.read(cx).project();
+            engine.processors_mut().live_config(project, key)
+        })
         .ok_or_else(|| wire(EditError::NoProcessor(key).into()))?;
-    let engine = app.engine.clone();
-    if let Some(blob) = engine.update(cx, |engine, _| {
-        engine
-            .processors_mut()
-            .controller_mut(key)
-            .and_then(|controller| controller.save_blob())
-    }) {
-        config.state.blob = blob;
-    }
     save_user_preset(config, name, tags).map_err(wire)
 }
 

@@ -1,7 +1,13 @@
 //! Plugin delay compensation across inserts, buses and sends.
 
+use crate::config::MAX_BLOCK_FRAMES;
 use studio_core::{EngineCommand, ProcessorBox, RenderEffect, RenderSend, RenderSong};
-use studio_plugin::{EventKind, ParamId, ProcessBlock, ProcessSetup, Processor};
+use studio_plugin::builtin::{COMPRESSOR_ID, WEAVE_ID};
+use studio_plugin::chain::{CableEnds, Chain, NodeId};
+use studio_plugin::{
+    EventKind, ParamId, ProcessBlock, ProcessSetup, Processor, ProcessorConfig, ProcessorId,
+    Registry,
+};
 
 use super::fixture::{LEVEL, RATE, Rig, channel, note, song, track};
 use super::processors::install;
@@ -405,4 +411,43 @@ fn the_dry_half_of_a_latent_effect_waits_for_the_wet_half() {
     for (frame, sample) in out.iter().enumerate().skip(DELAY) {
         assert!((sample - 2.0 * note).abs() < 1e-5, "{frame}: {sample}");
     }
+}
+
+#[test]
+fn a_chain_rewired_live_moves_the_compensation() {
+    let compressor = |lookahead_ms: f64| {
+        let mut config = ProcessorConfig::new(ProcessorId::new(COMPRESSOR_ID));
+        // Threshold 0 dB, ratio 1: it only delays.
+        for (id, value) in [(0, 0.0), (1, 1.0), (6, lookahead_ms)] {
+            config.state.set_param(ParamId(id), Some(value));
+        }
+        config
+    };
+    let mut chain = Chain::through();
+    let mut config = ProcessorConfig::new(ProcessorId::new(WEAVE_ID));
+    let registry = Registry::with_builtins();
+    let setup = ProcessSetup {
+        sample_rate: RATE,
+        max_block_frames: MAX_BLOCK_FRAMES,
+    };
+    let mut made = registry.instantiate(&config, &setup).unwrap();
+    let mut rig = Rig::new(latent_song());
+    install(&mut rig, 10, ProcessorBox(made.processor));
+    rig.left(256);
+    // The dry path is joined by one that is 2 ms late.
+    let late = chain.add_plugin(compressor(2.0), [0.0; 2]).unwrap();
+    for (from, to) in [(NodeId::INPUT, late), (late, NodeId::OUTPUT)] {
+        chain.connect(CableEnds::audio(from, to), 0.0).unwrap();
+    }
+    config.state.chain = Some(Box::new(chain));
+    let controller = made.controller.chain_mut().unwrap();
+    assert!(controller.update(&registry, &config.state));
+    rig.left(2_048);
+    rig.send(EngineCommand::Play);
+    let out = rig.left(1_000);
+    let wait = RATE as usize / 500;
+    let note = LEVEL * std::f32::consts::FRAC_1_SQRT_2;
+    assert!(out[..wait].iter().all(|sample| *sample == 0.0));
+    // Insert 2 plays twice as loud, the four other paths as they were.
+    assert!((out[wait] - 7.0 * note).abs() < 1e-4, "{}", out[wait]);
 }

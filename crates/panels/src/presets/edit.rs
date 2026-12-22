@@ -16,23 +16,13 @@ use super::config::*;
 /// since the project's copy can lag behind.
 pub(crate) fn live_config(key: ProcessorKey, cx: &mut App) -> Result<ProcessorConfig, String> {
     let app = AppState::global(cx);
-    let mut config = app
-        .project
-        .read(cx)
-        .project()
-        .processor(key)
-        .cloned()
-        .ok_or(REMOVED)?;
-    let engine = app.engine.clone();
-    if let Some(blob) = engine.update(cx, |engine, _| {
-        engine
-            .processors_mut()
-            .controller_mut(key)
-            .and_then(|controller| controller.save_blob())
-    }) {
-        config.state.blob = blob;
-    }
-    Ok(config)
+    let (project, engine) = (app.project.clone(), app.engine.clone());
+    engine
+        .update(cx, |engine, cx| {
+            let project = project.read(cx).project();
+            engine.processors_mut().live_config(project, key)
+        })
+        .ok_or_else(|| REMOVED.to_owned())
 }
 
 /// Replaces the processor of `key` with `config`, as one undo step named

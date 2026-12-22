@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use studio_core::{Channel, ChannelKind, EffectSlot, Project, SampleRef};
 use studio_plugin::builtin::{
     ATLAS_ID, AtlasPatch, AtlasState, CONVOLVER_ID, ImpulseSettings, PRISM_ID, PrismWavetables,
-    SAMPLER_ID, WAVETABLE_ID,
+    SAMPLER_ID, WAVETABLE_ID, WEAVE_ID,
 };
 use studio_plugin::{ProcessorConfig, ProcessorId, StateBlob};
 use zip::ZipArchive;
@@ -369,4 +369,24 @@ fn wavetable_refs_cover_each_oscillator() {
     let moved = blob(count - 1);
     assert_eq!(moved.a, Some(moved_path("shared.wav")));
     assert_eq!(moved.b, moved.a);
+}
+
+#[test]
+fn files_of_plugins_inside_a_chain_are_found_and_moved() {
+    let mut project = Project::new_default();
+    let mut config = ProcessorConfig::new(ProcessorId::new(WEAVE_ID));
+    let sampler = processor(SAMPLER_ID, StateBlob(b"/lib/kick.wav".to_vec()));
+    let chain = config.state.chain.as_mut().unwrap();
+    let node = chain.add_plugin(sampler, [0.0; 2]).unwrap();
+    let slot = project.allocate_effect_slot_id();
+    project.mixer.tracks[1]
+        .effects
+        .push(EffectSlot::new(slot, config));
+    assert_eq!(refs(&project), [PathBuf::from("/lib/kick.wav")]);
+    map_file_refs(&mut project, |_, _| Some(PathBuf::from("/new/kick.wav")));
+    let key = studio_core::ProcessorKey::EffectNode { slot, node };
+    assert_eq!(
+        project.processor(key).unwrap().state.blob.0,
+        b"/new/kick.wav"
+    );
 }

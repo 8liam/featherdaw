@@ -315,6 +315,12 @@ pub fn check_plugins(host: &ProcessorHost) -> Result<(), ControlError> {
     let owner = match key {
         ProcessorKey::Channel(id) => format!("channel {}", id.0),
         ProcessorKey::Effect(id) => format!("effect slot {}", id.0),
+        ProcessorKey::ChannelNode { channel, node } => {
+            format!("node {} of channel {}", node.0, channel.0)
+        }
+        ProcessorKey::EffectNode { slot, node } => {
+            format!("node {} of effect slot {}", node.0, slot.0)
+        }
     };
     Err(ControlError::PluginCrashed { owner, reason })
 }

@@ -342,8 +342,8 @@ pub(crate) fn change_scope(edit: &Edit) -> ChangeScope {
         Edit::SetProcessorParam { target, .. }
         | Edit::SetProcessor { target, .. }
         | Edit::SetProcessorSandbox { target, .. } => match target {
-            ProcessorKey::Channel(_) => ChangeScope::Channels,
-            ProcessorKey::Effect(_) => ChangeScope::Mixer,
+            ProcessorKey::Channel(_) | ProcessorKey::ChannelNode { .. } => ChangeScope::Channels,
+            ProcessorKey::Effect(_) | ProcessorKey::EffectNode { .. } => ChangeScope::Mixer,
         },
         Edit::SetTempo { .. } | Edit::SetTimeSignature { .. } => ChangeScope::Tempo,
         Edit::SetSwing { .. } => ChangeScope::Patterns,

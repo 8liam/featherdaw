@@ -55,6 +55,11 @@ pub(crate) fn map_file_refs(
 type Visit<'a> = dyn FnMut(&Path, FileKind) -> Option<PathBuf> + 'a;
 
 fn map_processor(processor: &mut ProcessorConfig, visit: &mut Visit<'_>) {
+    if let Some(chain) = &mut processor.state.chain {
+        for (_, node) in chain.processors_mut() {
+            map_processor(node, visit);
+        }
+    }
     let blob = &processor.state.blob;
     let rewritten = match processor.processor.as_str() {
         SAMPLER_ID => map_text(blob, visit),
