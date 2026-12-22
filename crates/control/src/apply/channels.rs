@@ -11,7 +11,7 @@ use studio_plugin::builtin::{
     ATLAS_ID, ATLAS_LAYERS, AtlasPatch, AtlasState, check_atlas_patch, check_wavetable,
     imports_wavetables, sample_blob, set_wavetable,
 };
-use studio_plugin::{PluginError, ProcessorConfig, ProcessorId, ProcessorState, builtin_name};
+use studio_plugin::{PluginError, ProcessorConfig, ProcessorId, builtin_name};
 
 use super::presets;
 use super::samples::{check_patch_path, sample_for};

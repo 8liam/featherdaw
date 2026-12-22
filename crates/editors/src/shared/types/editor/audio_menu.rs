@@ -9,8 +9,8 @@ use gpui::{Context, WeakEntity, Window};
 use studio_core::time::ticks_per_bar;
 use studio_core::{
     AudioClipParams, Bpm, CLIP_GAIN_MILLIBELS_MAX, CLIP_GAIN_MILLIBELS_MIN, CLIP_PITCH_CENTS_MAX,
-    CLIP_PITCH_CENTS_MIN, ChannelKind, Clip, ClipId, ClipSource, ClipStretch, FadeCurve,
-    SECONDS_PER_MINUTE, SampleBuffer, SampleTarget, StretchMode, Tick, TimeSignature, clip_file,
+    CLIP_PITCH_CENTS_MIN, ChannelKind, Clip, ClipSource, ClipStretch, FadeCurve,
+    SECONDS_PER_MINUTE, SampleBuffer, SampleTarget, StretchMode, Tick, TimeSignature,
     target_sample,
 };
 use studio_media::pitch::clip_voice;
@@ -213,13 +213,6 @@ fn open_in_pitch_editor(item: &Item, cx: &mut gpui::App) {
             state.open_pitch_editor(PitchSource { path, clip }, cx);
         });
     }
-}
-
-/// The file an audio clip plays.
-fn clip_path(clip: ClipId, cx: &gpui::App) -> Option<std::path::PathBuf> {
-    let project = AppState::global(cx).project.read(cx).project();
-    let (_, path) = clip_file(project, clip).ok()?;
-    Some(path.to_path_buf())
 }
 
 /// One clip menu stretch or pitch entry.

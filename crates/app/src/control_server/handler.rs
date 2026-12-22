@@ -8,14 +8,14 @@ use gpui::App;
 use studio_control::{
     Applied, AudioEditSpec, AudioProbes, BouncePatternSpec, ChopAudioSpec, ConsolidateSpec,
     ControlError, CrashedPluginView, EngineHealth, GhostNotesView, Library, LiveCommand, PanelSpec,
-    PatternEditorSpec, PitchJob, PitchSpec, PlayModeSpec, PluginsView, ProcessorOwner, PunchModeSpec, PunchSpec,
-    RecordFilterView, RenderSettings, RequestPayload, ResampleSpec, Response, SessionCommand,
-    SessionStatus, StemSettings, ThemeSpec, ThemeView, UiView, WireError, amplitude_db,
-    analyze_audio, apply_batch_probed, apply_probed, check_processors, check_sample_path,
-    edit_audio_file, edit_preset, effect_meters_readout, explain, export_midi, export_package,
-    fill_current_points, hosted_plugin, import_flp, list_templates, new_project, pending_resynthesis, plan_chop, query,
-    query_catalog, query_library, render_wav, save_template, save_user_preset, template_project,
-    unpack_package, visualizer_readout,
+    PatternEditorSpec, PitchJob, PitchSpec, PlayModeSpec, PluginsView, ProcessorOwner,
+    PunchModeSpec, PunchSpec, RecordFilterView, RenderSettings, RequestPayload, ResampleSpec,
+    Response, SessionCommand, SessionStatus, StemSettings, ThemeSpec, ThemeView, UiView, WireError,
+    amplitude_db, analyze_audio, apply_batch_probed, apply_probed, check_processors,
+    check_sample_path, edit_audio_file, edit_preset, effect_meters_readout, explain, export_midi,
+    export_package, fill_current_points, hosted_plugin, import_flp, list_templates, new_project,
+    pending_resynthesis, plan_chop, query, query_catalog, query_library, render_wav, save_template,
+    save_user_preset, template_project, unpack_package, visualizer_readout,
 };
 use studio_core::{
     EditError, EngineCommand, PanelKind, PlayMode, ProcessorKey, Project, ThemeChoice, Tick,

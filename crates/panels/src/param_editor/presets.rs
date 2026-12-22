@@ -280,7 +280,11 @@ impl ParamEditor {
                     let workspace = AppState::global(cx).workspace.clone();
                     let target = match key {
                         ProcessorKey::Channel(channel) => Some(SampleTarget::Channel(channel)),
-                        ProcessorKey::Effect(_) => None,
+                        // A slot or a plugin inside a chain has no
+                        // sample of its own to point at the result.
+                        ProcessorKey::Effect(_)
+                        | ProcessorKey::ChannelNode { .. }
+                        | ProcessorKey::EffectNode { .. } => None,
                     };
                     workspace.update(cx, |state, cx| {
                         state.open_audio_editor(path.clone(), target, cx);

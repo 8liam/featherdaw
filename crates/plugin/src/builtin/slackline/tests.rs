@@ -36,6 +36,7 @@ fn loaded(bank: &SlacklineBank, params: &[(u32, f64)]) -> (Rig, Box<dyn Controll
     let mut state = ProcessorState {
         params: Vec::new(),
         blob: bank.to_blob(),
+        chain: None,
     };
     for (id, value) in params {
         state.set_param(ParamId(*id), Some(*value));

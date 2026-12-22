@@ -647,7 +647,7 @@ fn pitch_edits_render_beside_the_source_and_swap_one_clip() {
     let mut spec = pitch(PitchOpSpec::Render, Some(clip), None);
     assert!(matches!(
         edit_pitch(&mut session, spec.clone()),
-        Err(ControlError::NoPath)
+        Err(ControlError::NoRenderDir)
     ));
     spec.dir = Some(out.clone());
     let refused = edit_pitch(&mut session, spec.clone()).unwrap_err();

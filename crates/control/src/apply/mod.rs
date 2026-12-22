@@ -28,12 +28,12 @@ pub use apply::{
 };
 pub(crate) use apply::{apply_edits, merge_undo};
 pub(crate) use automation::current_points;
+pub(crate) use chain::{chain, step as chain_step};
 pub(crate) use config::slicing;
 pub use kits::pending_resynthesis;
-pub(crate) use chain::{chain, step as chain_step};
 pub(crate) use mixer::impulse_config;
-pub(crate) use playlist::sample_rate_of;
 pub(crate) use note_tools::scale_kind;
+pub(crate) use playlist::sample_rate_of;
 pub(crate) use sampler::owner_config;
 pub(crate) use samples::check_patch_path;
 pub use samples::check_sample_path;

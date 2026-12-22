@@ -12,7 +12,7 @@ use studio_plugin::builtin::{
     slackline::{self, Lane, SlacklineBank},
     stutter_curve_problem,
 };
-use studio_plugin::{ParamId, ProcessorConfig, ProcessorId, ProcessorState, StateBlob};
+use studio_plugin::{ParamId, ProcessorConfig, ProcessorId, StateBlob};
 
 use super::sampler::{conversion, owner_config};
 use super::samples::check_sample_path;

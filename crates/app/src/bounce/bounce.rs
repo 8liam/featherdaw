@@ -6,7 +6,6 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use gpui::{App, Task};
-use studio_control::config::{CONSOLIDATE_DIR, CONSOLIDATE_LABEL};
 use studio_control::{
     Applied, Bounce, ControlError, Rendered, ResampleSpec, Response, TailSpec, check_plugins,
     consolidate_options, plan_consolidation, plan_resample, render_song_file,
@@ -102,8 +101,7 @@ fn render_and_place<B: Bounce>(
             while cx.update(|cx| engine.read(cx).analyzing()) {
                 cx.background_executor().timer(ANALYSIS_POLL).await;
             }
-            cx.update(|cx| render_and_place(plan, dir, tail, cx))
-                .await
+            cx.update(|cx| render_and_place(plan, dir, tail, cx)).await
         });
     }
     let store = app.project.clone();
