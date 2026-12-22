@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use serde::Serialize;
 use serde::de::DeserializeOwned;
-use serde_json::Value;
+use serde_json::{Value, json as json_value};
 use studio_control::{RequestPayload, Response, SessionCommand};
 use studio_core::Project;
 use studio_mixassist::config::tools::{MIX_ANALYZE, MIX_APPLY, SET_BUILD, SET_PLAN, SET_RENDER};
@@ -20,13 +20,26 @@ use studio_mixassist::{
 use studio_plugin::Registry;
 
 use super::registry::{
-    Effect, ToolRegistry, ToolResult, object_schema, parse, strip_def_descriptions,
+    Effect, ToolRegistry, ToolResult, object_schema, parse, replace_def, strip_def_descriptions,
 };
 use crate::backend::Studio;
 use crate::config::{MIXASSIST_LIVE_HINT, MIXASSIST_PROVIDER, RENDER_EXTENSION};
 use crate::error::ToolError;
 use crate::extension::ToolProvider;
 use crate::paths::{check_in_library, check_output};
+
+/// Name of `Command` in the `$defs` of `mix_apply_suggestions`.
+const COMMAND_DEF: &str = "Command";
+
+/// A command as a planner returned it: an object with its `op`. Parsing
+/// still checks every field.
+fn planned_command_schema() -> Value {
+    json_value!({
+        "type": "object",
+        "properties": {"op": {"type": "string"}},
+        "required": ["op"]
+    })
+}
 
 /// The mix assistant and set builder as MCP tools.
 pub struct MixAssistTools;
@@ -47,9 +60,10 @@ impl ToolProvider for MixAssistTools {
                 continue;
             };
             let mut schema = object_schema(spec.input_schema);
-            // Its plan's commands are the command tools' arguments, which
-            // those tools already describe.
+            // The client passes back a planner's commands, which `apply_batch`
+            // spells out; repeating them doubles the tool list's largest schema.
             if spec.name == MIX_APPLY {
+                replace_def(&mut schema, COMMAND_DEF, planned_command_schema());
                 strip_def_descriptions(&mut schema);
             }
             registry.add_raw(
