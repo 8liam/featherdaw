@@ -1,23 +1,21 @@
-//! Wavetable's editor: the oscillators with their current frame drawn, the
-//! filter response and both envelopes, then the LFO shapes and the matrix
-//! as a grid of source, destination and amount rows.
+//! Wavetable's editor: the oscillators with their tables drawn as stacks of
+//! frames, the filter responses and envelopes, then the LFO shapes and the
+//! matrix as a grid of source, destination and amount rows.
 
 use std::f64::consts::TAU;
 
 use super::config::*;
 use super::params::*;
-use super::tables::{frame_position, tables};
+use super::preview;
 use crate::builtin::dsp::Coeffs;
 use crate::layout::{
-    CurvePoints, LayoutSpec, LayoutWidth, SectionSpec, ValueOf, adsr, curve, envelope, param,
-    slider,
+    CurvePoints, FramesFn, LayoutSpec, LayoutWidth, SectionSpec, ValueOf, adsr, curve, envelope,
+    frames, param, slider,
 };
 use crate::param::ParamId;
 
 /// Points across each drawn curve.
 const CURVE_POINTS: usize = 128;
-/// The band-limited copy drawn: smooth, yet every edge still shows.
-const DRAW_LEVEL: usize = 2;
 /// The filter response span, and the rate it is drawn at.
 const RESPONSE_HZ: (f64, f64) = (20.0, 20_000.0);
 const RESPONSE_DB: (f64, f64) = (-36.0, 18.0);
@@ -32,20 +30,6 @@ fn read(value: ValueOf<'_>, id: usize) -> f64 {
 /// Maps a -1 to 1 level into the 0 to 1 curve box.
 fn level_y(level: f64) -> f32 {
     (0.5 + 0.5 * level).clamp(0.0, 1.0) as f32
-}
-
-/// The frame oscillator `O` plays now, at its position.
-fn frame_curve<const O: usize>(value: ValueOf<'_>) -> CurvePoints {
-    let table = (read(value, osc(O, OSC_TABLE)).round() as usize).min(TABLE_COUNT - 1);
-    let (first, mix) = frame_position(read(value, osc(O, OSC_POSITION)));
-    let table = &tables()[table];
-    (0..=CURVE_POINTS)
-        .map(|step| {
-            let x = step as f64 / CURVE_POINTS as f64;
-            let sample = table.read(first, mix, DRAW_LEVEL, x.fract());
-            [x as f32, level_y(f64::from(sample))]
-        })
-        .collect()
 }
 
 /// One cycle of LFO `L`'s shape. The random shape draws as held steps.
@@ -73,12 +57,14 @@ fn lfo_curve<const L: usize>(value: ValueOf<'_>) -> CurvePoints {
         .collect()
 }
 
-/// The filter's response at its cutoff, resonance, mode and slope.
-fn filter_curve(value: ValueOf<'_>) -> CurvePoints {
-    let mode = read(value, FILTER_MODE).round() as usize;
-    let steep = read(value, FILTER_SLOPE).round() as usize == SLOPE_24;
-    let cutoff = read(value, FILTER_CUTOFF);
-    let resonance = read(value, FILTER_RESONANCE).clamp(0.0, 1.0);
+/// The response of the filter whose block starts at `BASE`: its cutoff,
+/// resonance, mode and slope.
+fn filter_curve<const BASE: usize>(value: ValueOf<'_>) -> CurvePoints {
+    let field = |id: usize| read(value, BASE + id - FILTER_MODE);
+    let mode = field(FILTER_MODE).round() as usize;
+    let steep = field(FILTER_SLOPE).round() as usize == SLOPE_24;
+    let cutoff = field(FILTER_CUTOFF);
+    let resonance = field(FILTER_RESONANCE).clamp(0.0, 1.0);
     let q = DRAW_Q.0 + (DRAW_Q.1 - DRAW_Q.0) * resonance * resonance;
     let coeffs = match mode {
         MODE_HIGH => Coeffs::high_pass(cutoff, q, DRAW_RATE),
@@ -102,8 +88,7 @@ fn filter_curve(value: ValueOf<'_>) -> CurvePoints {
         .collect()
 }
 
-const FRAME_CURVES: [fn(ValueOf<'_>) -> CurvePoints; OSCILLATORS] =
-    [frame_curve::<0>, frame_curve::<1>];
+const FRAMES: [FramesFn; OSCILLATORS] = [preview::frames::<0>, preview::frames::<1>];
 const LFO_CURVES: [fn(ValueOf<'_>) -> CurvePoints; LFOS] = [lfo_curve::<0>, lfo_curve::<1>];
 
 fn oscillator(index: usize) -> SectionSpec {
@@ -112,16 +97,26 @@ fn oscillator(index: usize) -> SectionSpec {
     SectionSpec::new(prefix.trim_end().to_owned())
         .prefix(prefix.clone())
         .enable(field("On"))
-        .row([curve(FRAME_CURVES[index])])
-        .params([field("Table"), field("Position")])
-        .params([field("Octave"), field("Semi"), field("Fine (cents)")])
+        .row([frames(FRAMES[index], index)])
+        .params([
+            field("Table"),
+            field("Imported"),
+            field("Position"),
+            field("Level"),
+        ])
+        .params([field("Warp Mode"), field("Warp"), field("Random Phase")])
+        .params([
+            field("Octave"),
+            field("Semi"),
+            field("Fine (cents)"),
+            field("Pan"),
+        ])
         .params([
             field("Unison"),
             field("Detune (cents)"),
+            field("Blend"),
             field("Spread"),
-            field("Random Phase"),
         ])
-        .row([param(field("Pan")), slider(field("Level"))])
 }
 
 fn lfo(index: usize) -> SectionSpec {
@@ -151,12 +146,19 @@ pub(in crate::builtin) fn layout() -> LayoutSpec {
     let voice = SectionSpec::new("Voice")
         .params(["Voice Mode", "Polyphony", "Glide"])
         .row([param("Velocity"), slider("Level")]);
-    let filter = SectionSpec::new("Filter")
-        .prefix("Filter ")
-        .row([curve(filter_curve)])
-        .params(["Filter Mode", "Filter Slope"])
-        .params(["Filter Cutoff", "Filter Resonance", "Filter Drive"])
-        .params(["Filter Key Track", "Filter Env Amount"]);
+    let filter = |title: &str, draw| {
+        let field = |field: &str| format!("{title} {field}");
+        SectionSpec::new(title.to_owned())
+            .prefix(format!("{title} "))
+            .row([curve(draw)])
+            .params([field("Mode"), field("Slope")])
+            .params([field("Cutoff"), field("Resonance"), field("Drive")])
+            .params([field("Key Track"), field("Env Amount")])
+    };
+    let first = filter("Filter", filter_curve::<FILTER_MODE>);
+    let second = filter("Filter 2", filter_curve::<FILTER_2>)
+        .enable("Filter 2 On")
+        .params(["Filter Routing"]);
     let envelope_section = |title: &str, prefix: &str| {
         SectionSpec::new(title.to_owned())
             .prefix(prefix.to_owned())
@@ -168,9 +170,11 @@ pub(in crate::builtin) fn layout() -> LayoutSpec {
         .tab(
             "Filter",
             vec![
-                filter,
+                first,
+                second,
                 envelope_section("Env 1 (amp)", "Amp "),
                 envelope_section("Env 2", "Env 2 "),
+                envelope_section("Env 3", "Env 3 "),
             ],
         )
         .tab("Mod", vec![lfo(0), lfo(1), matrix()])

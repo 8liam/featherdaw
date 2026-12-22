@@ -321,9 +321,9 @@ pub enum Invalid {
     /// The channel is not an Atlas instrument.
     #[error("channel is not an Atlas instrument (openstudio.atlas)")]
     NotAtlas,
-    /// The channel is not a Prism instrument.
-    #[error("channel is not a Prism instrument (openstudio.prism)")]
-    NotPrism,
+    /// The channel is not a synth that imports wavetables.
+    #[error("channel is not a Prism or Wavetable instrument")]
+    NoWavetables,
     /// A wavetable file that cannot be loaded, with the reason.
     #[error("wavetable could not be loaded: {0}")]
     Wavetable(String),

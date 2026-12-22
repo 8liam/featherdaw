@@ -35,7 +35,7 @@ pub enum ChannelSetting {
     RootKey(u8),
     /// Patch of one layer of an Atlas (`openstudio.atlas`) instrument channel.
     AtlasLayer(AtlasLayerSpec),
-    /// Wavetable file of a Prism (`openstudio.prism`) oscillator.
+    /// Wavetable file of a Prism or Wavetable oscillator.
     PrismWavetable(PrismWavetableSpec),
     /// Cut group, 0 to 99, this channel's notes silence: every channel whose
     /// cut_by is the same group stops. 0 is none.
@@ -92,11 +92,11 @@ pub struct AtlasLayerSpec {
     pub patch: Option<AtlasPatchSpec>,
 }
 
-/// The wavetable file one or both Prism oscillators import.
+/// The wavetable file one or both oscillators of a Prism or Wavetable import.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PrismWavetableSpec {
-    /// Oscillator: a, b or both.
+    /// Oscillator: a (Wavetable: 1), b (2) or both.
     pub oscillator: PrismOscillator,
     /// Audio file inside a library folder (frames of 2048 samples, or one
     /// cycle), which also selects the oscillator's Imported table; null

@@ -1,5 +1,5 @@
 //! Importing wavetables from the user's own audio files, one per
-//! oscillator. The blob stores a UTF-8 path or `pack:/` reference that both
+//! oscillator, for Prism and Wavetable. The blob stores a UTF-8 path or `pack:/` reference that both
 //! oscillators share (the original format, still written when they match),
 //! or a JSON object `{"a": path, "b": path}` when they differ. Every
 //! `FRAME_SIZE` samples of a file are one frame; a file shorter than that is
@@ -22,29 +22,38 @@ use symphonia::core::meta::MetadataOptions;
 
 use serde::{Deserialize, Serialize};
 
-use super::config::{FRAME_SIZE, IMPORTED, MAX_USER_FRAMES, PRISM_ID, USER_TABLE};
-use super::params::{OSC, OSC_TABLE};
-use super::tables::Wavetable;
+use super::{PRISM_ID, WAVETABLE_ID, prism, wavetable};
 use crate::{ParamId, PluginError, ProcessorId, ProcessorState, StateBlob};
+
+/// Oscillators that import their own file: the first two of either synth.
+pub(super) const IMPORTED: usize = 2;
+/// Samples in one frame of a file, the usual single-cycle convention.
+const FRAME_SIZE: usize = 2_048;
+/// Most frames read from a file.
+const MAX_FRAMES: usize = 256;
+
+/// Single cycles of `FRAME_SIZE` samples each, one per frame of a file.
+pub(super) type Cycles = Vec<Vec<f64>>;
 
 /// Shown while no file is imported.
 const NO_FILE: &str = "No wavetable imported";
 /// First byte of the per-oscillator form. No path starts with it.
 const OBJECT_START: u8 = b'{';
 
-/// The wavetable file each Prism oscillator imports, A then B.
+/// The wavetable file each oscillator of Prism (A then B) or Wavetable (1
+/// then 2) imports.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PrismWavetables {
-    /// Oscillator A's file: a path or `pack:/` reference.
+    /// The first oscillator's file: a path or `pack:/` reference.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub a: Option<String>,
-    /// Oscillator B's file.
+    /// The second oscillator's file.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub b: Option<String>,
 }
 
 impl PrismWavetables {
-    /// Reads a Prism blob: empty, one shared path, or the per-oscillator object.
+    /// Reads a blob: empty, one shared path, or the per-oscillator object.
     pub fn from_blob(blob: &StateBlob) -> Result<Self, PluginError> {
         if blob.0.first() == Some(&OBJECT_START) {
             return serde_json::from_slice(&blob.0).map_err(invalid);
@@ -87,6 +96,21 @@ fn invalid(error: impl std::fmt::Display) -> PluginError {
     }
 }
 
+/// The parameter that makes each oscillator of `processor` play its file,
+/// and the value that does it. `None` for processors without wavetable files.
+fn file_params(processor: &str) -> Option<([ParamId; IMPORTED], f64)> {
+    match processor {
+        PRISM_ID => Some(prism::FILE_PARAMS),
+        WAVETABLE_ID => Some(wavetable::FILE_PARAMS),
+        _ => None,
+    }
+}
+
+/// Whether oscillators of `processor` can import a wavetable file.
+pub fn imports_wavetables(processor: &str) -> bool {
+    file_params(processor).is_some()
+}
+
 /// The file name oscillator `oscillator` imports, for display.
 pub fn wavetable_name(blob: &StateBlob, oscillator: usize) -> String {
     let tables = PrismWavetables::from_blob(blob).unwrap_or_default();
@@ -99,14 +123,17 @@ pub fn wavetable_name(blob: &StateBlob, oscillator: usize) -> String {
     }
 }
 
-/// Points one oscillator (or, with `None`, both) of a Prism state at a
-/// wavetable file, or clears it with `None`. Loading a file also selects the
-/// oscillator's imported table; other parameters keep their values.
+/// Points one oscillator (or, with `None`, both) of a Prism or Wavetable
+/// state at a wavetable file, or clears it with `None`. Loading a file also
+/// makes the oscillator play it; other parameters keep their values.
 pub fn set_wavetable(
+    processor: &str,
     state: &mut ProcessorState,
     oscillator: Option<usize>,
     file: Option<String>,
 ) -> Result<(), PluginError> {
+    let (params, plays_file) =
+        file_params(processor).ok_or_else(|| invalid("no wavetable files"))?;
     let mut tables = PrismWavetables::from_blob(&state.blob)?;
     let targets = match oscillator {
         Some(index) if index < IMPORTED => index..index + 1,
@@ -118,8 +145,7 @@ pub fn set_wavetable(
             slot.clone_from(&file);
         }
         if file.is_some() {
-            let id = ParamId((OSC[index] + OSC_TABLE) as u32);
-            state.set_param(id, Some(USER_TABLE as f64));
+            state.set_param(params[index], Some(plays_file));
         }
     }
     state.blob = tables.to_blob();
@@ -132,14 +158,14 @@ pub fn check_wavetable(path: &Path) -> Result<(), PluginError> {
     decode(&resolve(&text)?).map(|_| ())
 }
 
-/// The imported table of each oscillator. A file that cannot be read gives
-/// none, so that oscillator plays the first built-in table.
-pub(super) fn load(blob: &StateBlob) -> Result<[Option<Wavetable>; IMPORTED], PluginError> {
+/// The frames each oscillator imports. A file that cannot be read gives
+/// none, so that oscillator plays a built-in table.
+pub(super) fn load(blob: &StateBlob) -> Result<[Option<Cycles>; IMPORTED], PluginError> {
     let tables = PrismWavetables::from_blob(blob)?;
     let read = |file: Option<&str>| {
         let path = resolve(file?).ok()?;
         let samples = decode(&path).ok()?;
-        Some(Wavetable::from_cycles(&cycles(&samples)))
+        Some(cycles(&samples))
     };
     Ok(std::array::from_fn(|index| read(tables.file(index))))
 }
@@ -154,7 +180,7 @@ fn resolve(text: &str) -> Result<PathBuf, PluginError> {
 }
 
 /// Splits mono samples into cycles of `FRAME_SIZE`.
-pub(super) fn cycles(samples: &[f64]) -> Vec<Vec<f64>> {
+fn cycles(samples: &[f64]) -> Cycles {
     if samples.len() < FRAME_SIZE {
         let last = samples.len().saturating_sub(1).max(1) as f64;
         let cycle = (0..FRAME_SIZE)
@@ -172,7 +198,7 @@ pub(super) fn cycles(samples: &[f64]) -> Vec<Vec<f64>> {
         .as_chunks::<FRAME_SIZE>()
         .0
         .iter()
-        .take(MAX_USER_FRAMES)
+        .take(MAX_FRAMES)
         .map(|frame| frame.to_vec())
         .collect()
 }
@@ -206,7 +232,7 @@ fn decode(path: &Path) -> Result<Vec<f64>, PluginError> {
         .map_err(failed)?;
     let mut samples = Vec::new();
     let mut interleaved = Vec::<f32>::new();
-    let limit = FRAME_SIZE * MAX_USER_FRAMES;
+    let limit = FRAME_SIZE * MAX_FRAMES;
     while let Some(packet) = format.next_packet().map_err(failed)? {
         if packet.track_id != track_id {
             continue;
