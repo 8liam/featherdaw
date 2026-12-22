@@ -7,6 +7,8 @@
 //! retry would apply it twice. The result then carries `state: null` and a
 //! `state_error` message instead.
 
+use std::collections::BTreeMap;
+
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 use studio_control::{
@@ -177,6 +179,15 @@ fn state(
         | (Command::LoadDrumPad { channel, .. }, _)
         | (Command::LoadGrainSample { channel, .. }, _) => {
             channel_state(&snapshot(studio)?, *channel)?
+        }
+        (Command::RenameChannelGroup { .. }, _) => {
+            let mut groups: BTreeMap<String, Vec<u32>> = BTreeMap::new();
+            for summary in snapshot(studio)?.channels {
+                if let Some(group) = summary.group {
+                    groups.entry(group).or_default().push(summary.id.0);
+                }
+            }
+            json!({"groups": groups})
         }
         (Command::MoveChannel { .. }, _) => {
             let snapshot = snapshot(studio)?;

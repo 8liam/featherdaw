@@ -59,6 +59,8 @@ pub enum ChannelSetting {
     /// Share of the global swing this channel follows, 0 (straight) to 1
     /// (FL's channel Swing mix). New channels have 1.
     SwingMix(f32),
+    /// How late the notes play, 0 to 1 step.
+    TimeShift(f32),
     /// Arpeggiator settings; fields left out keep their value.
     Arp(ArpSpec),
     /// Mixer track (0 is master, inserts 1 to 32) whose note-reading
@@ -78,6 +80,10 @@ pub enum ChannelSetting {
     /// Steps the channel loops over in every pattern, 1 to 512, so lanes of
     /// different lengths play against each other; null follows the pattern.
     LoopSteps(Option<u32>),
+    /// loop_steps in bars of the time signature.
+    LoopBars(u32),
+    /// loop_steps in beats of the time signature.
+    LoopBeats(u32),
     /// Rack filter group name, up to 32 characters; null is unsorted.
     Group(Option<String>),
 }

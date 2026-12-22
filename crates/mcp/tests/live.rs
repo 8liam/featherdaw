@@ -349,6 +349,22 @@ fn live_mode_talks_to_the_app_and_falls_back_when_it_quits() {
     let looped = client.call("project_snapshot", json!({}))["channels"][0].clone();
     assert_eq!(looped["loop_steps"], 5, "{looped}");
     assert_eq!(looped["group"], "Perc", "{looped}");
+    client.call(
+        "rename_channel_group",
+        json!({"group": "Perc", "name": "Hats"}),
+    );
+    client.call(
+        "set_channel",
+        json!({"channel": copy, "setting": {"setting": "loop_beats", "value": 3}}),
+    );
+    client.call(
+        "set_channel",
+        json!({"channel": copy, "setting": {"setting": "time_shift", "value": 0.25}}),
+    );
+    let looped = client.call("project_snapshot", json!({}))["channels"][0].clone();
+    assert_eq!(looped["loop_steps"], 12, "{looped}");
+    assert_eq!(looped["voice"]["time_shift"], 0.25, "{looped}");
+    assert_eq!(looped["group"], "Hats", "{looped}");
     let created = client.call("create_pattern", json!({"name": "Live"}));
     let pattern = created["pattern"].as_u64().unwrap();
     assert_eq!(created["state"]["id"], pattern, "readback: {created}");
@@ -697,6 +713,7 @@ fn live_mode_talks_to_the_app_and_falls_back_when_it_quits() {
         "command:move_channel",
         "command:assign_free_mixer_track",
         "command:fill_steps",
+        "command:rename_channel_group",
         "command:load_slicer_loop",
         "command:dump_slices",
         "command:chop_pattern",

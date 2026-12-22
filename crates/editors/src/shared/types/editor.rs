@@ -134,6 +134,13 @@ impl Editor {
                         this.stop_audition(cx);
                     }
                     this.refresh_model(cx);
+                } else if *event == ProjectEvent::Changed(ChangeScope::Channels) {
+                    // Only a new loop length changes what the piano roll
+                    // shows; a refresh would end a drag in progress.
+                    let project = AppState::global(cx).project.read(cx).project();
+                    if Model::lane_loop(this.kind, this.settings, project) != this.model.lane_loop {
+                        this.refresh_model(cx);
+                    }
                 }
             }),
             cx.observe(&workspace, |this, _, cx| {

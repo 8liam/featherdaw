@@ -244,6 +244,7 @@ A list whose items the arrow keys pick (rack channels, mixer tracks, browser row
 | Move the step cursor of the selected channel | none | none | `left`, `right` |
 | Turn the step under the cursor on or off | none | none | `enter` (while the cursor shows) |
 | Hide the step cursor | none | none | `escape` (while the cursor shows) |
+| Previous/next display filter | PgUp/PgDn | fn+Up/Down | `pageup`, `pagedown` |
 
 ### Playlist (context `Playlist`)
 
