@@ -430,13 +430,16 @@ fn the_compressor_meters_report_gain_reduction() {
 }
 
 /// Effects whose in and out meters came after their sound was settled.
-const LEVEL_METERED: [&str; 6] = [
+const LEVEL_METERED: [&str; 9] = [
     super::DELAY_ID,
     super::ROTARY_ID,
     super::TREMOLO_ID,
     super::STUTTER_ID,
     super::SHIFT_ID,
     super::TAPE_ID,
+    super::DUCKER_ID,
+    super::GRIT_ID,
+    super::SLACKLINE_ID,
 ];
 
 #[test]

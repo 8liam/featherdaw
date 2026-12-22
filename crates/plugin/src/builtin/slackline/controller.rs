@@ -16,6 +16,7 @@ use crate::registry::{
     Controller, ProcessorFactory, ProcessorInfo, ProcessorInstance, ProcessorKind, Readout,
 };
 use crate::state::{ProcessorId, ProcessorState, StateBlob};
+use crate::visual::{MeterReading, MeterTap};
 
 /// Registry entry of Slackline.
 pub(in crate::builtin) fn factory() -> SlacklineFactory {
@@ -66,7 +67,9 @@ impl ProcessorFactory for SlacklineFactory {
         let bank = SlacklineBank::from_blob(&state.blob)?;
         let params = params();
         let shared = Arc::new(Shared::new(&bank));
-        let mut processor = EffectProcessor::new(Slackline::new(Arc::clone(&shared)));
+        let meter = MeterTap::shared();
+        let mut processor =
+            EffectProcessor::metered(Slackline::new(Arc::clone(&shared)), Arc::clone(&meter));
         apply_params(&mut processor, &params, state);
         Ok(ProcessorInstance {
             processor: Box::new(processor),
@@ -74,6 +77,7 @@ impl ProcessorFactory for SlacklineFactory {
                 params,
                 bank,
                 shared,
+                meter,
             }),
         })
     }
@@ -84,6 +88,7 @@ struct SlacklineController {
     params: Vec<ParamDescriptor>,
     bank: SlacklineBank,
     shared: Arc<Shared>,
+    meter: Arc<MeterTap>,
 }
 
 impl Controller for SlacklineController {
@@ -111,6 +116,10 @@ impl Controller for SlacklineController {
         }
         self.bank = bank;
         true
+    }
+
+    fn meters(&self) -> Option<MeterReading> {
+        Some(self.meter.reading())
     }
 
     fn readout(&self) -> Option<Readout> {

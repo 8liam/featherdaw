@@ -759,9 +759,9 @@ fn live(command: LiveCommand, cx: &mut App) -> Reply {
                 .read(cx)
                 .processors()
                 .controller(studio_core::ProcessorKey::Effect(slot))
-                .and_then(|controller| controller.meters());
+                .and_then(|controller| Some((controller.meters()?, controller.readout())));
             return match reading {
-                Some(reading) => Ok(effect_meters_readout(slot, reading)),
+                Some((reading, readout)) => Ok(effect_meters_readout(slot, reading, readout)),
                 None if project.effect(slot).is_none() => Err(wire(explain(
                     project,
                     EditError::EffectNotFound(slot).into(),

@@ -1,5 +1,6 @@
-//! A factory for effects that report live gain meters to their editor. The
-//! processor and its controller share one `GainTap`.
+//! A factory for effects that report live gain meters and levels to their
+//! editor. The processor and its controller share a `GainTap` and a
+//! `MeterTap`.
 
 use std::sync::Arc;
 
@@ -14,12 +15,13 @@ use crate::registry::{
     ProcessorKind, Readout,
 };
 use crate::state::{ProcessorId, ProcessorState};
+use crate::visual::{MeterReading, MeterTap};
 
 /// Builds an effect around a fresh tap and serves its meters.
 pub(super) struct MeteredFactory {
     info: ProcessorInfo,
     params: fn() -> Vec<ParamDescriptor>,
-    build: fn(Arc<GainTap>) -> Box<dyn Processor>,
+    build: fn(Arc<GainTap>, Arc<MeterTap>) -> Box<dyn Processor>,
     /// Meter names, in tap order.
     labels: &'static [&'static str],
 }
@@ -30,7 +32,7 @@ pub(super) fn metered_factory(
     name: &'static str,
     params: fn() -> Vec<ParamDescriptor>,
     labels: &'static [&'static str],
-    build: fn(Arc<GainTap>) -> Box<dyn Processor>,
+    build: fn(Arc<GainTap>, Arc<MeterTap>) -> Box<dyn Processor>,
 ) -> MeteredFactory {
     MeteredFactory {
         info: ProcessorInfo {
@@ -52,14 +54,15 @@ impl ProcessorFactory for MeteredFactory {
 
     fn create(&self, state: &ProcessorState) -> Result<ProcessorInstance, PluginError> {
         let params = (self.params)();
-        let tap = GainTap::new();
-        let mut processor = (self.build)(Arc::clone(&tap));
+        let (tap, meter) = (GainTap::new(), MeterTap::shared());
+        let mut processor = (self.build)(Arc::clone(&tap), Arc::clone(&meter));
         apply_params(processor.as_mut(), &params, state);
         Ok(ProcessorInstance {
             processor,
             controller: Box::new(MeteredController {
                 params,
                 tap,
+                meter,
                 labels: self.labels,
             }),
         })
@@ -70,12 +73,17 @@ impl ProcessorFactory for MeteredFactory {
 struct MeteredController {
     params: Vec<ParamDescriptor>,
     tap: Arc<GainTap>,
+    meter: Arc<MeterTap>,
     labels: &'static [&'static str],
 }
 
 impl Controller for MeteredController {
     fn params(&self) -> &[ParamDescriptor] {
         &self.params
+    }
+
+    fn meters(&self) -> Option<MeterReading> {
+        Some(self.meter.reading())
     }
 
     fn readout(&self) -> Option<Readout> {

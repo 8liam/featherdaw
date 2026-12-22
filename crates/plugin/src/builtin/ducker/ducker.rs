@@ -23,8 +23,8 @@ use crate::processor::TransportInfo;
 
 /// Registry entry of the ducker.
 pub(in crate::builtin) fn factory() -> MeteredFactory {
-    metered_factory(DUCKER_ID, NAME, params, METER_LABELS, |tap| {
-        Box::new(EffectProcessor::new(Ducker::new(tap)))
+    metered_factory(DUCKER_ID, NAME, params, METER_LABELS, |tap, meter| {
+        Box::new(EffectProcessor::metered(Ducker::new(tap), meter))
     })
 }
 
@@ -276,5 +276,9 @@ impl Effect for Ducker {
 
     fn sidechain_input(&self) -> bool {
         true
+    }
+
+    fn take_reduction_db(&mut self) -> f32 {
+        -self.tap.meter(0)
     }
 }

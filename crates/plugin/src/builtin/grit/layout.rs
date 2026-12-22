@@ -5,7 +5,8 @@ use super::config::*;
 use super::grit::clip;
 use crate::builtin::dsp::db_to_lin;
 use crate::layout::{
-    CurvePoints, LayoutSpec, LayoutWidth, SectionSpec, ValueOf, gain_meters, shape,
+    CurvePoints, LayoutSpec, LayoutWidth, MeterSet, SectionSpec, ValueOf, gain_meters, meters,
+    shape,
 };
 use crate::param::ParamId;
 
@@ -29,7 +30,11 @@ pub(in crate::builtin) fn layout() -> LayoutSpec {
         "Main",
         vec![
             SectionSpec::new("Clip")
-                .row([shape(clip_curve), gain_meters(METER_LABELS.len())])
+                .row([
+                    shape(clip_curve),
+                    gain_meters(METER_LABELS.len()),
+                    meters(MeterSet::LEVELS),
+                ])
                 .params([SHAPE_NAME, DRIVE_NAME, CEILING_NAME]),
             SectionSpec::new("Transients").params([PUNCH_NAME, SENSITIVITY_NAME]),
             SectionSpec::new("Output").params([TONE_NAME, OUTPUT_NAME, MIX_NAME]),

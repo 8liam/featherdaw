@@ -1,13 +1,14 @@
 //! Visualizer readouts, for the app's live handler.
 
 use studio_core::EffectSlotId;
+use studio_plugin::Readout;
 use studio_plugin::visual::{
     MeterReading, SPECTRUM_MAX_HZ, SPECTRUM_MIN_HZ, SpectrumAnalyzer, VisualTap,
 };
 
 use super::config::{DEFAULT_READOUT_BANDS, MAX_READOUT_BANDS};
 use crate::error::{ControlError, Invalid};
-use crate::view::{Response, SpectrumBandView};
+use crate::view::{GainMeterView, Response, SpectrumBandView};
 
 /// A linear amplitude in dBFS, floored at the visualizer's silence level.
 pub fn amplitude_db(amplitude: f32) -> f32 {
@@ -59,8 +60,25 @@ pub fn visualizer_readout(
     })
 }
 
-/// What an effect's meters show now, levels in dBFS.
-pub fn effect_meters_readout(slot: EffectSlotId, reading: MeterReading) -> Response {
+/// What an effect's meters show now, levels in dBFS, with the gain meters
+/// its own `readout` names.
+pub fn effect_meters_readout(
+    slot: EffectSlotId,
+    reading: MeterReading,
+    readout: Option<Readout>,
+) -> Response {
+    let gains = match readout {
+        Some(Readout::Gain(gain)) => gain
+            .meters
+            .into_iter()
+            .flatten()
+            .map(|meter| GainMeterView {
+                label: meter.label.to_owned(),
+                db: meter.db,
+            })
+            .collect(),
+        _ => Vec::new(),
+    };
     Response::EffectMeters {
         slot,
         input_db: reading.input.map(amplitude_db),
@@ -68,6 +86,7 @@ pub fn effect_meters_readout(slot: EffectSlotId, reading: MeterReading) -> Respo
         reduction_db: reading.reduction_db.max(0.0),
         correlation: reading.correlation,
         width: reading.width,
+        gains,
     }
 }
 
@@ -109,12 +128,22 @@ mod tests {
             correlation: 0.5,
             width: 0.2,
         };
+        let mut meters = [None; studio_plugin::config::MAX_GAIN_METERS];
+        meters[0] = Some(studio_plugin::GainMeter {
+            label: "Clip",
+            db: -3.0,
+        });
+        let readout = Readout::Gain(studio_plugin::GainReadout {
+            cycle: None,
+            meters,
+        });
         let Response::EffectMeters {
             input_db,
             output_db,
             reduction_db,
+            gains,
             ..
-        } = effect_meters_readout(EffectSlotId(4), reading)
+        } = effect_meters_readout(EffectSlotId(4), reading, Some(readout))
         else {
             panic!("not meters");
         };
@@ -122,5 +151,10 @@ mod tests {
         assert_eq!(input_db[1], studio_plugin::visual::SILENCE_DB);
         assert!(output_db[0].abs() < 0.01, "{output_db:?}");
         assert_eq!(reduction_db, 3.0);
+        let clip = GainMeterView {
+            label: "Clip".to_owned(),
+            db: -3.0,
+        };
+        assert_eq!(gains, [clip]);
     }
 }
