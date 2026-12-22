@@ -119,6 +119,7 @@ pub use distortion::DISTORTION_ID;
 pub use doubler::DOUBLER_ID;
 pub use drawbar::DRAWBAR_ID;
 pub use drums::{DRUMS_ID, GM_CLAP, GM_CLOSED_HAT, GM_KICK, GM_OPEN_HAT, GM_RIM, GM_SNARE};
+pub use dsp::{Pitch, PitchDetector};
 pub use ducker::DUCKER_ID;
 pub use dustdeck::DUSTDECK_ID;
 pub use eq::EQ_ID;

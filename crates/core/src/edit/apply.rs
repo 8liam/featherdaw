@@ -114,6 +114,7 @@ fn apply_one(project: &mut Project, edit: Edit) -> Result<Edit, EditError> {
         Edit::AddSample { sample } => settings::add_sample(project, sample),
         Edit::RemoveSample { id } => settings::remove_sample(project, id),
         Edit::SetPanelLayout { layout } => Ok(settings::set_panel_layout(project, layout)),
+        Edit::SetPitchEdit { clip, edit } => Ok(settings::set_pitch_edit(project, clip, edit)),
         Edit::Batch { label, edits } => batch(project, label, edits),
     }
 }

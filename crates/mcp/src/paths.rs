@@ -329,6 +329,15 @@ pub fn check_request(
             SessionCommand::AnalyzeAudio(AnalyzeAudioSpec { source, .. })
             | SessionCommand::ChopAudio(ChopAudioSpec { source, .. }),
         ) => source_file(source).into_iter().collect(),
+        RequestPayload::Live(LiveCommand::OpenPitchEditor {
+            path: Some(path), ..
+        }) => vec![path.as_path()],
+        RequestPayload::Session(SessionCommand::EditPitch { spec }) => {
+            if let Some(dir) = &spec.dir {
+                check_absolute(dir)?;
+            }
+            spec.source.as_deref().into_iter().collect()
+        }
         RequestPayload::Session(SessionCommand::SaveTemplate { name }) => {
             return Ok(studio_project::check_template_name(name)?);
         }

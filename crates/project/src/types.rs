@@ -83,7 +83,10 @@ pub struct AppSettings {
     pub recent_files: Vec<PathBuf>,
     /// Browser width in pixels.
     pub browser_width: f32,
-    /// Panels to show when starting a new session.
+    /// Panels to show when starting a new session, saved as in
+    /// `studio_core::SavedPanels`. Older settings without any use the
+    /// defaults.
+    #[serde(flatten, with = "open_panels")]
     pub panels: Vec<PanelKind>,
     /// Whether the one-time request for a GitHub star was shown.
     pub star_prompt_shown: bool,
@@ -97,6 +100,27 @@ pub struct AppSettings {
     /// Whether plugins without a sandbox setting of their own run in a helper
     /// process. Older settings read as off.
     pub sandbox_plugins: bool,
+}
+
+/// The panel list of the settings file, which older builds must still read.
+mod open_panels {
+    use super::{AppSettings, Deserialize, Deserializer, PanelKind, Serialize};
+    use serde::Serializer;
+    use studio_core::SavedPanels;
+
+    pub(super) fn serialize<S: Serializer>(
+        panels: &[PanelKind],
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        SavedPanels::from(panels.to_vec()).serialize(serializer)
+    }
+
+    pub(super) fn deserialize<'de, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Vec<PanelKind>, D::Error> {
+        let saved = Option::<SavedPanels<PanelKind>>::deserialize(deserializer)?;
+        Ok(saved.map_or_else(|| AppSettings::default().panels, Into::into))
+    }
 }
 
 fn theme_or_default<'de, D: Deserializer<'de>>(deserializer: D) -> Result<ThemeChoice, D::Error> {

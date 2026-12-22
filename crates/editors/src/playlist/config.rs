@@ -273,6 +273,7 @@ pub(crate) const FADE_IN_CURVE_SUBMENU: &str = "Fade in curve";
 pub(crate) const FADE_OUT_CURVE_SUBMENU: &str = "Fade out curve";
 /// Opens the clip's file in the audio editor.
 pub(crate) const EDIT_AUDIO_ITEM: &str = "Edit audio...";
+pub(crate) const EDIT_PITCH_ITEM: &str = "Edit pitch...";
 pub(crate) const FADE_CURVES: [(studio_core::FadeCurve, &str); 5] = [
     (studio_core::FadeCurve::Linear, "Linear"),
     (studio_core::FadeCurve::EqualPower, "Equal power"),

@@ -20,14 +20,16 @@ pub(super) const BROWSER_MIN_WIDTH: f32 = 180.0;
 pub(super) const BROWSER_MAX_WIDTH: f32 = 520.0;
 
 /// The floating panels, back to front in a new window.
-pub(super) const FLOATING: [PanelKind; 4] = [
+pub(super) const FLOATING: [PanelKind; 5] = [
+    PanelKind::PitchEditor,
     PanelKind::AudioEditor,
     PanelKind::Mixer,
     PanelKind::PianoRoll,
     PanelKind::ChannelRack,
 ];
 /// Every panel, those a floating panel can cover last.
-pub(super) const PANELS: [PanelKind; 6] = [
+pub(super) const PANELS: [PanelKind; 7] = [
+    PanelKind::PitchEditor,
     PanelKind::AudioEditor,
     PanelKind::Mixer,
     PanelKind::PianoRoll,

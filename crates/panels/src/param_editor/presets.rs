@@ -21,7 +21,7 @@ use studio_plugin::builtin::{
 };
 use studio_plugin::{ProcessorConfig, RandomAmount};
 use studio_project::{list_presets, load_preset};
-use studio_state::{AppState, DraggedSample};
+use studio_state::{AppState, DraggedSample, PitchSource};
 use studio_ui::ControlExt as _;
 use studio_ui::{FlGlyph, FlIcon, ThemeColors};
 
@@ -241,6 +241,21 @@ impl ParamEditor {
         let editable = (config.processor.as_str() == SAMPLER_ID)
             .then(|| sample_file(&config.state.blob))
             .flatten();
+        let pitch = editable.clone().map(|path| {
+            studio_ui::button(EDIT_PITCH_ID)
+                .small()
+                .label(EDIT_PITCH)
+                .tip(EDIT_PITCH_TOOLTIP)
+                .on_click(move |_, window, cx| {
+                    let source = PitchSource {
+                        path: path.clone(),
+                        clip: None,
+                    };
+                    let workspace = AppState::global(cx).workspace.clone();
+                    workspace.update(cx, |state, cx| state.open_pitch_editor(source, cx));
+                    window.close_dialog(cx);
+                })
+        });
         let edit = editable.map(|path| {
             studio_ui::button(EDIT_SAMPLE_ID)
                 .small()
@@ -276,6 +291,7 @@ impl ParamEditor {
                         .on_click(cx.listener(|this, _, window, cx| this.pick_sample(window, cx))),
                 )
                 .children(edit)
+                .children(pitch)
                 .child(
                     div()
                         .min_w_0()

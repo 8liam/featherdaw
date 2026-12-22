@@ -281,6 +281,18 @@ pub(crate) fn validate(project: &mut Project) -> Result<(), ProjectError> {
     Ok(())
 }
 
+/// Drops the note edits of clips that are gone or play another file now. No
+/// undo can bring those back after a load.
+pub(crate) fn keep_live_pitch_edits(project: &mut Project) {
+    let mut edits = std::mem::take(&mut project.pitch_edits);
+    edits.retain(|edit| {
+        project.clip_sample(edit.clip) == Some(edit.played) && project.sample(edit.source).is_some()
+    });
+    edits.sort_by_key(|edit| edit.clip);
+    edits.dedup_by_key(|edit| edit.clip);
+    project.pitch_edits = edits;
+}
+
 /// Drops envelopes owned by a pattern the file no longer has, with any clip
 /// that plays them.
 fn drop_orphan_envelopes(project: &mut Project, patterns: &HashSet<studio_core::PatternId>) {

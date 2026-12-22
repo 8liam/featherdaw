@@ -95,7 +95,10 @@ fn exchange(
                 reply,
             }) => match cx.update(|cx| handle(payload, &probes, cx)) {
                 Handled::Ready(answer) => reply.try_send(answer).unwrap(),
-                Handled::Later(_) => panic!("only immediate requests are tested here"),
+                Handled::Later(task) => {
+                    let answer = cx.foreground_executor().block_test(task);
+                    reply.try_send(answer).unwrap();
+                }
             },
             Err(_) => thread::sleep(IDLE),
         }
@@ -2033,6 +2036,120 @@ fn audio_editor_opens_files_and_visualizer_reads_check_the_slot(cx: &mut TestApp
     let request_count =
         cx.update(|cx| AppState::global(cx).workspace.read(cx).audio_editor_request);
     assert_eq!(request_count, 1);
+}
+
+/// Writes one second of A3 with a few harmonics.
+fn write_voice(path: &std::path::Path) {
+    let spec = hound::WavSpec {
+        channels: 1,
+        sample_rate: 48_000,
+        bits_per_sample: 16,
+        sample_format: hound::SampleFormat::Int,
+    };
+    let mut writer = hound::WavWriter::create(path, spec).unwrap();
+    for frame in 0..48_000_u32 {
+        let phase = frame as f32 / 48_000.0 * 220.0 * std::f32::consts::TAU;
+        let value: f32 = (1..=5).map(|n| (phase * n as f32).sin() / n as f32).sum();
+        writer.write_sample((value * 9_000.0) as i16).unwrap();
+    }
+    writer.finalize().unwrap();
+}
+
+#[gpui::test]
+fn pitch_edits_render_into_the_clip_and_open_in_the_editor(cx: &mut TestAppContext) {
+    use studio_control::{PitchEditSpec, PitchOpSpec, PitchSpec, SessionCommand};
+
+    init(cx);
+    let (dir, server, queue) = start();
+    let wav = dir.path().join("vox.wav");
+    write_voice(&wav);
+    let clip = cx.update(|cx| {
+        let store = AppState::global(cx).project.clone();
+        store.update(cx, |store, cx| {
+            let at = studio_core::Tick(0);
+            store.place_audio_file(&wav, 48_000, 48_000, at, "Place", cx)
+        })
+    });
+    let clip = clip.unwrap();
+    let edit = |op, clip| {
+        let spec = PitchSpec {
+            op,
+            clip: Some(clip),
+            source: None,
+            root: None,
+            scale: None,
+            correction: None,
+            transition_ms: None,
+            edits: vec![PitchEditSpec {
+                semitones: Some(5.0),
+                ..Default::default()
+            }],
+            dir: Some(dir.path().join("out")),
+            channel: None,
+            name: None,
+        };
+        RequestPayload::Session(SessionCommand::EditPitch { spec })
+    };
+    let missing = studio_core::ClipId(u64::MAX);
+    let open = |clip, path| RequestPayload::Live(LiveCommand::OpenPitchEditor { clip, path });
+    let replies = exchange(
+        &server,
+        &queue,
+        vec![
+            request(
+                1,
+                RequestPayload::Hello {
+                    protocol_version: PROTOCOL_VERSION,
+                },
+            ),
+            request(2, edit(PitchOpSpec::Render, clip)),
+            request(3, edit(PitchOpSpec::ToMidi, clip)),
+            request(4, edit(PitchOpSpec::Render, missing)),
+            request(5, open(Some(clip), None)),
+            request(6, RequestPayload::Live(LiveCommand::DescribeUi)),
+            request(7, open(None, None)),
+        ],
+        cx,
+    );
+    let tuned = dir.path().join("out").join("vox tuned.wav");
+    let Response::Pitch {
+        notes,
+        path: Some(path),
+        ..
+    } = ok(&replies[1])
+    else {
+        panic!("{:?}", replies[1]);
+    };
+    assert_eq!(path, &tuned);
+    assert!((notes[0].pitch - 62.0).abs() < 0.05, "{notes:?}");
+    let Response::Pitch {
+        pattern: Some(pattern),
+        midi_notes: Some(1),
+        ..
+    } = ok(&replies[2])
+    else {
+        panic!("{:?}", replies[2]);
+    };
+    assert_eq!(error_code(&replies[3]), ErrorCode::NotFound);
+    let Response::Ui(ui) = ok(&replies[5]) else {
+        panic!("{:?}", replies[5]);
+    };
+    // The recording, not the render: the edits were saved with the clip.
+    assert_eq!(ui.pitch_editor_file.as_deref(), Some(wav.as_path()));
+    assert!(ui.open_panels.contains(&PanelSpec::PitchEditor), "{ui:?}");
+    assert_eq!(error_code(&replies[6]), ErrorCode::InvalidArgument);
+    cx.update(|cx| {
+        let store = AppState::global(cx).project.clone();
+        let project = store.read(cx).project();
+        assert_eq!(studio_core::clip_file(project, clip).unwrap().1, tuned);
+        assert!(project.pattern(*pattern).is_some());
+        store.update(cx, |store, cx| {
+            store.undo(cx);
+            store.undo(cx);
+            let file = studio_core::clip_file(store.project(), clip).unwrap().1;
+            assert_eq!(file, wav);
+        });
+    });
 }
 
 #[gpui::test]

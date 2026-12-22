@@ -1,11 +1,11 @@
 //! Consolidate and pattern bounce in the running app.
 
 use std::ops::ControlFlow;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use gpui::{App, Task};
-use studio_control::config::CONSOLIDATE_DIR;
+use studio_control::config::{CONSOLIDATE_DIR, CONSOLIDATE_LABEL};
 use studio_control::{
     Applied, Bounce, ControlError, Rendered, ResampleSpec, Response, TailSpec, check_plugins,
     consolidate_options, plan_consolidation, plan_resample, render_song_file,
@@ -18,12 +18,7 @@ use studio_state::AppState;
 
 /// `Rendered` beside the project file, or `None` while it is unsaved.
 pub(crate) fn consolidate_dir(cx: &App) -> Option<PathBuf> {
-    AppState::global(cx)
-        .project
-        .read(cx)
-        .path()
-        .and_then(Path::parent)
-        .map(|parent| parent.join(CONSOLIDATE_DIR))
+    AppState::global(cx).project.read(cx).rendered_dir()
 }
 
 /// Renders `clips` through the app's processors and samples into `dir`,

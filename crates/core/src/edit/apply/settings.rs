@@ -3,9 +3,9 @@
 use crate::config::SWING_MAX;
 use crate::edit::types::{Edit, MixerTrackField};
 use crate::error::EditError;
-use crate::ids::{MixerTrackIndex, SampleId};
+use crate::ids::{ClipId, MixerTrackIndex, SampleId};
 use crate::project::{
-    ControllerLink, MixerSend, MpeSettings, PanelLayout, Project, ProjectInfo, SampleRef,
+    ControllerLink, MixerSend, MpeSettings, PanelLayout, PitchEdit, Project, ProjectInfo, SampleRef,
 };
 use crate::time::{Bpm, TimeSignature};
 
@@ -190,4 +190,16 @@ pub(super) fn set_panel_layout(project: &mut Project, layout: PanelLayout) -> Ed
     Edit::SetPanelLayout {
         layout: std::mem::replace(&mut project.panels, layout),
     }
+}
+
+/// Entries stay sorted by clip, so an undo puts them back where they were.
+pub(super) fn set_pitch_edit(project: &mut Project, clip: ClipId, edit: Option<PitchEdit>) -> Edit {
+    let edits = &mut project.pitch_edits;
+    let at = edits.partition_point(|saved| saved.clip < clip);
+    let known = edits.get(at).is_some_and(|saved| saved.clip == clip);
+    let old = known.then(|| edits.remove(at));
+    if let Some(edit) = edit {
+        edits.insert(at, PitchEdit { clip, ..edit });
+    }
+    Edit::SetPitchEdit { clip, edit: old }
 }

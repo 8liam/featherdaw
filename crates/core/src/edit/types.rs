@@ -14,8 +14,9 @@ use crate::ids::{
 };
 use crate::project::{
     Channel, ChannelIcon, ChannelKind, ChannelVoice, Clip, ControllerLink, EffectSlot, LoopRegion,
-    MixerSend, MonitorMode, MpeSettings, Note, PanelLayout, Pattern, PatternLength, PlaylistTrack,
-    ProcessorKey, ProjectInfo, SampleRef, TakeGroup, TimeMarker, TrackHeight, TrackMode,
+    MixerSend, MonitorMode, MpeSettings, Note, PanelLayout, Pattern, PatternLength, PitchEdit,
+    PlaylistTrack, ProcessorKey, ProjectInfo, SampleRef, TakeGroup, TimeMarker, TrackHeight,
+    TrackMode,
 };
 use crate::time::{Bpm, Tick, TimeSignature};
 
@@ -336,6 +337,15 @@ pub enum Edit {
         /// New layout.
         layout: PanelLayout,
     },
+    /// Save the pitch editor notes of an audio clip in place of what was
+    /// saved before. The clip and samples are not checked: notes that match
+    /// nothing are ignored, and dropped when the file is loaded.
+    SetPitchEdit {
+        /// Clip the notes belong to.
+        clip: ClipId,
+        /// The notes. `None` forgets them.
+        edit: Option<PitchEdit>,
+    },
     /// Several edits that undo as one step.
     Batch {
         /// Undo label for the group.
@@ -558,6 +568,7 @@ impl Edit {
             Self::AddSample { .. } => labels::ADD_SAMPLE,
             Self::RemoveSample { .. } => labels::REMOVE_SAMPLE,
             Self::SetPanelLayout { .. } => labels::SET_PANEL_LAYOUT,
+            Self::SetPitchEdit { .. } => labels::SET_PITCH_EDIT,
             Self::Batch { label, .. } => return label.clone(),
         };
         EditLabel(Cow::Borrowed(text))

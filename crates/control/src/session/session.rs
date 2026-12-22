@@ -15,7 +15,10 @@ use super::files::{
     edit_preset, export_package, import_flp, list_templates, save_template, save_user_preset,
     template_project, unpack_package,
 };
-use super::types::{AudioEditSpec, BouncePatternSpec, ConsolidateSpec, Session, SessionCommand};
+use super::pitch_edit::PitchJob;
+use super::types::{
+    AudioEditSpec, BouncePatternSpec, ConsolidateSpec, PitchSpec, Session, SessionCommand,
+};
 use crate::apply::{Applied, apply, apply_batch};
 use crate::catalog::{check_processors, fill_current_points, query_catalog};
 use crate::chop::{analyze_audio, plan_chop};
@@ -224,6 +227,7 @@ impl Session {
                 Ok(self.record(applied))
             }
             SessionCommand::EditAudioFile(spec) => self.edit_audio_file(spec),
+            SessionCommand::EditPitch { spec } => self.edit_pitch(spec),
             SessionCommand::Undo => self.step(History::undo),
             SessionCommand::Redo => self.step(History::redo),
         }
@@ -293,6 +297,19 @@ impl Session {
             Err(error) => {
                 edit.discard();
                 Err(explain(&self.project, error))
+            }
+        }
+    }
+
+    /// Runs a pitch request, then applies it as one undo step. The render is
+    /// removed again if that fails.
+    fn edit_pitch(&mut self, spec: PitchSpec) -> Result<Response, ControlError> {
+        let result = PitchJob::plan(&self.project, self.path.as_deref(), spec)?.run()?;
+        match result.finish(&mut self.project) {
+            Ok(applied) => Ok(self.record(applied)),
+            Err(error) => {
+                result.discard();
+                Err(error)
             }
         }
     }

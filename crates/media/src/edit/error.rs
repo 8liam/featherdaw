@@ -70,6 +70,9 @@ pub enum AudioEditError {
     /// Saving would replace the file the audio came from.
     #[error("{0} is the source file; pass overwrite to replace it")]
     OverwriteSource(PathBuf),
+    /// The output exists and must not be replaced.
+    #[error("{0} exists already; choose a new file name")]
+    OutputExists(PathBuf),
     /// The output is not an absolute .wav path.
     #[error("{0} is not an absolute path to a .wav file")]
     OutputPath(PathBuf),

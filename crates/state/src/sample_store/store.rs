@@ -103,6 +103,11 @@ impl SampleStore {
         true
     }
 
+    /// Auditions audio that is in no file.
+    pub fn preview_buffer(&self, buffer: Arc<SampleBuffer>, cx: &mut App) {
+        self.play_preview(buffer, true, cx);
+    }
+
     /// Waveform peaks of a loaded sample.
     pub fn peaks(&self, id: SampleId) -> Option<Arc<WaveformPeaks>> {
         self.peaks.get(&id).cloned()

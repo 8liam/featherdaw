@@ -3423,6 +3423,92 @@ fn recording_settings_and_takes_work_headless() {
 }
 
 #[test]
+fn edit_pitch_detects_renders_and_writes_notes() {
+    let sandbox = Sandbox::new();
+    let voice = sandbox.write_tone("Voice.wav", 220.0, 1.0, 1.0);
+    sandbox.write_library_config();
+    let mut client = Client::spawn(&sandbox);
+    let before = std::fs::read(&voice).unwrap();
+    let track = client.call("project_snapshot", json!({}))["tracks"][0]["id"].clone();
+    let placed = client.call(
+        "place_audio_clip",
+        json!({"track": track, "sample": voice, "start": 0}),
+    );
+    let clip = &placed["clip"];
+
+    let found = client.call("edit_pitch", json!({"op": "detect", "clip": clip}));
+    let notes = found["notes"].as_array().unwrap();
+    assert_eq!(notes.len(), 1, "{found}");
+    assert!((notes[0]["sung"].as_f64().unwrap() - 57.0).abs() < 0.05);
+    assert!(found["path"].is_null(), "{found}");
+
+    // Split in half, the first half up a fourth and the second tuned to C.
+    let edits = json!([
+        {"note": 0, "split_at": 0.5},
+        {"note": 0, "semitones": 5},
+        {"note": 1, "key": 60, "vibrato": 0, "formant": -1, "gain_db": -3},
+    ]);
+    let done = client.call(
+        "edit_pitch",
+        json!({"op": "render", "clip": clip, "edits": edits}),
+    );
+    let renders = sandbox.path("cache").join("Renders");
+    let output = renders.join("Voice tuned.wav");
+    assert_eq!(done["path"], json!(output), "{done}");
+    assert_eq!(std::fs::read(&voice).unwrap(), before, "source untouched");
+    let heard = client.call("edit_pitch", json!({"op": "detect", "clip": clip}));
+    let sung: Vec<i64> = heard["notes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|note| note["pitch"].as_f64().unwrap().round() as i64)
+        .collect();
+    assert_eq!(sung, [62, 60], "{heard}");
+    // The edits were saved with the clip, so they start from the recording.
+    assert_eq!(heard["source"], json!(voice), "{heard}");
+    let sung = heard["notes"][0]["sung"].as_f64().unwrap();
+    assert!((sung - 57.0).abs() < 0.05, "{heard}");
+    let again = client.call(
+        "edit_pitch",
+        json!({"op": "render", "clip": clip, "edits": [{"note": 1, "key": 59}]}),
+    );
+    assert_eq!(again["path"], json!(renders.join("Voice tuned 2.wav")));
+    let pitch = |index: usize| again["notes"][index]["pitch"].as_f64().unwrap().round();
+    assert_eq!((pitch(0), pitch(1)), (62.0, 59.0), "{again}");
+    client.call("undo", json!({}));
+
+    let made = client.call(
+        "edit_pitch",
+        json!({"op": "to_midi", "source": voice, "edits": edits, "name": "Double"}),
+    );
+    assert_eq!(made["midi_notes"], 2, "{made}");
+    let detail = client.call("get_pattern", json!({"pattern": made["pattern"]}));
+    let notes = &detail["lanes"][0];
+    let keys: Vec<&Value> = notes["notes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|note| &note["key"])
+        .collect();
+    assert_eq!(keys, [62, 60], "{notes}");
+
+    client.call("undo", json!({}));
+    client.call("undo", json!({}));
+    let back = client.call("edit_pitch", json!({"op": "detect", "clip": clip}));
+    assert_eq!(back["source"], json!(voice), "{back}");
+
+    let outside = sandbox.path("outside.wav");
+    std::fs::copy(&voice, &outside).unwrap();
+    let refused = client.try_call("edit_pitch", json!({"op": "detect", "source": outside}));
+    assert!(refused.is_err(), "outside the library");
+    let bad = client.try_call(
+        "edit_pitch",
+        json!({"op": "render", "clip": clip, "edits": [{"note": 7, "semitones": 1}]}),
+    );
+    assert!(bad.unwrap_err().contains("edits[0]: note 7"));
+}
+
+#[test]
 fn edit_audio_file_writes_a_new_wav_and_places_it() {
     let sandbox = Sandbox::new();
     let tone = sandbox.write_tone("Tone.wav", 220.0, 0.5, 4.0);
@@ -3707,6 +3793,7 @@ fn visualizer_effects_are_added_tuned_and_pass_audio_through() {
         ("read_visualizer", json!({"slot": slots[0]})),
         ("read_effect_meters", json!({"slot": slots[0]})),
         ("open_audio_editor", json!({"path": tone})),
+        ("open_pitch_editor", json!({"path": tone})),
         ("show_panel", json!({"panel": "audio_editor"})),
     ] {
         let live = client.try_call(tool, args);

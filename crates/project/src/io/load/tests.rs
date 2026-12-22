@@ -1,8 +1,8 @@
 use std::path::PathBuf;
 
 use studio_core::{
-    Bpm, CurvePoint, Glide, Note, NoteColor, NoteCurves, NoteExpression, PatternLane, Project,
-    SampleRef, Tick,
+    Bpm, Channel, ChannelKind, Clip, ClipId, ClipSource, CurvePoint, Glide, Note, NoteColor,
+    NoteCurves, NoteExpression, PatternLane, Project, SampleRef, Tick,
 };
 
 use super::*;
@@ -803,4 +803,62 @@ fn envelopes_of_missing_patterns_are_dropped_on_load() {
     let loaded = load_project(&path).unwrap().project;
     let kept: Vec<_> = loaded.automation.iter().map(|a| a.pattern).collect();
     assert_eq!(kept, [Some(owned), None]);
+}
+
+#[test]
+fn pitch_edits_load_and_stale_ones_are_dropped() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("song.osp");
+    let mut project = Project::new_default();
+    let [source, played] = ["vox.wav", "vox tuned.wav"].map(|name| {
+        let id = project.allocate_sample_id();
+        project.samples.push(SampleRef {
+            id,
+            path: dir.path().join(name),
+            relative_path: None,
+        });
+        id
+    });
+    let id = project.allocate_channel_id();
+    let mut channel = Channel::sampler(id, "Vox");
+    channel.kind = ChannelKind::AudioClip { sample: played };
+    project.channels.push(channel);
+    let clip = project.allocate_clip_id();
+    project.playlist.clips.push(Clip {
+        id: clip,
+        track: project.playlist.tracks[0].id,
+        start: Tick(0),
+        length: Tick(96),
+        source: ClipSource::Audio {
+            channel: id,
+            offset_frames: 0,
+            audio: Default::default(),
+        },
+        muted: false,
+    });
+    let edit = |clip, played| studio_core::PitchEdit {
+        clip,
+        source,
+        played,
+        sheet: studio_core::PitchSheet {
+            frames: 48_000,
+            settings: Default::default(),
+            notes: vec![studio_core::PitchNote::unedited(0, 24_000, 60.0)],
+        },
+    };
+    project.pitch_edits = vec![edit(clip, played), edit(ClipId(9_999), played)];
+    crate::save_project(&project, &path).unwrap();
+    let loaded = load_project(&path).unwrap().project;
+    assert_eq!(loaded.pitch_edits, [edit(clip, played)]);
+
+    // The clip plays the recording again, so notes of a render are stale.
+    project.channels.last_mut().unwrap().kind = ChannelKind::AudioClip { sample: source };
+    crate::save_project(&project, &path).unwrap();
+    assert!(load_project(&path).unwrap().project.pitch_edits.is_empty());
+
+    // Without edits the file has no list, as before the pitch editor.
+    project.pitch_edits.clear();
+    crate::save_project(&project, &path).unwrap();
+    let json = fs::read_to_string(&path).unwrap();
+    assert!(!json.contains("pitch_edits"));
 }

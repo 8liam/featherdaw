@@ -42,6 +42,12 @@ pub enum EditError {
     /// The channel plays no audio file.
     #[error("channel {0:?} plays no audio file")]
     NoSample(ChannelId),
+    /// Notes heard in a clip that plays backwards have no place in it.
+    #[error("clip {0:?} plays its audio in reverse; turn reverse off first")]
+    ReversedClip(ClipId),
+    /// An audio clip channel plays no notes.
+    #[error("channel {0:?} is an audio clip and has no piano roll")]
+    NoPianoRoll(ChannelId),
     /// The lane holds no note with this id.
     #[error("note {} not found", .0.0)]
     NoteNotFound(NoteId),

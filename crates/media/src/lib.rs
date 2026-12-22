@@ -1,5 +1,5 @@
-//! Decoding, encoding, resampling, time stretching, loudness, waveform peaks
-//! and the peak cache.
+//! Decoding, encoding, resampling, time stretching, loudness, note-by-note
+//! pitch editing, waveform peaks and the peak cache.
 
 pub mod config;
 mod decode;
@@ -8,6 +8,7 @@ mod encode;
 mod error;
 mod loudness;
 mod peaks;
+pub mod pitch;
 mod probe;
 mod resample;
 mod stretch;

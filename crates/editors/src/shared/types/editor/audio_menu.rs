@@ -9,11 +9,12 @@ use gpui::{Context, WeakEntity, Window};
 use studio_core::time::ticks_per_bar;
 use studio_core::{
     AudioClipParams, Bpm, CLIP_GAIN_MILLIBELS_MAX, CLIP_GAIN_MILLIBELS_MIN, CLIP_PITCH_CENTS_MAX,
-    CLIP_PITCH_CENTS_MIN, ChannelKind, Clip, ClipSource, ClipStretch, FadeCurve,
-    SECONDS_PER_MINUTE, SampleBuffer, SampleTarget, StretchMode, Tick, TimeSignature,
+    CLIP_PITCH_CENTS_MIN, ChannelKind, Clip, ClipId, ClipSource, ClipStretch, FadeCurve,
+    SECONDS_PER_MINUTE, SampleBuffer, SampleTarget, StretchMode, Tick, TimeSignature, clip_file,
     target_sample,
 };
-use studio_state::AppState;
+use studio_media::pitch::clip_voice;
+use studio_state::{AppState, PitchSource};
 
 use super::Editor;
 use crate::playlist::config::*;
@@ -30,7 +31,7 @@ pub(super) fn submenus(
     let tempos = editor.clone();
     let stretches = editor.clone();
     let gains = editor.clone();
-    let [opened, timed, stretched, gained] = std::array::from_fn(|_| item.clone());
+    let [opened, tuned, timed, stretched, gained] = std::array::from_fn(|_| item.clone());
     let audio = match item {
         Item::Clip {
             clip:
@@ -45,6 +46,11 @@ pub(super) fn submenus(
     menu.item(
         PopupMenuItem::new(EDIT_AUDIO_ITEM).on_click(move |_, _, cx| {
             open_in_audio_editor(&opened, cx);
+        }),
+    )
+    .item(
+        PopupMenuItem::new(EDIT_PITCH_ITEM).on_click(move |_, _, cx| {
+            open_in_pitch_editor(&tuned, cx);
         }),
     )
     .submenu(
@@ -192,6 +198,28 @@ fn open_in_audio_editor(item: &Item, cx: &mut gpui::App) {
             state.open_audio_editor(path, Some(target), cx);
         });
     }
+}
+
+/// Opens the clip in the pitch editor, which can render back into it.
+fn open_in_pitch_editor(item: &Item, cx: &mut gpui::App) {
+    let Item::Clip { clip, .. } = item else {
+        return;
+    };
+    let project = AppState::global(cx).project.read(cx).project();
+    if let Ok((path, _)) = clip_voice(project, clip.id) {
+        let clip = Some(clip.id);
+        let workspace = AppState::global(cx).workspace.clone();
+        workspace.update(cx, |state, cx| {
+            state.open_pitch_editor(PitchSource { path, clip }, cx);
+        });
+    }
+}
+
+/// The file an audio clip plays.
+fn clip_path(clip: ClipId, cx: &gpui::App) -> Option<std::path::PathBuf> {
+    let project = AppState::global(cx).project.read(cx).project();
+    let (_, path) = clip_file(project, clip).ok()?;
+    Some(path.to_path_buf())
 }
 
 /// One clip menu stretch or pitch entry.

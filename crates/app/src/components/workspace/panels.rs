@@ -42,7 +42,14 @@ impl Workspace {
             AnyView,
             Option<AnyView>,
             FocusHandle,
-        ); 4] = [
+        ); 5] = [
+            (
+                PanelKind::PitchEditor,
+                self.pitch_editor.read(cx).panel_title(),
+                self.pitch_editor.clone().into(),
+                None,
+                self.pitch_editor.focus_handle(cx),
+            ),
             (
                 PanelKind::AudioEditor,
                 self.audio_editor.read(cx).panel_title(),
@@ -100,6 +107,14 @@ impl Workspace {
                 let titled = frame.clone();
                 self._subscriptions
                     .push(cx.observe(&self.audio_editor, move |_, editor, cx| {
+                        let title = editor.read(cx).panel_title();
+                        titled.update(cx, |frame, cx| frame.set_title(title, cx));
+                    }));
+            }
+            if kind == PanelKind::PitchEditor {
+                let titled = frame.clone();
+                self._subscriptions
+                    .push(cx.observe(&self.pitch_editor, move |_, editor, cx| {
                         let title = editor.read(cx).panel_title();
                         titled.update(cx, |frame, cx| frame.set_title(title, cx));
                     }));
@@ -329,6 +344,7 @@ impl Workspace {
                     mixer: false,
                     browser: false,
                     audio_editor: false,
+                    pitch_editor: false,
                 },
                 Some(current),
             ),

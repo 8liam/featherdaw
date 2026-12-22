@@ -184,6 +184,9 @@ pub const MASTER_TRACK_NAME: &str = "Master";
 /// Prefix of numbered insert names.
 pub const INSERT_NAME_PREFIX: &str = "Insert";
 
+/// Folder next to the project file that rendered clips go into.
+pub const RENDERED_DIR: &str = "Rendered";
+
 /// Color of a new channel.
 pub const DEFAULT_CHANNEL_COLOR: Rgb = Rgb(0x5f686d);
 /// Color of a new pattern.
@@ -194,7 +197,7 @@ pub const DEFAULT_PLAYLIST_TRACK_COLOR: Rgb = Rgb(0x485056);
 pub const DEFAULT_MIXER_TRACK_COLOR: Rgb = Rgb(0x485056);
 
 /// Floating panel geometry of a new project, in pixels.
-pub const DEFAULT_PANELS: [PanelGeometry; 6] = [
+pub const DEFAULT_PANELS: [PanelGeometry; 7] = [
     panel(PanelKind::Playlist, [0.0, 0.0, 1180.0, 820.0], true),
     panel(PanelKind::ChannelRack, [80.0, 120.0, 900.0, 500.0], true),
     panel(PanelKind::PianoRoll, [200.0, 160.0, 800.0, 480.0], false),
@@ -205,6 +208,7 @@ pub const DEFAULT_PANELS: [PanelGeometry; 6] = [
         true,
     ),
     panel(PanelKind::AudioEditor, [240.0, 140.0, 900.0, 420.0], false),
+    panel(PanelKind::PitchEditor, [160.0, 110.0, 980.0, 540.0], false),
 ];
 
 const fn panel(kind: PanelKind, rect: [f32; 4], visible: bool) -> PanelGeometry {
@@ -442,7 +446,12 @@ pub mod labels {
     pub const SET_CONTROLLER: &str = "Change peak controller";
     /// Move or resize a panel.
     pub const SET_PANEL_LAYOUT: &str = "Change panel layout";
+    /// Change the pitch editor notes of a clip.
+    pub const SET_PITCH_EDIT: &str = "Edit pitch";
 }
+/// Glide between touching pitch editor notes when none is set, in
+/// milliseconds.
+pub const PITCH_TRANSITION_MS_DEFAULT: f32 = 40.0;
 /// Keys in an octave.
 pub const KEYS_PER_OCTAVE: u8 = 12;
 /// Most pieces a note transform makes of one note (chop) or one chord (arpeggiate).

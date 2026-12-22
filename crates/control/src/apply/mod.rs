@@ -21,6 +21,7 @@ mod song;
 mod types;
 mod validate;
 
+pub(crate) use apply::apply_edit;
 pub use apply::{
     apply, apply_batch, apply_batch_probed, apply_probed, apply_recorded, hosted_plugin, plan,
 };
@@ -29,6 +30,7 @@ pub(crate) use automation::current_points;
 pub(crate) use config::slicing;
 pub(crate) use mixer::impulse_config;
 pub(crate) use playlist::sample_rate_of;
+pub(crate) use note_tools::scale_kind;
 pub(crate) use sampler::owner_config;
 pub(crate) use samples::check_patch_path;
 pub use samples::check_sample_path;
