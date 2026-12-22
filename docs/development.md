@@ -80,13 +80,13 @@ cargo bench -p studio-engine --bench render
 cargo bench -p studio-media --bench media
 ```
 
-Whole-window frame timing on the dense demo song, headless, so it runs with the screen locked. It fakes 20 s of playback with the playlist, channel rack, piano roll and mixer open, then wheel scrolling and zooming over the playlist, and prints p50, p95, p99 and max per phase:
+Whole-window frame timing on the dense demo song, headless, so it runs with the screen locked. It fakes 20 s of playback with the playlist, channel rack, piano roll and mixer open, then wheel scrolling and zooming over the playlist, then stops the engine and times ticks where nothing changes (`idle`) and where only the layer above the workspace does (`overlay`). It prints p50, p95, p99 and max per phase:
 
 ```sh
 cargo test -p featherdaw --release frame_bench -- --ignored --nocapture
 ```
 
-`frame_ms` is root render to the end of paint, the span `--debug-overlay` reports. `tick_ms` is all UI thread work of one 16 ms tick. Nothing is presented to a GPU.
+`frame_ms` is root render to the end of paint, the span `--debug-overlay` reports. `tick_ms` is all UI thread work of one 16 ms tick. Nothing is presented to a GPU. Set `FRAME_BENCH_PHASE=play` to run one phase, for example under `/usr/bin/time -l` to count its instructions.
 
 Single views can be run on their own:
 
