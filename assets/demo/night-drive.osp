@@ -3946,7 +3946,9 @@
         "width": 900.0,
         "height": 420.0,
         "visible": false
-      },
+      }
+    ],
+    "more_panels": [
       {
         "kind": "PitchEditor",
         "x": 160.0,

@@ -51,7 +51,7 @@ pub struct Project {
     /// Sample pool (paths, not audio), sorted by id.
     pub samples: Vec<SampleRef>,
     /// Floating panel geometry.
-    pub panels: PanelLayout,
+    pub panels: super::panels::PanelLayout,
     /// Hardware controls linked to project values, FL's per-project links.
     /// Older files have none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -754,11 +754,4 @@ pub struct PanelGeometry {
     pub height: f32,
     /// Whether the panel is shown.
     pub visible: bool,
-}
-
-/// Geometry of all panels.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-pub struct PanelLayout {
-    /// One entry per panel.
-    pub panels: Vec<PanelGeometry>,
 }

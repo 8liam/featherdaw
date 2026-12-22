@@ -34,7 +34,7 @@ impl Project {
             mixer: Mixer::new_default(),
             controllers: Vec::new(),
             samples: Vec::new(),
-            panels: PanelLayout {
+            panels: super::PanelLayout {
                 panels: DEFAULT_PANELS.to_vec(),
             },
             controller_links: Vec::new(),
