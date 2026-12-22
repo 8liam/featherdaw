@@ -48,6 +48,7 @@ workspace = true
 
 [dev-dependencies]
 serde_json.workspace = true
+studio-engine = { workspace = true, features = ["test-support"] }
 gpui = { workspace = true, features = ["test-support"] }
 studio-media.workspace = true
 studio-utils = { workspace = true, features = ["test-support"] }

@@ -14,7 +14,12 @@ mod renderer;
 mod types;
 mod voice;
 
-pub use driver::AudioEngine;
+#[cfg(any(test, feature = "test-support"))]
+pub use driver::fake;
+pub use driver::{
+    AudioEngine, Connect, CpalBackend, OutputBackend, OutputStream, Started, StreamCallbacks,
+    StreamEvent, StreamFault, StreamFormat, StreamSignals, panic_message, stream_event,
+};
 pub use error::EngineError;
 pub use export::{
     Dither, LoudnessMeter, apply_dither, apply_level, export_wav, export_wav_with_progress,

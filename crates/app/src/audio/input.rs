@@ -12,6 +12,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use anyhow::{Context as _, Result, bail};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use studio_engine::monitor::{PrintFeeder, PrintReader, print_ring};
+use studio_engine::{StreamEvent, stream_event};
 use studio_project::AudioSettings;
 
 const PACKET_FRAMES: usize = 256;
@@ -33,6 +34,8 @@ pub(crate) struct InputCapture {
     stream: Option<cpal::Stream>,
     origin: Arc<OnceLock<Instant>>,
     writer: Option<JoinHandle<Result<Option<AudioTake>>>>,
+    /// The input device went away during the take.
+    lost: Arc<AtomicBool>,
     /// Tells a print writer the engine has stopped feeding it.
     stop: Option<Arc<AtomicBool>>,
     /// The user's round-trip correction, in microseconds.
@@ -113,25 +116,56 @@ impl InputCapture {
         let first = usize::from(pair_start);
         let (producer, consumer) = rtrb::RingBuffer::new(QUEUE_PACKETS);
         let failed = Arc::new(AtomicBool::new(false));
+        let lost = Arc::new(AtomicBool::new(false));
         let attempted = match supported.sample_format() {
-            cpal::SampleFormat::F32 => {
-                stream::<f32>(&device, config, first, producer, failed.clone())
-            }
-            cpal::SampleFormat::F64 => {
-                stream::<f64>(&device, config, first, producer, failed.clone())
-            }
-            cpal::SampleFormat::I16 => {
-                stream::<i16>(&device, config, first, producer, failed.clone())
-            }
-            cpal::SampleFormat::I24 => {
-                stream::<cpal::I24>(&device, config, first, producer, failed.clone())
-            }
-            cpal::SampleFormat::I32 => {
-                stream::<i32>(&device, config, first, producer, failed.clone())
-            }
-            cpal::SampleFormat::U16 => {
-                stream::<u16>(&device, config, first, producer, failed.clone())
-            }
+            cpal::SampleFormat::F32 => stream::<f32>(
+                &device,
+                config,
+                first,
+                producer,
+                failed.clone(),
+                lost.clone(),
+            ),
+            cpal::SampleFormat::F64 => stream::<f64>(
+                &device,
+                config,
+                first,
+                producer,
+                failed.clone(),
+                lost.clone(),
+            ),
+            cpal::SampleFormat::I16 => stream::<i16>(
+                &device,
+                config,
+                first,
+                producer,
+                failed.clone(),
+                lost.clone(),
+            ),
+            cpal::SampleFormat::I24 => stream::<cpal::I24>(
+                &device,
+                config,
+                first,
+                producer,
+                failed.clone(),
+                lost.clone(),
+            ),
+            cpal::SampleFormat::I32 => stream::<i32>(
+                &device,
+                config,
+                first,
+                producer,
+                failed.clone(),
+                lost.clone(),
+            ),
+            cpal::SampleFormat::U16 => stream::<u16>(
+                &device,
+                config,
+                first,
+                producer,
+                failed.clone(),
+                lost.clone(),
+            ),
             format => bail!("Unsupported audio input format {format:?}"),
         }?;
         let path = take_path(project)?;
@@ -151,6 +185,7 @@ impl InputCapture {
             stream: Some(attempted),
             origin,
             writer: Some(writer),
+            lost,
             stop: None,
             offset_us: settings.record_offset_us,
         })
@@ -179,6 +214,7 @@ impl InputCapture {
                 stream: None,
                 origin: Arc::new(OnceLock::new()),
                 writer: Some(writer),
+                lost: Arc::default(),
                 stop: Some(stop),
                 // The engine prints in step with the transport: no round trip.
                 offset_us: 0,
@@ -191,6 +227,11 @@ impl InputCapture {
     /// first recorded transport frame.
     pub(crate) fn mark_start(&self, time: Instant) {
         let _ = self.origin.set(aligned_origin(time, self.offset_us));
+    }
+
+    /// Whether the input device went away. The take ends there.
+    pub(crate) fn lost(&self) -> bool {
+        self.lost.load(Ordering::Acquire)
     }
 
     pub(crate) fn finish(mut self) -> Result<Option<AudioTake>> {
@@ -295,12 +336,21 @@ fn write_print(
     result
 }
 
+/// Whether a cpal error means the stream delivers nothing more.
+pub(super) fn ends_stream(error: &cpal::Error) -> bool {
+    matches!(
+        stream_event(error),
+        Some(StreamEvent::DeviceLost | StreamEvent::FormatChanged)
+    )
+}
+
 fn stream<T>(
     device: &cpal::Device,
     config: cpal::StreamConfig,
     skipped: usize,
     mut producer: rtrb::Producer<Packet>,
     failed: Arc<AtomicBool>,
+    lost: Arc<AtomicBool>,
 ) -> Result<cpal::Stream>
 where
     T: cpal::SizedSample,
@@ -309,7 +359,6 @@ where
     let channels = usize::from(config.channels);
     let saved = (channels - skipped).min(2);
     let rate = f64::from(config.sample_rate);
-    let callback_failed = failed.clone();
     Ok(device.build_input_stream(
         config,
         move |samples: &[T], info: &cpal::InputCallbackInfo| {
@@ -333,12 +382,17 @@ where
                     }
                 }
                 if producer.push(packet).is_err() {
-                    callback_failed.store(true, Ordering::Release);
+                    failed.store(true, Ordering::Release);
                     break;
                 }
             }
         },
-        move |_| failed.store(true, Ordering::Release),
+        // An underrun or a reroute does not end the take.
+        move |error| {
+            if ends_stream(&error) {
+                lost.store(true, Ordering::Release);
+            }
+        },
         None,
     )?)
 }
@@ -385,7 +439,7 @@ fn write_take(
             thread::park_timeout(Duration::from_millis(3));
         }
         if failed.load(Ordering::Acquire) {
-            bail!("Audio input stopped or lost samples");
+            bail!("The audio input lost samples");
         }
         if let Some(writer) = writer.take() {
             writer.finalize()?;
@@ -585,6 +639,21 @@ mod tests {
             late - GRID_FRAME,
             (hidden * f64::from(RATE)).round() as usize
         );
+    }
+
+    #[test]
+    fn an_underrun_does_not_end_a_take_but_a_lost_device_does() {
+        use cpal::ErrorKind;
+        for kind in [
+            ErrorKind::Xrun,
+            ErrorKind::DeviceChanged,
+            ErrorKind::RealtimeDenied,
+        ] {
+            assert!(!ends_stream(&kind.into()), "{kind:?}");
+        }
+        for kind in [ErrorKind::DeviceNotAvailable, ErrorKind::StreamInvalidated] {
+            assert!(ends_stream(&kind.into()), "{kind:?}");
+        }
     }
 
     #[test]

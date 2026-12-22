@@ -95,6 +95,11 @@ pub struct EngineHealth {
     /// Loudest master channel peak as of the last poll, in dBFS; -160 is
     /// silence.
     pub master_peak_db: f32,
+    /// Audio underruns (dropouts) since the app started.
+    pub xruns: u32,
+    /// The output device from the settings when it is not connected and
+    /// `device` plays in its place, else null.
+    pub missing_device: Option<String>,
 }
 
 /// What a recording captures, as FL's record filter, and how it starts.

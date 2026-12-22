@@ -38,6 +38,13 @@ impl Workspace {
             .update(cx, |editor, cx| editor.recording_started(started, cx));
     }
 
+    /// Hands over what was recorded when the input device goes away.
+    pub(super) fn poll_editor_recording(&mut self, cx: &mut Context<Self>) {
+        if let Some(input) = self.editor_input.take_if(|input| input.lost()) {
+            self.finish_editor_recording(input, cx);
+        }
+    }
+
     fn finish_editor_recording(&mut self, input: InputCapture, cx: &mut Context<Self>) {
         let take = input
             .finish()

@@ -1,13 +1,16 @@
 //! The input stream that feeds live monitoring. Its callback converts and
 //! queues samples into a preallocated ring; the engine reads the ring.
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use anyhow::{Result, bail};
 use cpal::traits::{DeviceTrait, StreamTrait};
 use studio_core::MAX_MONITOR_CHANNELS;
 use studio_engine::monitor::{MonitorFeeder, RingMonitor, monitor_ring};
 use studio_project::AudioSettings;
 
-use super::input::open_input;
+use super::input::{ends_stream, open_input};
 
 /// Device buffers of input the ring holds before the callback drops input.
 const RING_BUFFERS: usize = 8;
@@ -16,38 +19,59 @@ const CONVERT_SAMPLES: usize = 1024;
 
 /// A running input stream. Dropping it stops the stream.
 pub(crate) struct MonitorStream {
-    _stream: cpal::Stream,
+    _stream: Box<dyn Send>,
+    lost: Arc<AtomicBool>,
 }
 
+/// Opens the live input. Tests use their own.
+pub(crate) type MonitorOpener =
+    Arc<dyn Fn(&AudioSettings) -> Result<(MonitorStream, RingMonitor)> + Send + Sync>;
+
 impl MonitorStream {
-    /// Opens the input device the settings name and returns the stream with
-    /// the ring end the engine reads.
-    pub(crate) fn start(settings: &AudioSettings) -> Result<(Self, RingMonitor)> {
-        let (device, supported, config) = open_input(settings)?;
-        let channels = usize::from(config.channels).clamp(1, MAX_MONITOR_CHANNELS);
-        if channels != usize::from(config.channels) {
-            bail!("The audio input has more channels than monitoring supports");
+    /// Wraps a running stream that sets `lost` when its device goes away.
+    pub(crate) fn new(stream: Box<dyn Send>, lost: Arc<AtomicBool>) -> Self {
+        Self {
+            _stream: stream,
+            lost,
         }
-        let frames = usize::try_from(settings.buffer_frames).unwrap_or(CONVERT_SAMPLES);
-        let (feeder, ring) = monitor_ring(channels, frames * channels * RING_BUFFERS);
-        let stream = match supported.sample_format() {
-            cpal::SampleFormat::F32 => stream::<f32>(&device, config, feeder),
-            cpal::SampleFormat::F64 => stream::<f64>(&device, config, feeder),
-            cpal::SampleFormat::I16 => stream::<i16>(&device, config, feeder),
-            cpal::SampleFormat::I24 => stream::<cpal::I24>(&device, config, feeder),
-            cpal::SampleFormat::I32 => stream::<i32>(&device, config, feeder),
-            cpal::SampleFormat::U16 => stream::<u16>(&device, config, feeder),
-            format => bail!("Unsupported audio input format {format:?}"),
-        }?;
-        stream.play()?;
-        Ok((Self { _stream: stream }, ring))
     }
+
+    /// Whether the input device went away. Open a new stream then.
+    pub(crate) fn lost(&self) -> bool {
+        self.lost.load(Ordering::Acquire)
+    }
+}
+
+/// Opens the input device the settings name and returns the stream with
+/// the ring end the engine reads.
+pub(crate) fn open_monitor(settings: &AudioSettings) -> Result<(MonitorStream, RingMonitor)> {
+    let (device, supported, config) = open_input(settings)?;
+    let channels = usize::from(config.channels).clamp(1, MAX_MONITOR_CHANNELS);
+    if channels != usize::from(config.channels) {
+        bail!("The audio input has more channels than monitoring supports");
+    }
+    let frames = usize::try_from(settings.buffer_frames).unwrap_or(CONVERT_SAMPLES);
+    let (feeder, ring) = monitor_ring(channels, frames * channels * RING_BUFFERS);
+    let lost = Arc::new(AtomicBool::new(false));
+    let on_loss = lost.clone();
+    let stream = match supported.sample_format() {
+        cpal::SampleFormat::F32 => stream::<f32>(&device, config, feeder, on_loss),
+        cpal::SampleFormat::F64 => stream::<f64>(&device, config, feeder, on_loss),
+        cpal::SampleFormat::I16 => stream::<i16>(&device, config, feeder, on_loss),
+        cpal::SampleFormat::I24 => stream::<cpal::I24>(&device, config, feeder, on_loss),
+        cpal::SampleFormat::I32 => stream::<i32>(&device, config, feeder, on_loss),
+        cpal::SampleFormat::U16 => stream::<u16>(&device, config, feeder, on_loss),
+        format => bail!("Unsupported audio input format {format:?}"),
+    }?;
+    stream.play()?;
+    Ok((MonitorStream::new(Box::new(stream), lost), ring))
 }
 
 fn stream<T>(
     device: &cpal::Device,
     config: cpal::StreamConfig,
     mut feeder: MonitorFeeder,
+    lost: Arc<AtomicBool>,
 ) -> Result<cpal::Stream>
 where
     T: cpal::SizedSample,
@@ -65,7 +89,12 @@ where
                 feeder.push(&converted[..chunk.len()]);
             }
         },
-        |error| tracing::warn!(%error, "monitor input stream failed"),
+        // May run on the audio thread, so it only raises the flag.
+        move |error| {
+            if ends_stream(&error) {
+                lost.store(true, Ordering::Release);
+            }
+        },
         None,
     )?)
 }

@@ -3,6 +3,7 @@
 mod autosave;
 mod component;
 mod config;
+mod device_watch;
 mod editor_recording;
 mod export;
 mod files;

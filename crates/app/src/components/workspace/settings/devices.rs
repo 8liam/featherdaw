@@ -8,7 +8,8 @@ use studio_project::{AudioSettings, update_settings};
 
 use super::config::*;
 use super::types::{Choice, Devices};
-use crate::audio::{self, input, midi};
+use crate::audio::midi::{Backend as _, Midir};
+use crate::audio::{self, input};
 
 /// Device, rate and buffer choices for the current audio settings.
 pub(super) fn devices(current: &AudioSettings, window: &mut Window, cx: &mut App) -> Devices {
@@ -49,7 +50,12 @@ pub(super) fn devices(current: &AudioSettings, window: &mut Window, cx: &mut App
 
 /// MIDI ports by id and name. Chosen ports that are gone stay listed.
 pub(super) fn midi_ports(current: &AudioSettings) -> Vec<(String, String)> {
-    let mut ports = midi::ports().unwrap_or_default();
+    let mut ports: Vec<(String, String)> = Midir
+        .inputs()
+        .unwrap_or_default()
+        .into_iter()
+        .map(|port| (port.id, port.name))
+        .collect();
     for id in current.midi_inputs.iter().flatten() {
         if !ports.iter().any(|(port, _)| port == id) {
             ports.push((id.clone(), format!("{id} {MIDI_DISCONNECTED}")));

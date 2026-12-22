@@ -15,6 +15,9 @@ pub enum EngineError {
     /// The audio system refused an operation.
     #[error("audio device error: {0}")]
     Device(#[from] cpal::Error),
+    /// Opening the device panicked.
+    #[error("the audio system crashed: {0}")]
+    Panicked(String),
     /// A WAV file could not be written.
     #[error("could not write the WAV file: {0}")]
     Wav(#[from] hound::Error),
