@@ -8,6 +8,7 @@ mod character;
 mod config;
 mod drawbar;
 mod factory;
+mod filament;
 mod format;
 mod fx_pack;
 mod genre_pack;

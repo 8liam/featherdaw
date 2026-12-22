@@ -583,6 +583,67 @@ pub(super) const TAGS: &[SoundTags] = &[
         &[Plugg, Pluggnb, Rnb],
         0.7,
     ),
+    // Filament.
+    tag(
+        "Instruments/Filament/Slow Vowel Pad",
+        Pad,
+        &[Ambient, Cinematic, Rnb],
+        0.4,
+    ),
+    tag(
+        "Instruments/Filament/Frozen Choir",
+        Pad,
+        &[Cinematic, Ambient, Trap],
+        0.5,
+    ),
+    tag(
+        "Instruments/Filament/Glassy Keys",
+        Keys,
+        &[Pop, Rnb, Ambient],
+        0.75,
+    ),
+    tag(
+        "Instruments/Filament/Basalt Growl",
+        Bass,
+        &[Dnb, Techno, Drill],
+        0.5,
+    ),
+    tag(
+        "Instruments/Filament/Assembly Line Voice",
+        Lead,
+        &[House, Techno, Pop],
+        0.6,
+    ),
+    tag(
+        "Instruments/Filament/Slow Weather",
+        Pad,
+        &[Ambient, Cinematic],
+        0.45,
+    ),
+    tag(
+        "Instruments/Filament/Foundry Bell",
+        Bell,
+        &[Cinematic, Ambient, Trap],
+        0.6,
+    ),
+    tag(
+        "Instruments/Filament/Ridge Wind",
+        Fx,
+        &[Ambient, Cinematic],
+        0.5,
+    ),
+    tag(
+        "Instruments/Filament/Melted Lead",
+        Lead,
+        &[Lofi, Rnb, Pop],
+        0.45,
+    ),
+    tag(
+        "Instruments/Filament/Held Breath",
+        Pad,
+        &[Ambient, Cinematic, Lofi],
+        0.55,
+    ),
     // Bellwood.
     tag(
         "Instruments/Bellwood/Rosewood",

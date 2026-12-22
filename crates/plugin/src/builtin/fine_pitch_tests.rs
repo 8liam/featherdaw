@@ -4,14 +4,14 @@
 
 use super::probe::{assert_half_semitone_up, detuned, frames, instance, note, pitch, render};
 use super::{
-    DRUMS_ID, FM_ID, HEXFM_ID, KICK_ID, PRISM_ID, SAMPLER_ID, STACK_ID, STEPBASS_ID, STRAND_ID,
-    SYNTH_ID, THUMP_ID, TINES_ID, TRIOSC_ID, WAVETABLE_ID, XENOLOGY_ID,
+    DRUMS_ID, FILAMENT_ID, FM_ID, HEXFM_ID, KICK_ID, PRISM_ID, SAMPLER_ID, STACK_ID, STEPBASS_ID,
+    STRAND_ID, SYNTH_ID, THUMP_ID, TINES_ID, TRIOSC_ID, WAVETABLE_ID, XENOLOGY_ID,
 };
 use crate::{Event, EventKind, NoteEvent, TransportInfo};
 
 /// Instruments that sound tonal at their defaults: id, key, the pitch to
 /// look near and the window to measure in, in seconds.
-const TONAL: [(&str, u8, f64, (f64, f64)); 16] = [
+const TONAL: [(&str, u8, f64, (f64, f64)); 17] = [
     (SYNTH_ID, 60, 261.63, (0.1, 0.3)),
     (TRIOSC_ID, 60, 261.63, (0.1, 0.3)),
     (STACK_ID, 60, 261.63, (0.1, 0.3)),
@@ -26,6 +26,7 @@ const TONAL: [(&str, u8, f64, (f64, f64)); 16] = [
     (XENOLOGY_ID, 60, 261.63, (0.1, 0.3)),
     (TINES_ID, 60, 261.63, (0.1, 0.3)),
     (WAVETABLE_ID, 60, 261.63, (0.1, 0.3)),
+    (FILAMENT_ID, 60, 261.63, (0.1, 0.3)),
     // The mid tom and the kick of the drum synth; the hats are noise.
     (DRUMS_ID, 45, 123.0, (0.15, 0.35)),
     (DRUMS_ID, 36, 65.41, (0.1, 0.3)),

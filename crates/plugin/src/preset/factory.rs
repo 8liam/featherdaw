@@ -132,6 +132,7 @@ pub fn factory_entries() -> impl Iterator<Item = &'static FactoryPreset> {
         .chain(super::bellwood::BELLWOOD_PRESETS)
         .chain(super::xenology::XENOLOGY_PRESETS)
         .chain(super::wavetable::WAVETABLE_PRESETS)
+        .chain(super::filament::FILAMENT_PRESETS)
         .chain(super::bank::BANK)
         .chain(super::underground::UNDERGROUND)
         .chain(super::underground::GATES)

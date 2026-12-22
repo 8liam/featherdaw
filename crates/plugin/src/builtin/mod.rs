@@ -21,6 +21,7 @@ mod dynamics_kit;
 mod effect;
 mod eq;
 mod factory;
+mod filament;
 mod filter;
 #[cfg(test)]
 mod fine_pitch_tests;
@@ -120,6 +121,9 @@ pub use drums::{DRUMS_ID, GM_CLAP, GM_CLOSED_HAT, GM_KICK, GM_OPEN_HAT, GM_RIM, 
 pub use ducker::DUCKER_ID;
 pub use dustdeck::DUSTDECK_ID;
 pub use eq::EQ_ID;
+pub use filament::{
+    FILAMENT_ID, PICTURE_EXTENSIONS, check_resynthesis, is_picture, set_resynthesis,
+};
 pub use filter::FILTER_ID;
 pub use flanger::FLANGER_ID;
 pub use floorline::FLOORLINE_ID;
@@ -258,6 +262,7 @@ pub fn factories() -> Vec<Arc<dyn ProcessorFactory>> {
         Arc::new(wavetable::factory()),
         Arc::new(drawbar::factory()),
         Arc::new(bellwood::factory()),
+        Arc::new(filament::factory()),
     ]
 }
 
@@ -299,6 +304,7 @@ pub fn layout_spec(processor: &str) -> Option<LayoutSpec> {
         TINES_ID => tines::layout(),
         DRAWBAR_ID => drawbar::layout(),
         BELLWOOD_ID => bellwood::layout(),
+        FILAMENT_ID => filament::layout(),
         XENOLOGY_ID => xenology::layout(),
         WAVETABLE_ID => wavetable::layout(),
         PITCH_SHIFTER_ID => pitch_shifter::layout(),
