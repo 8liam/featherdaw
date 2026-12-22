@@ -230,7 +230,7 @@ pub(super) const FILAMENT_PRESETS: &[FactoryPreset] = &[
             ("Env 2 Sustain", 0.5),
             ("Amp Attack", 60.0),
             ("Amp Release", 700.0),
-            ("Level", 0.45),
+            ("Level", 0.35),
         ],
     ),
     // The bundled glass pluck stopped just after its strike.
@@ -251,7 +251,7 @@ pub(super) const FILAMENT_PRESETS: &[FactoryPreset] = &[
             ("Mod 1 Amount", 0.08),
             ("Amp Attack", 350.0),
             ("Amp Release", 1_500.0),
-            ("Level", 0.85),
+            ("Level", 0.35),
         ],
     ),
 ];

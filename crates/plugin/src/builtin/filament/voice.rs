@@ -10,7 +10,7 @@ use super::maths::{exp2, wrap};
 use super::patch::{FramePatch, LfoPatch, Patch};
 use super::spectrum::{Partials, Synth};
 use crate::NoteEvent;
-use crate::builtin::instrument::{Envelope, Noise};
+use crate::builtin::instrument::{Envelope, Noise, VoiceExpression};
 use crate::config::CHANNELS;
 
 /// Working lists shared by every voice, one entry per partial.
@@ -80,6 +80,8 @@ pub(super) struct Voice {
     pub note: Option<NoteEvent>,
     pub amp: Envelope,
     pub age: u64,
+    /// The note's own bend, pressure and timbre.
+    pub expression: VoiceExpression,
     playing: Playing,
     /// Frames of `ready` already played. The hop once it is used up.
     cursor: usize,
@@ -127,6 +129,7 @@ impl Voice {
             note: None,
             amp: Envelope::default(),
             age: 0,
+            expression: VoiceExpression::default(),
             playing: Playing::default(),
             cursor: hop,
             buffers: Buffers {
@@ -152,6 +155,7 @@ impl Voice {
         let patch = around.patch;
         self.note = Some(start.note);
         self.age = start.age;
+        self.expression = VoiceExpression::default();
         self.amp = Envelope::default();
         self.amp.trigger();
         let mut env2 = Envelope::default();
@@ -223,7 +227,8 @@ impl Voice {
                 .iter_mut()
                 .zip(&mut right[done..done + count]);
             for ((left, right), (from_left, from_right)) in out.zip(source) {
-                let gain = (self.amp.next(patch.amp) * level) as f32 * VOICE_GAIN;
+                let gain = self.amp.next(patch.amp) * level * self.expression.next_gain();
+                let gain = gain as f32 * VOICE_GAIN;
                 *left += from_left * gain;
                 *right += from_right * gain;
             }
@@ -320,15 +325,16 @@ impl Voice {
         let key = note.pitch();
         let mods = self.modulation(patch, key);
         let octaves = |semitones: f64| semitones / SEMITONES;
-        let pitch = octaves(key - 69.0 + bend + mods[DEST_PITCH] * MOD_PITCH_SEMITONES)
-            + patch.transpose
+        let pitch = octaves(
+            key - 69.0 + bend + self.expression.bend() + mods[DEST_PITCH] * MOD_PITCH_SEMITONES,
+        ) + patch.transpose
             + self.playing.glide
             + 440.0_f64.log2();
         let track = patch.key_track * octaves(key - KEY_PIVOT);
         let cutoff = patch.cutoff
             + track
             + patch.filter_env * self.playing.env2_level
-            + octaves(mods[DEST_CUTOFF] * MOD_CUTOFF_SEMITONES);
+            + octaves(mods[DEST_CUTOFF] * MOD_CUTOFF_SEMITONES + self.expression.brightness());
         let noise = (patch.noise + mods[DEST_NOISE]).clamp(-1.0, 1.0) as f32;
         let blur = patch.blur_ms + mods[DEST_BLUR] * MOD_BLUR_MS;
         let hop = synth.hop();

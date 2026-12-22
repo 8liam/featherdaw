@@ -196,6 +196,13 @@ impl Segmented for Filament {
             EventKind::NoteOff(note) => self.note_off(Some(note)),
             EventKind::AllNotesOff => self.note_off(None),
             EventKind::Param { id, value } => self.set_param(id, value),
+            EventKind::NoteExpression(ref event) => {
+                for voice in &mut self.voices {
+                    if voice.note.is_some_and(|note| event.is_for(&note)) {
+                        voice.expression.apply(event);
+                    }
+                }
+            }
             EventKind::PitchBend { channel, value } => {
                 if let Some(bend) = self.bends.get_mut(usize::from(channel)) {
                     *bend = bend_semitones(value);

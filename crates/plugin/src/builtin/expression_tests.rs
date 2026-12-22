@@ -1,11 +1,11 @@
 //! Per-note expression changes one voice of the instruments that follow it.
 
 use super::probe::{RATE, frames, instance, on, render};
-use super::{FM_ID, SYNTH_ID, WAVETABLE_ID};
+use super::{FILAMENT_ID, FM_ID, SYNTH_ID, WAVETABLE_ID};
 use crate::{Event, EventKind, ExpressionKind, NoteExpressionEvent, TransportInfo};
 
 /// The instruments that follow per-note expression.
-const EXPRESSIVE: [&str; 3] = [WAVETABLE_ID, SYNTH_ID, FM_ID];
+const EXPRESSIVE: [&str; 4] = [WAVETABLE_ID, SYNTH_ID, FM_ID, FILAMENT_ID];
 /// The two keys played together, a fifth apart, and their pitches.
 const LOW: (u8, f64) = (60, 261.63);
 const HIGH: (u8, f64) = (67, 392.0);
