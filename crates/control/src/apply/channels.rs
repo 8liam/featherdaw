@@ -2,6 +2,7 @@
 
 use std::path::Path;
 
+use studio_core::rack::{steps_per_bar, steps_per_signature_beat};
 use studio_core::{
     Channel, ChannelField, ChannelId, ChannelKind, DEFAULT_ROOT_KEY, Edit, MixerTrackIndex,
     ProcessorKey, Project,
@@ -127,6 +128,7 @@ pub(super) fn set(
             | ChannelSetting::Porta(_)
             | ChannelSetting::SlideMs(_)
             | ChannelSetting::SwingMix(_)
+            | ChannelSetting::TimeShift(_)
             | ChannelSetting::Arp(_)
     );
     if voice_setting && matches!(current, ChannelKind::Layer { .. }) {
@@ -139,6 +141,10 @@ pub(super) fn set(
         ChannelSetting::Icon(icon) => ChannelField::Icon(icon.into()),
         ChannelSetting::MuteLocked(locked) => ChannelField::MuteLocked(locked),
         ChannelSetting::LoopSteps(steps) => ChannelField::LoopSteps(validate::loop_steps(steps)?),
+        ChannelSetting::LoopBars(bars) => loop_units(bars, steps_per_bar(project.time_signature))?,
+        ChannelSetting::LoopBeats(beats) => {
+            loop_units(beats, steps_per_signature_beat(project.time_signature))?
+        }
         ChannelSetting::Group(group) => ChannelField::Group(validate::channel_group(group)?),
         ChannelSetting::Volume(volume) => ChannelField::Volume(validate::channel_volume(volume)?),
         ChannelSetting::Pan(pan) => ChannelField::Pan(validate::pan(pan)?),
@@ -193,6 +199,10 @@ pub(super) fn set(
             voice.swing_mix = validate::swing_mix(mix)?;
             ChannelField::Voice(voice)
         }
+        ChannelSetting::TimeShift(shift) => {
+            voice.time_shift = validate::time_shift(shift)?;
+            ChannelField::Voice(voice)
+        }
         ChannelSetting::Arp(spec) => {
             voice.arp = validate::arp(voice.arp, spec)?;
             ChannelField::Voice(voice)
@@ -227,6 +237,12 @@ pub(super) fn set(
     };
     edits.push(Edit::SetChannel { id, field });
     Ok(Built::done(edits))
+}
+
+/// A loop `count` units of `unit` steps long.
+fn loop_units(count: u32, unit: u32) -> Result<ChannelField, Invalid> {
+    let steps = validate::loop_steps(Some(count.saturating_mul(unit)))?;
+    Ok(ChannelField::LoopSteps(steps))
 }
 
 pub(super) fn delete(project: &Project, id: ChannelId) -> Result<Built, ControlError> {

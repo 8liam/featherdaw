@@ -404,6 +404,14 @@ pub enum Invalid {
     /// Channel group name too long or blank.
     #[error("group names are 1 to {max} characters", max = studio_core::MAX_CHANNEL_GROUP_CHARS)]
     ChannelGroup,
+    /// No channel is in the filter group.
+    #[error("no channel is in group {group:?}; groups in use: [{groups}]")]
+    NoChannelGroup {
+        /// The group asked for.
+        group: String,
+        /// Groups channels are in.
+        groups: String,
+    },
     /// Random step density outside 0 to 1 or not finite.
     #[error("density {0} is outside 0..=1")]
     StepDensity(f32),

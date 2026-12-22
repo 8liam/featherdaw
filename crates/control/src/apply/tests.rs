@@ -3011,3 +3011,63 @@ fn randomize_processor_refuses_a_hosted_plugin() {
         "{result:?}"
     );
 }
+
+#[test]
+fn loops_in_bars_time_shift_and_group_renames_are_checked() {
+    let mut project = Project::new_default();
+    let first = project.channels[0].id;
+    let second = project.channels[1].id;
+    let set = |project: &mut Project, channel, setting| {
+        apply(project, Command::SetChannel { channel, setting })
+    };
+    set(&mut project, first, ChannelSetting::LoopBars(2)).unwrap();
+    assert_eq!(project.channels[0].loop_steps, Some(32));
+    set(&mut project, first, ChannelSetting::LoopBeats(3)).unwrap();
+    assert_eq!(project.channels[0].loop_steps, Some(12));
+    for setting in [
+        ChannelSetting::LoopBars(0),
+        ChannelSetting::LoopBars(u32::MAX),
+        ChannelSetting::LoopBeats(129),
+    ] {
+        assert!(matches!(
+            set(&mut project, first, setting),
+            Err(ControlError::Invalid(Invalid::LoopSteps(_)))
+        ));
+    }
+    set(&mut project, first, ChannelSetting::TimeShift(0.25)).unwrap();
+    assert_eq!(project.channels[0].voice.time_shift, 0.25);
+    assert!(set(&mut project, first, ChannelSetting::TimeShift(1.5)).is_err());
+
+    for channel in [first, second] {
+        let group = ChannelSetting::Group(Some("Drums".into()));
+        set(&mut project, channel, group).unwrap();
+    }
+    let rename = |project: &mut Project, group: &str, name: Option<&str>| {
+        apply(
+            project,
+            Command::RenameChannelGroup {
+                group: group.to_owned(),
+                name: name.map(str::to_owned),
+            },
+        )
+    };
+    rename(&mut project, "Drums", Some(" Beats ")).unwrap();
+    for channel in &project.channels[..2] {
+        assert_eq!(channel.group.as_deref(), Some("Beats"));
+    }
+    assert!(matches!(
+        rename(&mut project, "Drums", Some("x")),
+        Err(ControlError::Invalid(Invalid::NoChannelGroup { .. }))
+    ));
+    assert!(matches!(
+        rename(&mut project, "Beats", Some("  ")),
+        Err(ControlError::Invalid(Invalid::ChannelGroup))
+    ));
+    rename(&mut project, "Beats", None).unwrap();
+    assert!(
+        project
+            .channels
+            .iter()
+            .all(|channel| channel.group.is_none())
+    );
+}

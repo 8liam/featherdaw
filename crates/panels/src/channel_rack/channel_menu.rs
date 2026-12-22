@@ -5,7 +5,8 @@ use std::hash::{BuildHasher as _, Hasher as _};
 
 use gpui::component::menu::{PopupMenu, PopupMenuItem};
 use gpui::{App, Context, SharedString, WeakEntity, Window};
-use studio_core::{ChannelField, ChannelIcon, ChannelId, Edit, Rgb};
+use studio_core::rack::{bar_beat_step, channel_groups, steps_per_bar, steps_per_signature_beat};
+use studio_core::{ChannelField, ChannelIcon, ChannelId, Edit, MAX_LOOP_STEPS, Rgb, TimeSignature};
 use studio_state::AppState;
 
 use super::actions::RackCommand;
@@ -257,17 +258,22 @@ pub(super) fn channel_menu(
     ]
     .into_iter()
     .fold(menu, |menu, item| targeted_item(menu, &rack, id, item));
-    let (current_loop, current_group, groups) = {
+    let (current_loop, current_group, groups, signature) = {
         let project = AppState::global(cx).project.read(cx).project();
         let channel = project.channel(id);
         (
             channel.and_then(|channel| channel.loop_steps),
             channel.and_then(|channel| channel.group.clone()),
             group_choices(project),
+            project.time_signature,
         )
     };
     let loops = rack.clone();
-    let menu = menu.submenu(MENU_LOOP, window, cx, move |menu, _, _| {
+    let loop_menu = match current_loop {
+        Some(steps) => format!("{MENU_LOOP}: {}", loop_label(steps, signature)),
+        None => MENU_LOOP.to_owned(),
+    };
+    let menu = menu.submenu(loop_menu, window, cx, move |menu, _, _| {
         let pattern = loops.clone();
         let menu = menu.item(
             PopupMenuItem::new(MENU_LOOP_PATTERN)
@@ -276,10 +282,22 @@ pub(super) fn channel_menu(
                     let _ = pattern.update(cx, |rack, cx| rack.loop_on(id, None, cx));
                 }),
         );
-        LOOP_CHOICES.into_iter().fold(menu, |menu, steps| {
+        let units = [
+            (LOOP_BAR, steps_per_bar(signature), LOOP_BAR_CHOICES),
+            (
+                LOOP_BEAT,
+                steps_per_signature_beat(signature),
+                LOOP_BEAT_CHOICES,
+            ),
+        ]
+        .into_iter()
+        .flat_map(|(unit, size, counts)| counts.map(|count| (count * size, counted(count, unit))))
+        .chain(LOOP_CHOICES.map(|steps| (steps, loop_label(steps, signature))))
+        .filter(|(steps, _)| *steps <= MAX_LOOP_STEPS);
+        units.fold(menu, |menu, (steps, label)| {
             let rack = loops.clone();
             menu.item(
-                PopupMenuItem::new(steps.to_string())
+                PopupMenuItem::new(label)
                     .checked(current_loop == Some(steps))
                     .on_click(move |_, _, cx| {
                         let _ = rack.update(cx, |rack, cx| rack.loop_on(id, Some(steps), cx));
@@ -297,7 +315,7 @@ pub(super) fn channel_menu(
                     let _ = none.update(cx, |rack, cx| rack.group_on(id, None, cx));
                 }),
         );
-        groups.iter().cloned().fold(menu, |menu, group| {
+        let menu = groups.iter().cloned().fold(menu, |menu, group| {
             let rack = grouping.clone();
             let checked = current_group.as_deref() == Some(group.as_ref());
             let label = group.clone();
@@ -309,7 +327,11 @@ pub(super) fn channel_menu(
                         let _ = rack.update(cx, |rack, cx| rack.group_on(id, Some(group), cx));
                     }),
             )
-        })
+        });
+        match &current_group {
+            Some(group) => group_items(menu.separator(), grouping.clone(), group.clone().into()),
+            None => menu,
+        }
     });
     let menu = [
         (MENU_CUT, RackCommand::Cut),
@@ -323,6 +345,50 @@ pub(super) fn channel_menu(
     crate::controllers::channel_items(menu, id, window, cx)
 }
 
+/// "1 bar", "2 bars".
+fn counted(count: u32, unit: &str) -> String {
+    let plural = if count == 1 { "" } else { "s" };
+    format!("{count} {unit}{plural}")
+}
+
+/// A loop length in steps and as Bar:Beat:Step: "5 steps (0:1:1)".
+pub(super) fn loop_label(steps: u32, signature: TimeSignature) -> String {
+    format!(
+        "{} ({})",
+        counted(steps, LOOP_STEP),
+        bar_beat_step(steps, signature)
+    )
+}
+
+/// Select, rename and delete items for a filter group in use.
+pub(super) fn group_items(
+    menu: PopupMenu,
+    rack: WeakEntity<ChannelRack>,
+    group: SharedString,
+) -> PopupMenu {
+    let (select_rack, select_name) = (rack.clone(), group.clone());
+    let (rename_rack, rename_name) = (rack.clone(), group.clone());
+    menu.item(
+        PopupMenuItem::new(format!("{MENU_GROUP_SELECT} {group}")).on_click(move |_, _, cx| {
+            let _ = select_rack.update(cx, |rack, cx| rack.select_group(&select_name, cx));
+        }),
+    )
+    .item(
+        PopupMenuItem::new(format!("{MENU_GROUP_RENAME} {group}...")).on_click(
+            move |_, window, cx| {
+                let _ = rename_rack.update(cx, |rack, cx| {
+                    rack.start_group_rename(rename_name.clone(), window, cx)
+                });
+            },
+        ),
+    )
+    .item(
+        PopupMenuItem::new(format!("{MENU_GROUP_DELETE} {group}")).on_click(move |_, _, cx| {
+            let _ = rack.update(cx, |rack, cx| rack.rename_group(&group, None, cx));
+        }),
+    )
+}
+
 /// Filter groups to offer: the default names, then any other group a
 /// channel uses, in rack order.
 pub(super) fn group_choices(project: &studio_core::Project) -> Vec<SharedString> {
@@ -330,11 +396,7 @@ pub(super) fn group_choices(project: &studio_core::Project) -> Vec<SharedString>
         .into_iter()
         .map(SharedString::new_static)
         .collect::<Vec<_>>();
-    for group in project
-        .channels
-        .iter()
-        .filter_map(|channel| channel.group.as_deref())
-    {
+    for group in channel_groups(project) {
         if !groups.iter().any(|known| known.as_ref() == group) {
             groups.push(SharedString::from(group.to_owned()));
         }

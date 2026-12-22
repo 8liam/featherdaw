@@ -11,7 +11,7 @@ use studio_ui::{Theme, theme};
 
 use super::{Editor, Item, Kind, Layout};
 use crate::piano_roll::config::{
-    GHOST_ALPHA, NOTE_LABEL_MIN_WIDTH, SCALE_OUT_ALPHA, SCALE_ROOT_ALPHA,
+    GHOST_ALPHA, NOTE_LABEL_MIN_WIDTH, REPEAT_ALPHA, SCALE_OUT_ALPHA, SCALE_ROOT_ALPHA,
 };
 use crate::playlist::gain as playlist_gain;
 use crate::playlist::ruler::{RulerMode, format_time, time_marks, time_step};
@@ -513,6 +513,25 @@ impl Editor {
                             window,
                         );
                     }
+                }
+            }
+            let candidates = self
+                .model
+                .repeat_spans
+                .candidates(&self.model.repeats, ticks.clone());
+            for item in &self.model.repeats[candidates] {
+                // A note being dragged leaves its old repeats behind.
+                if let Item::Note(note) = *item
+                    && item.end() > ticks.start
+                    && rows.contains(&item.row())
+                    && !self.preview.hidden.contains(&item.id())
+                {
+                    let color = piano::note_color(note, false, palette.colors);
+                    piano::note_face(
+                        self.model.item_bounds(*item, layout, self.viewport),
+                        color.opacity(REPEAT_ALPHA),
+                        window,
+                    );
                 }
             }
             for item in rest.chain(self.preview.items.iter().copied()) {

@@ -147,6 +147,55 @@ fn song_export_loops_patterns_and_honours_offset_and_mute() {
     assert_eq!(starts, vec![(0, 96), (bar, 96), (4 * bar + bar / 2, 48)]);
 }
 
+/// A looped channel exports the notes playback plays, in a pattern and
+/// through clips with an offset.
+#[test]
+fn export_expands_channel_loops_as_playback_does() {
+    let notes = vec![note(1, 0, 24, 60, 0.5), note(2, 96, 24, 62, 0.5)];
+    let mut project = project_with(notes, vec![note(3, 96, 24, 40, 0.5)]);
+    project.patterns[0].length = PatternLength::Steps(8);
+    project.channels[0].loop_steps = Some(3);
+    let pattern = project.patterns[0].id;
+    let starts = |song: &MidiSong, part: usize| {
+        song.parts[part]
+            .notes
+            .iter()
+            .map(|note| note.start.0)
+            .collect::<Vec<_>>()
+    };
+    let song = midi_song(&project, MidiScope::Pattern(pattern)).unwrap();
+    let rendered = crate::compile_song(&project, &Default::default(), &Default::default());
+    let played: Vec<_> = rendered.patterns[0]
+        .notes
+        .iter()
+        .filter(|note| note.channel == 0)
+        .map(|note| note.start.0)
+        .collect();
+    assert_eq!(starts(&song, 0), vec![0, 72, 144]);
+    assert_eq!(starts(&song, 0), played);
+    assert_eq!(
+        starts(&song, 1),
+        vec![96],
+        "a channel with no loop is as written"
+    );
+
+    let track = project.playlist.tracks[0].id;
+    project.playlist.clips = vec![Clip {
+        id: ClipId(900),
+        track,
+        start: Tick(1000),
+        length: Tick(192),
+        source: ClipSource::Pattern {
+            pattern,
+            offset: Tick(100),
+        },
+        muted: false,
+    }];
+    let song = midi_song(&project, MidiScope::Song).unwrap();
+    // 144 of the first pass, then 0 and 72 of the second, less the offset.
+    assert_eq!(starts(&song, 0), vec![1044, 1092, 1164]);
+}
+
 /// Bytes of a track chunk around `body`.
 fn chunk(body: &[u8]) -> Vec<u8> {
     let mut out = b"MTrk".to_vec();

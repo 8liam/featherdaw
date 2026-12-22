@@ -21,11 +21,14 @@ use super::actions::RackCommand;
 use super::channel_row::{SampleTarget, assign_sample, row_channel};
 use super::config::*;
 use super::step_grid::pattern_steps;
-use super::types::{ChannelRack, RackFilter, apply};
+use super::types::{ChannelRack, apply};
 use crate::plugin_menu::{OnPick, add_processors};
 
 #[path = "channel_edits.rs"]
 mod channel_edits;
+#[path = "filter_groups.rs"]
+mod filter_groups;
+pub(super) use filter_groups::filter_choices;
 #[path = "step_edits.rs"]
 mod step_edits;
 
@@ -46,6 +49,7 @@ impl ChannelRack {
                         this.gesture = None;
                         this.rename = None;
                         this.solo = None;
+                        this.group_rename = None;
                     }
                     ProjectEvent::Changed(ChangeScope::Pattern(id)) if *id == this.selection.0 => {}
                     ProjectEvent::Changed(
@@ -53,6 +57,7 @@ impl ChannelRack {
                     ) => {}
                     _ => return,
                 }
+                this.drop_empty_filter(cx);
                 this.grid_revision = this.grid_revision.wrapping_add(1);
                 cx.notify();
             }),
@@ -99,6 +104,7 @@ impl ChannelRack {
             preview: None,
             last_color: None,
             filter: None,
+            group_rename: None,
             _subscriptions: subscriptions,
         }
     }
@@ -129,6 +135,7 @@ impl ChannelRack {
             RackCommand::StepCursor(delta) => self.move_step_cursor(delta, cx),
             RackCommand::ToggleStep => self.toggle_step(window, cx),
             RackCommand::LeaveSteps => self.leave_steps(cx),
+            RackCommand::CycleFilter(delta) => self.cycle_filter(delta, cx),
             RackCommand::Reverse => self.transform_selected(StepTransform::Reverse, cx),
             RackCommand::Randomize => {
                 let transform = StepTransform::Randomize {
@@ -139,12 +146,6 @@ impl ChannelRack {
                 self.transform_selected(transform, cx);
             }
         }
-    }
-
-    /// Shows only channels that pass `filter`; `None` shows them all.
-    pub(super) fn set_filter(&mut self, filter: Option<RackFilter>, cx: &mut Context<Self>) {
-        self.filter = filter;
-        cx.notify();
     }
 
     /// Steps in the current pattern.

@@ -68,6 +68,7 @@ pub(super) mod labels {
     pub const MOVE_CHANNEL: &str = "Move channel";
     pub const FILL_STEPS: &str = "Fill steps";
     /// `transform_steps`.
+    pub const RENAME_CHANNEL_GROUP: &str = "Change filter group";
     pub const TRANSFORM_STEPS: &str = "Transform steps";
     pub const ASSIGN_FREE_MIXER_TRACK: &str = "Assign free mixer track";
     pub const LOAD_SLICER_LOOP: &str = "Load loop";

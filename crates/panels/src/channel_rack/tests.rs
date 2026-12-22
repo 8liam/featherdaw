@@ -845,3 +845,121 @@ fn shift_right_click_on_a_step_opens_the_piano_roll_there(cx: &mut TestAppContex
     let step = studio_core::time::ticks_per_step().0;
     assert_eq!(reveals.borrow().as_slice(), [Tick(5 * step)]);
 }
+
+/// The rack under its title bar controls.
+struct RackWithHeader {
+    rack: gpui::Entity<ChannelRack>,
+    header: gpui::AnyView,
+}
+
+impl Render for RackWithHeader {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .child(self.header.clone())
+            .child(self.rack.clone())
+    }
+}
+
+#[gpui::test]
+fn filter_groups_cycle_rename_select_and_delete(cx: &mut TestAppContext) {
+    use super::super::types::RackFilter;
+    use gpui::AppContext as _;
+    cx.update(|cx| {
+        gpui::init(cx);
+        studio_ui::init(cx);
+        studio_utils::paths::isolate_config_dir();
+        AppState::init_demo(cx);
+        cx.bind_keys(super::super::actions::key_bindings());
+    });
+    let (view, cx) = cx.add_window_view(|window, cx| {
+        let rack = cx.new(|cx| ChannelRack::new(window, cx));
+        window.focus(&rack.read(cx).focus_handle.clone(), cx);
+        let header = ChannelRack::header_controls(&rack, cx);
+        RackWithHeader { rack, header }
+    });
+    let rack = cx.update(|_, cx| view.read(cx).rack.clone());
+    cx.run_until_parked();
+    let first = cx.update(|_, cx| AppState::global(cx).project.read(cx).project().channels[0].id);
+    let group = |cx: &mut gpui::VisualTestContext| {
+        cx.update(|_, cx| {
+            let project = AppState::global(cx).project.read(cx).project();
+            project.channels[0].group.clone()
+        })
+    };
+    let filter = |cx: &mut gpui::VisualTestContext| cx.update(|_, cx| rack.read(cx).filter.clone());
+    rack.update(cx, |rack, cx| {
+        rack.group_on(first, Some("Drums".into()), cx)
+    });
+    cx.run_until_parked();
+
+    // All, Unsorted, Drums, and around again.
+    let drums = Some(RackFilter::Group("Drums".into()));
+    for expected in [Some(RackFilter::Unsorted), drums.clone(), None] {
+        cx.simulate_keystrokes("pagedown");
+        assert_eq!(filter(cx), expected);
+    }
+    cx.simulate_keystrokes("pageup");
+    assert_eq!(filter(cx), drums);
+
+    // The name field in the title bar renames the group; the filter follows.
+    cx.update(|window, cx| {
+        rack.update(cx, |rack, cx| {
+            rack.start_group_rename("Drums".into(), window, cx)
+        })
+    });
+    cx.run_until_parked();
+    cx.simulate_keystrokes("secondary-a b e a t s enter");
+    cx.run_until_parked();
+    assert_eq!(group(cx).as_deref(), Some("beats"));
+    assert_eq!(filter(cx), Some(RackFilter::Group("beats".into())));
+
+    rack.update(cx, |rack, cx| rack.select_group("beats", cx));
+    cx.update(|_, cx| {
+        let workspace = AppState::global(cx).workspace.read(cx);
+        assert_eq!(workspace.selected_channels.as_slice(), &[first]);
+    });
+
+    // Undoing the rename leaves no "beats" channel, so every row shows.
+    cx.update(|_, cx| {
+        let project = AppState::global(cx).project.clone();
+        project.update(cx, |store, cx| store.undo(cx));
+    });
+    cx.run_until_parked();
+    assert_eq!(group(cx).as_deref(), Some("Drums"));
+    assert_eq!(filter(cx), None);
+
+    rack.update(cx, |rack, cx| {
+        rack.set_filter(drums.clone(), cx);
+        rack.rename_group("Drums", None, cx);
+    });
+    cx.run_until_parked();
+    assert_eq!((group(cx), filter(cx)), (None, None));
+}
+
+#[gpui::test]
+fn loop_length_steps_by_bar_beat_and_step(cx: &mut TestAppContext) {
+    use super::super::{channel_menu::loop_label, voice_settings::change_loop};
+    let (_, cx) = rack_window(cx);
+    let first = cx.update(|_, cx| AppState::global(cx).project.read(cx).project().channels[0].id);
+    for (delta, unit, expected) in [
+        (1, 16, Some(16)),
+        (1, 4, Some(20)),
+        (-1, 1, Some(19)),
+        (-2, 16, None),
+        (100, 16, Some(studio_core::MAX_LOOP_STEPS)),
+    ] {
+        cx.update(|_, cx| {
+            change_loop(first, delta, unit, cx);
+            let project = AppState::global(cx).project.read(cx).project();
+            assert_eq!(project.channels[0].loop_steps, expected);
+        });
+    }
+    assert_eq!(loop_label(5, Default::default()), "5 steps (0:1:1)");
+    // The settings view draws the Loop section.
+    let (_, cx) =
+        cx.add_window_view(|_, cx| super::super::settings::ChannelSettings::new(first, cx));
+    cx.run_until_parked();
+}

@@ -983,3 +983,61 @@ fn grouped_notes_select_together_until_ungrouped(cx: &mut TestAppContext) {
     cx.simulate_click(first, plain);
     cx.update(|_, cx| assert_eq!(editor.read(cx).selection.len(), 1));
 }
+
+#[gpui::test]
+fn a_looped_channel_shows_its_repeats(cx: &mut TestAppContext) {
+    use studio_core::{ChannelField, Note, PatternField, PatternLength};
+    let project = init(cx);
+    let (editor, cx) = cx.add_window_view(|window, cx| Editor::new(Kind::PianoRoll, window, cx));
+    let channel = cx.update(|_, cx| editor.read(cx).settings.channel).unwrap();
+    let set_loop = |steps, cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            project.update(cx, |store, cx| {
+                let field = ChannelField::LoopSteps(steps);
+                store
+                    .apply(Edit::SetChannel { id: channel, field }, cx)
+                    .unwrap();
+            });
+        });
+        cx.run_until_parked();
+        cx.update(|_, cx| {
+            let model = &editor.read(cx).model;
+            let repeats: Vec<_> = model.repeats.iter().map(|item| item.start().0).collect();
+            (model.items.len(), repeats)
+        })
+    };
+    cx.update(|_, cx| {
+        project.update(cx, |store, cx| {
+            let pattern = store.project().patterns[0].id;
+            let notes = [(0, false), (24, true), (96, false)]
+                .into_iter()
+                .map(|(start, muted)| Note {
+                    id: store.allocate_note_id(),
+                    start: Tick(start),
+                    length: Tick(24),
+                    key: 60,
+                    velocity: 1.0,
+                    pan: 0.0,
+                    muted,
+                    expr: Default::default(),
+                })
+                .collect();
+            for edit in [
+                Edit::SetPattern {
+                    id: pattern,
+                    field: PatternField::Length(PatternLength::Steps(8)),
+                },
+                Edit::AddNotes {
+                    pattern,
+                    channel,
+                    notes,
+                },
+            ] {
+                store.apply(edit, cx).unwrap();
+            }
+        });
+    });
+    // The muted note and the one past the loop do not repeat.
+    assert_eq!(set_loop(Some(3), cx), (3, vec![72, 144]));
+    assert_eq!(set_loop(None, cx), (3, vec![]));
+}

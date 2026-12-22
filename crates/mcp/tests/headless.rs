@@ -317,6 +317,33 @@ fn builds_and_renders_a_drum_and_bass_song() {
         .unwrap()["notes"][0]["accent"]
         .clone();
     assert_eq!(accented, true, "{detail}");
+    for (setting, value, steps) in [("loop_bars", 1, 16), ("loop_beats", 3, 12)] {
+        let set = client.call(
+            "set_channel",
+            json!({"channel": kick_copy, "setting": {"setting": setting, "value": value}}),
+        );
+        assert_eq!(set["state"]["loop_steps"], steps, "{set}");
+    }
+    let shifted = client.call(
+        "set_channel",
+        json!({"channel": kick_copy, "setting": {"setting": "time_shift", "value": 0.5}}),
+    );
+    assert_eq!(shifted["state"]["voice"]["time_shift"], 0.5, "{shifted}");
+    let renamed = client.call(
+        "rename_channel_group",
+        json!({"group": "Drums", "name": "Beats"}),
+    );
+    assert_eq!(renamed["state"]["groups"]["Beats"], json!([kick_copy]));
+    let missing = client.try_call(
+        "rename_channel_group",
+        json!({"group": "Drums", "name": "Beats"}),
+    );
+    assert!(missing.unwrap_err().contains("Beats"));
+    let deleted = client.call(
+        "rename_channel_group",
+        json!({"group": "Beats", "name": null}),
+    );
+    assert_eq!(deleted["state"]["groups"], json!({}), "{deleted}");
     let routed = client.call("assign_free_mixer_track", json!({"channel": kick_copy}));
     assert!(routed["track"].as_u64().unwrap() >= 1);
     client.call("delete_channel", json!({"channel": kick_copy}));

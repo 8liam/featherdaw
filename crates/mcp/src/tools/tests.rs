@@ -130,6 +130,7 @@ fn tool_names_are_unique_and_cover_the_design() {
         "fill_steps",
         "transform_steps",
         "assign_free_mixer_track",
+        "rename_channel_group",
         "export_midi",
         "import_midi",
         "link_controller",

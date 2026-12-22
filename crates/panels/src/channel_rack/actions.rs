@@ -35,6 +35,8 @@ pub(super) enum RackCommand {
     Reverse,
     /// Draw new random steps on the selected channels.
     Randomize,
+    /// Show the next or previous display filter.
+    CycleFilter(isize),
 }
 
 /// Bindings in the `ChannelRack` context.
@@ -49,6 +51,8 @@ pub fn key_bindings() -> Vec<KeyBinding> {
         KeyBinding::new("right", RackCommand::StepCursor(1), context),
         KeyBinding::new("enter", RackCommand::ToggleStep, context),
         KeyBinding::new("escape", RackCommand::LeaveSteps, context),
+        KeyBinding::new("pageup", RackCommand::CycleFilter(-1), context),
+        KeyBinding::new("pagedown", RackCommand::CycleFilter(1), context),
         KeyBinding::new("alt-c", RackCommand::Clone, context),
         KeyBinding::new("alt-delete", RackCommand::Delete, context),
         KeyBinding::new(

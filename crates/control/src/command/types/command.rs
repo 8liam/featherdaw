@@ -710,6 +710,13 @@ pub enum Command {
         #[serde(default)]
         key: Option<u8>,
     },
+    /// Rename a rack filter group on every channel in it, or delete it.
+    RenameChannelGroup {
+        /// Group name.
+        group: String,
+        /// New name; null deletes the group and leaves its channels unsorted.
+        name: Option<String>,
+    },
     /// Route a channel to the lowest mixer insert no channel feeds yet.
     AssignFreeMixerTrack {
         /// Channel id.
