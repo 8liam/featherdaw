@@ -174,6 +174,12 @@ fn builtins() -> &'static Registry {
     BUILTINS.get_or_init(Registry::with_builtins)
 }
 
+/// The display name of a built-in processor, or `None` for a hosted plugin
+/// or an unknown id.
+pub fn builtin_name(id: &ProcessorId) -> Option<&'static str> {
+    Some(builtins().get(id)?.info().name.as_str())
+}
+
 /// The parameters of a built-in processor set up as `config`, or `None`
 /// when `config` names no built-in or the built-in refuses its state.
 /// Hosted plugins need the host's registry and are never found here.

@@ -3202,3 +3202,28 @@ fn automation_lfo_fills_and_current_values_reach_the_app() {
         assert!(log.iter().any(|seen| seen == expected), "{log:?}");
     }
 }
+
+#[test]
+fn stats_follow_channel_loops_live() {
+    with_fake_app(|client, sandbox| common::checks::stats_follow_channel_loops(client, sandbox));
+}
+
+#[test]
+fn errors_say_where_and_how_live() {
+    with_fake_app(|client, sandbox| common::checks::errors_say_where_and_how(client, sandbox));
+}
+
+#[test]
+fn bounce_without_a_file_asks_for_dir_live() {
+    with_fake_app(|client, _| common::checks::bounce_without_a_file_asks_for_dir(client));
+}
+
+#[test]
+fn new_items_read_back_by_name_live() {
+    with_fake_app(|client, _| common::checks::new_items_read_back_by_name(client));
+}
+
+#[test]
+fn flat_second_is_not_the_tonic_live() {
+    with_fake_app(|client, _| common::checks::flat_second_is_not_the_tonic(client));
+}

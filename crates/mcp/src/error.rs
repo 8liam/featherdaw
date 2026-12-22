@@ -18,6 +18,9 @@ pub enum ToolError {
     },
     /// The arguments do not match the tool's schema.
     #[error("invalid arguments: {0}")]
+    Schema(String),
+    /// The arguments fit the schema but name something that does not work.
+    #[error("invalid arguments: {0}")]
     Arguments(String),
     /// A path breaks the server's path rules.
     #[error("invalid path {path}: {reason}")]

@@ -8,6 +8,7 @@ mod edit;
 mod files;
 mod library;
 mod live;
+mod locate;
 mod midi;
 pub(crate) mod mixassist;
 mod presets;

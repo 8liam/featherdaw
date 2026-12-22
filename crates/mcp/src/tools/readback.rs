@@ -198,6 +198,9 @@ fn state(
             clips_state(&snapshot(studio)?, &ids)?
         }
         (Command::SetClipsMuted { clips, .. }, _) => clips_state(&snapshot(studio)?, clips)?,
+        (Command::SetClipSource { clip, .. }, _) => {
+            clips_state(&snapshot(studio)?, std::slice::from_ref(clip))?
+        }
         (Command::ResizeClips { resizes }, _) => {
             let ids: Vec<ClipId> = resizes.iter().map(|change| change.clip).collect();
             clips_state(&snapshot(studio)?, &ids)?

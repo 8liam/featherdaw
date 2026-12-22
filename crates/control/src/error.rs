@@ -108,6 +108,9 @@ pub enum ControlError {
     /// Save was asked for a project that has no file yet.
     #[error("the project has no file; pass a path")]
     NoPath,
+    /// Audio was to go next to the project file, and there is none yet.
+    #[error("the project has no file to put the audio next to; pass dir, or save_project first")]
+    NoRenderDir,
     /// The path is not inside a library folder.
     #[error("{0} is not inside a library folder")]
     OutsideLibrary(PathBuf),
@@ -603,6 +606,29 @@ pub enum Invalid {
         min: f64,
         /// Highest allowed.
         max: f64,
+    },
+    /// A piano roll tool length in ticks below the smallest that works.
+    #[error("{name} {value} is below the smallest, {min} ticks")]
+    NoteToolTicks {
+        /// Setting name.
+        name: &'static str,
+        /// Value sent.
+        value: u64,
+        /// Lowest allowed.
+        min: u64,
+    },
+    /// A sampler channel where an instrument with a processor is needed.
+    #[error(
+        "channel {0} plays its sample without a processor; change a parameter with set_processor_param first, which turns it into an openstudio.sampler instrument channel"
+    )]
+    PlainSampler(u32),
+    /// Automation of a send that does not exist.
+    #[error("mixer track {track} has no send to track {to}; add it with set_mixer_send first")]
+    NoSend {
+        /// Source mixer track.
+        track: u16,
+        /// Destination mixer track.
+        to: u16,
     },
     /// An envelope controller point later than the longest envelope.
     #[error("envelope point at tick {0} is past the {max}-tick limit", max = studio_core::MAX_ENVELOPE_CONTROLLER_TICKS)]

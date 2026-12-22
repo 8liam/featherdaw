@@ -7,7 +7,7 @@ use studio_core::{EditError, ProcessorKey, Project};
 
 use crate::apply::owner_config;
 use crate::config::{NEARBY_IDS_SHOWN, SNAPSHOT_TOOL};
-use crate::error::ControlError;
+use crate::error::{ControlError, Invalid};
 
 /// Adds the valid ids to a not-found error from `project`. Other errors pass
 /// through unchanged.
@@ -58,10 +58,10 @@ pub fn explain(project: &Project, error: ControlError) -> ControlError {
             ),
         ),
         EditError::ControllerNotFound(id) => (
-            "peak controller",
+            "controller",
             u64::from(id.0),
             nearby(
-                "peak controller",
+                "controller",
                 u64::from(id.0),
                 project.controllers.iter().map(|c| u64::from(c.id.0)),
             ),
@@ -101,6 +101,12 @@ fn mixer_range(project: &Project) -> String {
 }
 
 fn processor_owner(project: &Project, key: ProcessorKey) -> ControlError {
+    // Its parameters can be read and set, so it would be in the list below.
+    if let ProcessorKey::Channel(id) = key
+        && owner_config(project, key).is_some()
+    {
+        return Invalid::PlainSampler(id.0).into();
+    }
     let instruments = project
         .channels
         .iter()

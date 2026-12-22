@@ -15,6 +15,7 @@ impl ControlError {
             Self::Edit(error) => edit_code(error),
             Self::Invalid(_)
             | Self::NoPath
+            | Self::NoRenderDir
             | Self::OutsideLibrary(_)
             | Self::WrongProcessorKind { .. } => ErrorCode::InvalidArgument,
             Self::Project(error) => project_code(error),
