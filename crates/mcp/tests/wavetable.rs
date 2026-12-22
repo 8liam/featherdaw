@@ -11,12 +11,14 @@
 
 mod common;
 
+use std::path::Path;
+
 use common::{Client, Sandbox};
 use serde_json::{Value, json};
 
 const WAVETABLE: &str = "openstudio.wavetable";
 /// Fewest factory presets Wavetable ships.
-const PRESETS: usize = 12;
+const PRESETS: usize = 18;
 
 fn param<'a>(params: &'a Value, name: &str) -> &'a Value {
     params["params"]
@@ -70,6 +72,9 @@ fn wavetable_song(client: &mut Client) -> Value {
         "LFO 2 Sync",
         "Mod 8 Amount",
         "Glide",
+        "Osc 1 Warp Mode",
+        "Filter 2 Cutoff",
+        "Env 3 Decay",
     ] {
         param(&params, name);
     }
@@ -122,6 +127,28 @@ fn wavetable_song(client: &mut Client) -> Value {
     owner
 }
 
+/// Imports `file` into oscillator 2 of the channel behind `owner` and checks
+/// it reads back and plays.
+fn import_into_osc_2(client: &mut Client, owner: &Value, file: &Path) {
+    let channel = &owner["channel"];
+    client.call(
+        "set_channel",
+        json!({"channel": channel, "setting": {"setting": "prism_wavetable",
+               "value": {"oscillator": "b", "file": file}}}),
+    );
+    let snapshot = client.call("project_snapshot", json!({}));
+    let source = &snapshot["channels"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|item| &item["id"] == channel)
+        .unwrap()["source"];
+    assert_eq!(source["layers"], json!([null, "Import.wav"]), "{source}");
+    let params = client.call("get_processor_params", json!({"owner": owner}));
+    assert_eq!(param(&params, "Osc 2 Imported")["value"], 1.0, "{params}");
+    assert_eq!(param(&params, "Osc 1 Imported")["value"], 0.0, "{params}");
+}
+
 fn render_left(sandbox: &Sandbox, client: &mut Client, name: &str) -> Vec<f32> {
     let wav = sandbox.path(name);
     let rendered = client.call("render_wav", json!({"path": wav}));
@@ -138,8 +165,11 @@ fn render_left(sandbox: &Sandbox, client: &mut Client, name: &str) -> Vec<f32> {
 #[test]
 fn wavetable_presets_params_and_render_work_headless() {
     let sandbox = Sandbox::new();
+    let file = sandbox.write_tone("Import.wav", 440.0, 0.2, 1.0);
+    sandbox.write_library_config();
     let mut client = Client::spawn(&sandbox);
-    wavetable_song(&mut client);
+    let owner = wavetable_song(&mut client);
+    import_into_osc_2(&mut client, &owner, &file);
     let left = render_left(&sandbox, &mut client, "wavetable.wav");
     assert!(left.iter().all(|sample| sample.is_finite()));
     assert!(left.iter().any(|sample| sample.abs() > 0.02));
@@ -232,6 +262,8 @@ mod live {
     #[test]
     fn wavetable_presets_params_and_render_reach_the_app() {
         let sandbox = Sandbox::new();
+        let file = sandbox.write_tone("Import.wav", 440.0, 0.2, 1.0);
+        sandbox.write_library_config();
         let socket = sandbox.config().join(SOCKET_FILE_NAME);
         let listener = UnixListener::bind(&socket).unwrap();
         let seen: Seen = Arc::default();
@@ -239,7 +271,8 @@ mod live {
 
         let mut client = Client::spawn(&sandbox);
         assert_eq!(client.call("connection_status", json!({}))["mode"], "live");
-        super::wavetable_song(&mut client);
+        let owner = super::wavetable_song(&mut client);
+        super::import_into_osc_2(&mut client, &owner, &file);
         client.call("save_project", json!({"path": sandbox.path("live.osp")}));
         let wav = sandbox.path("live.wav");
         let rendered = client.call("render_wav", json!({"path": wav}));

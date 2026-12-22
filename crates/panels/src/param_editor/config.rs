@@ -145,11 +145,12 @@ pub(super) const LOAD_WAVETABLE: &str = "Load wavetable";
 pub(super) const LOAD_WAVETABLE_TOOLTIP: &str = "Load wavetable";
 pub(super) const CLEAR_WAVETABLE: &str = "Clear";
 pub(super) const CLEAR_WAVETABLE_TOOLTIP: &str = "Clear wavetable";
-/// Prism's oscillators, in blob order.
-pub(super) const WAVETABLE_OSCILLATORS: [&str; 2] = ["A", "B"];
-pub(super) const WAVETABLE_ROW_ID: &str = "prism-wavetable";
-pub(super) const WAVETABLE_LOAD_ID: &str = "prism-wavetable-load";
-pub(super) const WAVETABLE_CLEAR_ID: &str = "prism-wavetable-clear";
+/// The oscillators that import files, in blob order: Prism's, and Wavetable's.
+pub(super) const PRISM_OSCILLATORS: [&str; 2] = ["A", "B"];
+pub(super) const WAVETABLE_OSCILLATORS: [&str; 2] = ["1", "2"];
+pub(super) const WAVETABLE_ROW_ID: &str = "wavetable-file";
+pub(super) const WAVETABLE_LOAD_ID: &str = "wavetable-file-load";
+pub(super) const WAVETABLE_CLEAR_ID: &str = "wavetable-file-clear";
 pub(super) const SAMPLE_NAME_ID: &str = "sampler-file";
 pub(super) const EDIT_SAMPLE_ID: &str = "sampler-edit";
 pub(super) const EDIT_SAMPLE: &str = "Edit";
@@ -365,3 +366,18 @@ pub(super) const EDITABLE_HEIGHT: f32 = 96.0;
 pub(super) const EDITABLE_HINT: &str = "Click to add or move a point, Alt-click to remove one";
 /// Shown when a drawn curve would not fit.
 pub(super) const EDITABLE_FULL: &str = "This curve holds no more points";
+/// Height of a wavetable's frame stack.
+pub(super) const FRAMES_HEIGHT: f32 = 120.0;
+pub(super) const FRAMES_CORNER: f32 = 3.0;
+/// Margin around a frame stack, as a share of its box.
+pub(super) const FRAMES_INSET: f32 = 0.04;
+/// How far right and up the back frame sits from the front one.
+pub(super) const FRAMES_SHIFT: [f32; 2] = [0.24, 0.5];
+/// Height of a full-scale sample.
+pub(super) const FRAMES_SWING: f32 = 0.2;
+/// Opacity of the frames at the front and the back.
+pub(super) const FRAMES_FRONT_ALPHA: f32 = 0.55;
+pub(super) const FRAMES_BACK_ALPHA: f32 = 0.2;
+/// Gap from a frame's end to the position rail, and the marker's side.
+pub(super) const FRAMES_RAIL_GAP: f32 = 0.015;
+pub(super) const FRAMES_MARKER: f32 = 6.0;

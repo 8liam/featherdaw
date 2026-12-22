@@ -2,8 +2,10 @@
 //! never reorder.
 
 use super::config::*;
+use crate::ParamId;
 use crate::ParamUnit::{Decibels, Hertz, Milliseconds, None as Unitless, Percent, Semitones};
 use crate::builtin::instrument::{PITCH_ENV_SPECS, Param, Scale};
+use crate::builtin::wavetable_file::IMPORTED;
 use Scale::{Choice, Linear, Log, Steps, Toggle};
 
 /// Offsets inside one oscillator's block.
@@ -27,6 +29,14 @@ const OSC_STRIDE: usize = 16;
 /// First parameter of each oscillator. C's block was appended, so it sits
 /// after the original list.
 pub(super) const OSC: [usize; OSCILLATORS] = [0, OSC_STRIDE, OSC_C];
+/// The tables of A and B, and the value that plays the imported file.
+pub(in crate::builtin) const FILE_PARAMS: ([ParamId; IMPORTED], f64) = (
+    [
+        ParamId((OSC[0] + OSC_TABLE) as u32),
+        ParamId((OSC[1] + OSC_TABLE) as u32),
+    ],
+    USER_TABLE as f64,
+);
 const OSC_C: usize = 143;
 
 pub(super) const SUB_ON: usize = 32;

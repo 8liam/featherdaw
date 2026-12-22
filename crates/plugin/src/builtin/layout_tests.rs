@@ -181,6 +181,20 @@ fn instrument_pictures_stay_in_range_at_defaults_and_extremes() {
                     Display::Editable(curve) => {
                         assert!(in_unit(&(curve.read)(&[], &value)), "{id} editable curve");
                     }
+                    Display::Frames { draw, .. } => {
+                        let stack = draw(&value, None);
+                        assert!(!stack.frames.is_empty(), "{id} frames");
+                        assert!((0.0..=1.0).contains(&stack.position), "{id} position");
+                        assert!(
+                            stack
+                                .frames
+                                .iter()
+                                .chain([&stack.current])
+                                .all(|cycle| cycle.len() >= 2
+                                    && cycle.iter().all(|sample| sample.is_finite())),
+                            "{id} frames"
+                        );
+                    }
                     Display::Meters(_) | Display::GainMeters(_) => {}
                     Display::Steps(draw) => {
                         let steps = draw(&value);
@@ -349,6 +363,7 @@ fn effect_pictures_stay_in_the_unit_square_at_the_extremes() {
                     | Display::GainMeters(_)
                     | Display::Steps(_)
                     | Display::Keys(_)
+                    | Display::Frames { .. }
                     | Display::Sample(_) => continue,
                 };
                 let points = draw(&value);

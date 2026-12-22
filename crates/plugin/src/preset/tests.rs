@@ -186,7 +186,7 @@ fn every_built_in_has_the_promised_number_of_presets() {
         (DRAWBAR_ID, 10),
         (BELLWOOD_ID, 10),
         (XENOLOGY_ID, 24),
-        (WAVETABLE_ID, 12),
+        (WAVETABLE_ID, 18),
         (ATLAS_ID, 16),
         (STUTTER_ID, 8),
     ] {
