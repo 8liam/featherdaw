@@ -2,7 +2,7 @@
 
 ## Requirements
 
-The Rust toolchain pinned in `rust-toolchain.toml` (1.100, with rustfmt and clippy). rustup picks it up on its own. Development so far has been on macOS with Xcode installed.
+The Rust toolchain pinned in `rust-toolchain.toml` (1.100, with rustfmt and clippy). rustup picks it up on its own. Each platform also needs its own build tools, listed in [releasing.md](releasing.md#local-builds). Development so far has been on macOS. [CONTRIBUTING.md](../CONTRIBUTING.md) covers how to send a change.
 
 ## Build and run
 
@@ -36,15 +36,17 @@ cargo run -p featherdaw --release -- song.osp --play --song
 | `FEATHERDAW_CACHE_DIR` | Replaces the platform cache directory, which holds waveform peaks |
 | `RUST_LOG` | Log filter. Defaults to `info` |
 
-To change the audio device, sample rate or buffer size, edit `settings.json` in the config directory. The app has no device picker yet.
+The audio device, sample rate and buffer size are in Options > Audio and MIDI settings. They are stored in `settings.json` in the config directory.
 
 ## Checks
 
 ```sh
-cargo fmt --check
-cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace
+cargo fmt --all --check
+cargo clippy --locked --workspace --all-targets -- -D warnings
+cargo test --locked --workspace
 ```
+
+CI also checks dependency licences and sources against `deny.toml`. If you add or upgrade a crate, install [cargo-deny](https://github.com/EmbarkStudios/cargo-deny) and run `cargo deny check`.
 
 Tests that save projects add temporary paths to the recent files of the active config directory. Point `FEATHERDAW_CONFIG_DIR` at a scratch folder to keep your own list clean.
 

@@ -1,0 +1,69 @@
+name: Plugin problem
+description: A CLAP, VST3 or Audio Unit plugin is not found, crashes, sounds wrong or has a broken window.
+labels: [bug, "area: plugin hosting", needs triage]
+body:
+  - type: input
+    id: plugin
+    attributes:
+      label: Plugin name, maker and version
+      placeholder: Surge XT, Surge Synth Team, 1.3.4
+    validations:
+      required: true
+  - type: dropdown
+    id: format
+    attributes:
+      label: Format
+      multiple: true
+      options: [CLAP, VST3, Audio Unit]
+    validations:
+      required: true
+  - type: dropdown
+    id: problem
+    attributes:
+      label: What goes wrong
+      multiple: true
+      options:
+        - Not found by the scan
+        - Fails to load
+        - Crashes or hangs
+        - No sound or wrong sound
+        - Window does not open or draws wrong
+        - Settings are not saved with the project
+        - Something else
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Say whether "Run sandboxed" was on, and whether the plugin works in another DAW on the same machine.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: FeatherDAW version
+      description: It is on the About page of the Settings window.
+      placeholder: 0.1.0-alpha.10
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options: [macOS, Windows, Linux]
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: OS version and hardware
+      placeholder: Ubuntu 24.04, X11, Ryzen 5600
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Log output
+      description: Start `featherdaw` from a terminal, reproduce the problem and paste what it prints. Remove anything private.
+      render: text

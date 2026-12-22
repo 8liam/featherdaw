@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Question or idea
+    url: https://github.com/8liam/featherdaw/discussions
+    about: Ask how something works, or talk an idea through before it becomes a feature request.
+  - name: Security vulnerability
+    url: https://github.com/8liam/featherdaw/security/advisories/new
+    about: Report it privately. Do not open a public issue.

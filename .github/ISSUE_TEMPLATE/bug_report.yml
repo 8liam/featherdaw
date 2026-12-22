@@ -1,0 +1,59 @@
+name: Bug report
+description: Something in FeatherDAW, the MCP server or the installers does not work as it should.
+labels: [bug, needs triage]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Search the [existing issues](https://github.com/8liam/featherdaw/issues?q=is%3Aissue) and the [known limitations](https://github.com/8liam/featherdaw#known-limitations) first. For a problem with one CLAP, VST3 or AU plugin, use the plugin problem form.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you saw or heard, and what you expected.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Start from a new project or the demo song if you can.
+      placeholder: |
+        1. Open Help > Open demo song
+        2. ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: FeatherDAW version
+      description: It is on the About page of the Settings window. If you built from source, give the commit.
+      placeholder: 0.1.0-alpha.10
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options: [macOS, Windows, Linux]
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: OS version and hardware
+      description: On Linux, add the distribution and whether you use Wayland or X11. For sound problems, add the audio device, sample rate and buffer size.
+      placeholder: macOS 26.1, M2, built-in output at 48 kHz and 256 frames
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Log output
+      description: Start `featherdaw` from a terminal, reproduce the bug and paste what it prints. Set `RUST_LOG=debug` for more detail. Remove anything private, such as folder names.
+      render: text
+  - type: textarea
+    id: files
+    attributes:
+      label: Project, screenshot or recording
+      description: Zip an `.osp` file to attach it. Files here are public, so do not attach music or samples you cannot share.
