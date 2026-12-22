@@ -1,21 +1,24 @@
 //! Loop Slicer, Drum Pads and Grain Cloud commands: load and cut a loop, set
 //! a pad or grain sample and dump slices to the piano roll.
 
-use std::ops::RangeInclusive;
 use std::path::{Path, PathBuf};
 
-use studio_analysis::slices::{BeatTempo, OnsetSlicing, SliceMode, slice_file};
-use studio_core::kits::{dump_slices, load_pad_sample, load_slicer_loop, set_slice_starts};
-use studio_core::{
-    ChannelId, Edit, EditError, PPQ, PatternId, ProcessorKey, Project, ticks_per_bar,
+use studio_core::kits::{
+    ChopOrder, ChopPattern, ChopRoll, dump_slices, load_pad_sample, load_slicer_loop,
+    set_slice_starts, write_chops,
 };
-use studio_plugin::builtin::{GRAIN_ID, MAX_SLICES, SLICER_ID, SlicerLoop, sample_blob};
+use studio_core::{
+    ChannelId, Edit, EditError, Pattern, PatternId, PatternLength, ProcessorKey, Project, Tick,
+    ticks_per_bar, ticks_per_step,
+};
+use studio_plugin::builtin::{GRAIN_ID, SLICER_ID, SlicerLoop, sample_blob};
 
-use super::config::slicing::*;
+use super::config::chops::*;
 use super::samples::check_sample_path;
 use super::types::Built;
 use super::validate;
-use crate::command::SliceSpec;
+use crate::chop::{Cut, cut_file, marker_frames};
+use crate::command::{ChopOrderSpec, ChopPatternSpec, ChopRollSpec, SliceSpec};
 use crate::error::{ControlError, Invalid};
 use crate::view::Response;
 
@@ -45,35 +48,32 @@ pub(super) fn load_loop(
             (loaded.with_starts(&starts), None, edit)
         }
         (slicing, sample) => {
-            let mode = slice_mode(project, slicing)?;
-            let points = match (sample, &loaded) {
-                (Some(sample), _) => slice_file(sample, mode)?,
+            let cut = match (sample, &loaded) {
+                (Some(sample), _) => cut_file(project, sample, slicing)?,
                 (None, Some(loaded)) => {
                     let path = loaded
                         .file()
                         .ok_or_else(|| Invalid::SamplePath(PathBuf::from(&loaded.path)))?;
-                    slice_file(&path, mode)?
+                    cut_file(project, &path, slicing)?
                 }
                 (None, None) => return Err(EditError::NoSlices(channel).into()),
             };
-            let starts = match slicing {
-                SliceSpec::Markers { starts_secs } => {
-                    marker_frames(starts_secs, points.sample_rate, points.frames)?
-                }
-                _ => points.starts,
-            };
+            let Cut {
+                sample_rate,
+                frames,
+                spans,
+                bpm,
+            } = cut;
+            let spans: Vec<_> = spans.iter().map(|span| (span.start, span.end)).collect();
             // The saved path is kept as is, so a pack reference stays one.
-            let mut layout = SlicerLoop::new(
-                sample.unwrap_or(Path::new("")),
-                points.sample_rate,
-                points.frames,
-                &starts,
-            );
+            let mut layout =
+                SlicerLoop::new(sample.unwrap_or(Path::new("")), sample_rate, frames, &[])
+                    .with_spans(&spans);
             if let (None, Some(loaded)) = (sample, loaded) {
                 layout.path = loaded.path;
             }
             let edit = load_slicer_loop(project, channel, &layout)?;
-            (layout, points.bpm, edit)
+            (layout, bpm, edit)
         }
     };
     let rate = f64::from(layout.sample_rate);
@@ -90,75 +90,6 @@ pub(super) fn load_loop(
             bpm,
         },
     ))
-}
-
-/// How the analysis cuts for `slicing`. Markers need only the loop's length,
-/// so they ask for the cheapest cut.
-fn slice_mode(project: &Project, slicing: &SliceSpec) -> Result<SliceMode, Invalid> {
-    Ok(match *slicing {
-        SliceSpec::Onsets {
-            sensitivity,
-            min_length_ms,
-        } => {
-            let default = OnsetSlicing::default();
-            let sensitivity = sensitivity.unwrap_or(default.sensitivity);
-            setting(SENSITIVITY, f64::from(sensitivity), SENSITIVITY_RANGE)?;
-            let min_length_secs = match min_length_ms {
-                Some(ms) => setting(MIN_LENGTH, ms, MIN_LENGTH_RANGE)? / MS_PER_SEC,
-                None => default.min_length_secs,
-            };
-            SliceMode::Onsets(OnsetSlicing {
-                sensitivity,
-                min_length_secs,
-            })
-        }
-        SliceSpec::Grid { slices } if (1..=MAX_SLICES as u32).contains(&slices) => {
-            SliceMode::Grid { slices }
-        }
-        SliceSpec::Grid { slices } => return Err(Invalid::SliceCount(slices)),
-        SliceSpec::Beats { beats, bpm } => SliceMode::Beats {
-            beats: setting(BEATS, beats, BEATS_RANGE)?,
-            tempo: match bpm {
-                Some(bpm) => BeatTempo::Fixed(validate::tempo(bpm)?),
-                None => BeatTempo::Detect {
-                    song_bpm: project.tempo.0,
-                    beats_per_bar: ticks_per_bar(project.time_signature).0 as f64 / f64::from(PPQ),
-                },
-            },
-        },
-        SliceSpec::Markers { .. } => SliceMode::Grid { slices: 1 },
-    })
-}
-
-fn setting(name: &'static str, value: f64, range: RangeInclusive<f64>) -> Result<f64, Invalid> {
-    if range.contains(&value) {
-        return Ok(value);
-    }
-    Err(Invalid::SliceSetting {
-        name,
-        value,
-        min: *range.start(),
-        max: *range.end(),
-    })
-}
-
-fn marker_frames(secs: &[f64], sample_rate: u32, frames: u64) -> Result<Vec<u64>, Invalid> {
-    if !(1..=MAX_SLICES).contains(&secs.len()) {
-        let count = u32::try_from(secs.len()).unwrap_or(u32::MAX);
-        return Err(Invalid::SliceCount(count));
-    }
-    let rate = f64::from(sample_rate);
-    let length = frames as f64;
-    secs.iter()
-        .map(|start| {
-            let frame = (start * rate).round();
-            if (0.0..length).contains(&frame) {
-                Ok(frame as u64)
-            } else {
-                Err(Invalid::SliceMarker(*start, length / rate))
-            }
-        })
-        .collect()
 }
 
 pub(super) fn load_pad(
@@ -219,4 +150,145 @@ pub(super) fn dump(
         }
     }
     Ok(Built::new(edits, Response::NotesWritten { notes, removed }))
+}
+
+/// Writes a rhythm of slices, into a new pattern when none is named.
+pub(super) fn chop_pattern(
+    project: &mut Project,
+    spec: &ChopPatternSpec,
+) -> Result<Built, ControlError> {
+    validate::channel(project, spec.channel)?;
+    let slices = project
+        .channel(spec.channel)
+        .and_then(|channel| channel.processor())
+        .and_then(|config| SlicerLoop::from_blob(&config.state.blob))
+        .map_or(1, |layout| layout.starts.len());
+    let order = order(&spec.order)?;
+    let (hits, end) = rhythm(project, spec, slices)?;
+    let pitches = spec
+        .pitches
+        .iter()
+        .map(|pitch| validate::slice_setting(PITCHES, *pitch, SEMITONES_RANGE))
+        .collect::<Result<_, _>>()?;
+    let rolls = spec
+        .rolls
+        .iter()
+        .enumerate()
+        .map(|(index, one)| roll(one, hits.len()).map_err(|error| error.at(ROLLS, index)))
+        .collect::<Result<_, _>>()?;
+    let chops = ChopPattern {
+        order,
+        hits,
+        end,
+        pitches,
+        rolls,
+    };
+    let mut edits = Vec::new();
+    let pattern = match spec.pattern {
+        Some(pattern) => {
+            validate::pattern(project, pattern)?;
+            pattern
+        }
+        None => {
+            let id = project.allocate_pattern_id();
+            let index = project.patterns.len();
+            let mut pattern = Pattern::numbered(id, index + 1);
+            pattern.length = PatternLength::Steps(steps(end));
+            edits.push(Edit::AddPattern { pattern, index });
+            id
+        }
+    };
+    let written = write_chops(project, pattern, spec.channel, &chops)?;
+    edits.extend(written.edits);
+    Ok(Built::new(
+        edits,
+        Response::ChopsWritten {
+            pattern,
+            slices: written.slices,
+            notes: written.notes,
+            length: end,
+        },
+    ))
+}
+
+/// Starts of the hits, and where the last one ends.
+fn rhythm(
+    project: &Project,
+    spec: &ChopPatternSpec,
+    slices: usize,
+) -> Result<(Vec<Tick>, Tick), Invalid> {
+    if spec.rhythm.is_empty() {
+        let grid = spec.grid.unwrap_or(DEFAULT_GRID);
+        if grid == Tick::ZERO {
+            return Err(Invalid::ZeroLength);
+        }
+        let count = match &spec.order {
+            ChopOrderSpec::Sequence { slices } => slices.len(),
+            ChopOrderSpec::Original | ChopOrderSpec::Random { .. } => slices,
+        };
+        let end = spec
+            .length
+            .unwrap_or(Tick(grid.0.saturating_mul(count as u64)));
+        validate::length(end)?;
+        validate::count(end.0.div_ceil(grid.0) as usize, MAX_HITS)?;
+        return Ok(((0..end.0).step_by(grid.0 as usize).map(Tick).collect(), end));
+    }
+    if spec.grid.is_some() {
+        return Err(Invalid::GridAndRhythm);
+    }
+    validate::count(spec.rhythm.len(), MAX_HITS)?;
+    if let Some(pair) = spec.rhythm.windows(2).find(|pair| pair[0] >= pair[1]) {
+        return Err(Invalid::RhythmOrder(pair[1].0));
+    }
+    let last = spec.rhythm.last().copied().unwrap_or_default();
+    let bar = ticks_per_bar(project.time_signature).0.max(1);
+    let end = spec
+        .length
+        .unwrap_or(Tick((last.0 / bar).saturating_add(1).saturating_mul(bar)));
+    validate::length(end)?;
+    if last >= end {
+        return Err(Invalid::RhythmOrder(last.0));
+    }
+    Ok((spec.rhythm.clone(), end))
+}
+
+/// Steps that cover `length`.
+fn steps(length: Tick) -> u32 {
+    u32::try_from(length.0.div_ceil(ticks_per_step().0)).unwrap_or(u32::MAX)
+}
+
+fn order(spec: &ChopOrderSpec) -> Result<ChopOrder, Invalid> {
+    Ok(match spec {
+        ChopOrderSpec::Original => ChopOrder::Original,
+        ChopOrderSpec::Sequence { slices } if slices.is_empty() => {
+            return Err(Invalid::EmptyOrder);
+        }
+        ChopOrderSpec::Sequence { slices } => {
+            validate::count(slices.len(), MAX_HITS)?;
+            ChopOrder::Sequence(slices.clone())
+        }
+        ChopOrderSpec::Random { seed, roll_chance } => {
+            let chance = roll_chance.unwrap_or(0.0);
+            validate::slice_setting(ROLL_CHANCE, f64::from(chance), ROLL_CHANCE_RANGE)?;
+            ChopOrder::Random {
+                seed: *seed,
+                roll_chance: chance,
+            }
+        }
+    })
+}
+
+fn roll(spec: &ChopRollSpec, hits: usize) -> Result<ChopRoll, Invalid> {
+    if spec.hit >= hits {
+        return Err(Invalid::NoSuchHit(spec.hit, hits));
+    }
+    validate::slice_setting(REPEATS, f64::from(spec.repeats), REPEATS_RANGE)?;
+    let step = validate::length(spec.step.unwrap_or(ticks_per_step()))?;
+    let semitones = spec.semitones.unwrap_or(0.0);
+    Ok(ChopRoll {
+        hit: spec.hit,
+        repeats: spec.repeats,
+        step,
+        semitones: validate::slice_setting(ROLL_SEMITONES, semitones, SEMITONES_RANGE)?,
+    })
 }

@@ -20,7 +20,7 @@ use crate::config::SIGNATURE_SEPARATOR;
 use crate::view::*;
 
 /// End of the last clip.
-pub(super) fn song_length(project: &Project) -> Tick {
+pub(crate) fn song_length(project: &Project) -> Tick {
     project
         .playlist
         .clips

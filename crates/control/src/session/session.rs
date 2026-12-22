@@ -18,8 +18,8 @@ use super::files::{
 use super::types::{AudioEditSpec, BouncePatternSpec, ConsolidateSpec, Session, SessionCommand};
 use crate::apply::{Applied, apply, apply_batch};
 use crate::catalog::{check_processors, fill_current_points, query_catalog};
+use crate::chop::{analyze_audio, plan_chop};
 use crate::command::Command;
-use crate::config::{BOUNCE_PATTERN_LABEL, CONSOLIDATE_LABEL};
 use crate::error::{ControlError, Invalid};
 use crate::hints::explain;
 use crate::library::{Library, query_library};
@@ -28,8 +28,8 @@ use crate::protocol::RequestPayload;
 use crate::protocol::config::PROTOCOL_VERSION;
 use crate::query::query;
 use crate::render::{
-    Consolidation, plan_consolidation, plan_pattern_bounce, render_consolidation, render_stems,
-    render_wav,
+    Bounce, Rendered, plan_consolidation, plan_pattern_bounce, plan_resample, render_consolidation,
+    render_stems, render_wav,
 };
 use crate::view::{Response, SessionStatus};
 
@@ -209,6 +209,21 @@ impl Session {
             }
             SessionCommand::Consolidate(spec) => self.consolidate(&spec),
             SessionCommand::BouncePattern(spec) => self.bounce_pattern(&spec),
+            SessionCommand::Resample(spec) => {
+                let dir = spec.dir(self.path.as_deref())?;
+                let plan = plan_resample(&self.project, &spec, &dir)
+                    .map_err(|error| explain(&self.project, error))?;
+                self.render_and_place(&plan, &dir, spec.sample_rate, spec.tail())
+            }
+            SessionCommand::AnalyzeAudio(spec) => analyze_audio(&self.project, &spec)
+                .map(Response::AudioAnalyzed)
+                .map_err(|error| explain(&self.project, error)),
+            SessionCommand::ChopAudio(spec) => {
+                let applied = plan_chop(&self.project, &spec)
+                    .and_then(|plan| plan.apply(&mut self.project))
+                    .map_err(|error| explain(&self.project, error))?;
+                Ok(self.record(applied))
+            }
             SessionCommand::EditAudioFile(spec) => self.edit_audio_file(&spec),
             SessionCommand::Undo => self.step(History::undo),
             SessionCommand::Redo => self.step(History::redo),
@@ -220,44 +235,41 @@ impl Session {
     fn consolidate(&mut self, spec: &ConsolidateSpec) -> Result<Response, ControlError> {
         let dir = spec.dir(self.path.as_deref())?;
         let plan = plan_consolidation(&self.project, &spec.clips, &dir)?;
-        self.render_and_place(plan, &dir, spec.sample_rate, spec.tail, CONSOLIDATE_LABEL)
+        self.render_and_place(&plan, &dir, spec.sample_rate, spec.tail.unwrap_or_default())
     }
 
     /// Renders the pattern, then places the audio as one undo step.
     fn bounce_pattern(&mut self, spec: &BouncePatternSpec) -> Result<Response, ControlError> {
         let dir = spec.dir(self.path.as_deref())?;
         let plan = plan_pattern_bounce(&self.project, spec.pattern, spec.track, spec.start, &dir)?;
-        self.render_and_place(
-            plan,
-            &dir,
-            spec.sample_rate,
-            spec.tail,
-            BOUNCE_PATTERN_LABEL,
-        )
+        self.render_and_place(&plan, &dir, spec.sample_rate, spec.tail.unwrap_or_default())
     }
 
-    /// Renders `plan`, then applies its edits as one undo step. The file is
-    /// removed again if the edits fail.
+    /// Renders `plan`, then applies it as one undo step. The file is removed
+    /// again if that fails.
     fn render_and_place(
         &mut self,
-        plan: Consolidation,
+        plan: &impl Bounce,
         dir: &Path,
         sample_rate: Option<u32>,
-        tail: Option<TailSpec>,
-        label: &str,
+        tail: TailSpec,
     ) -> Result<Response, ControlError> {
-        let (plan, _) = render_consolidation(
-            plan,
+        let report = render_consolidation(
+            plan.song(),
             Arc::clone(&self.registry),
             dir,
             sample_rate.unwrap_or(DEFAULT_RENDER_SAMPLE_RATE),
-            tail.unwrap_or_default(),
+            tail,
         )?;
-        let label = Some(label.to_owned());
-        match apply_batch(&mut self.project, label, plan.commands()) {
-            Ok(applied) => Ok(plan.response(self.record(applied))),
+        let rendered = Rendered {
+            frames: report.frames,
+            peak: report.peak,
+            sample_rate: report.sample_rate,
+        };
+        match plan.apply(&mut self.project, rendered) {
+            Ok(applied) => Ok(self.record(applied)),
             Err(error) => {
-                let _ = std::fs::remove_file(&plan.path);
+                let _ = std::fs::remove_file(&plan.song().path);
                 Err(error)
             }
         }

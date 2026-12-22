@@ -447,6 +447,44 @@ pub enum Invalid {
     /// A slice marker outside the loop.
     #[error("slice start {0} s is outside the loop, which is {1:.3} s long")]
     SliceMarker(f64, f64),
+    /// A slice range that is empty, reversed or outside the file.
+    #[error("slice {0}..{1} s is not a range inside the file")]
+    SliceRange(f64, f64),
+    /// Two slice ranges with one start.
+    #[error("two slices start at {0:.4} s; give each its own start")]
+    SliceStartTwice(f64),
+    /// A channel without an audio file to read.
+    #[error("channel {0} plays no audio file; use a sampler, audio clip or slicer channel")]
+    NoAudio(u32),
+    /// The part of a file a clip plays holds no audio.
+    #[error("{0} has no audio in that part")]
+    EmptyAudio(PathBuf),
+    /// A chop order with no slices in it.
+    #[error("the order needs at least one slice")]
+    EmptyOrder,
+    /// Chop hits that do not ascend, or start past the end.
+    #[error("rhythm tick {0} is out of order or past the length; hits must ascend")]
+    RhythmOrder(u64),
+    /// Both a rhythm and a grid.
+    #[error("pass either grid or rhythm, not both")]
+    GridAndRhythm,
+    /// A roll on a hit that does not exist.
+    #[error("hit {0} does not exist; the pattern has {1} hits, counted from 0")]
+    NoSuchHit(usize, usize),
+    /// Resampling the master track.
+    #[error("mixer track 0 is the master; resample the song instead")]
+    ResampleMaster,
+    /// Nothing audible to replace in the range.
+    #[error("the source plays nothing in that range, so there is nothing to replace")]
+    NothingToReplace,
+    /// No playlist track without clips in the range.
+    #[error("every playlist track has clips in that range; pass track")]
+    NoFreeTrack,
+    /// A layer that plays both into and past a mixer track.
+    #[error(
+        "layer channel {0} only partly plays through mixer track {1}; resample that layer or use mode place"
+    )]
+    PartialLayer(u32, u16),
     /// Rack position past the last channel.
     #[error("rack position {0} is past the last channel")]
     RackPosition(usize),

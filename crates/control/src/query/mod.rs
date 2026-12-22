@@ -9,7 +9,7 @@ mod stats;
 mod types;
 
 pub use query::query;
-pub(crate) use snapshot::clip_summary;
+pub(crate) use snapshot::{clip_summary, song_length};
 pub use types::Query;
 
 #[cfg(test)]

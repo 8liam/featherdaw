@@ -50,7 +50,7 @@ pub fn analyze_buffer(buffer: &SampleBuffer) -> Result<Analysis, AnalysisError> 
 }
 
 /// The channels of `buffer` averaged to mono.
-pub(crate) fn mono(buffer: &SampleBuffer) -> Vec<f32> {
+pub fn mono(buffer: &SampleBuffer) -> Vec<f32> {
     let channels = usize::from(buffer.channels.max(1));
     let frames = buffer.frames;
     (0..frames)
