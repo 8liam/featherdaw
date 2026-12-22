@@ -52,7 +52,7 @@ pub(in crate::builtin) fn blep(phase: f64, step: f64) -> f64 {
 }
 
 /// Integrated PolyBLEP for the slope discontinuities in a triangle wave.
-fn blamp(phase: f64, step: f64) -> f64 {
+pub(in crate::builtin) fn blamp(phase: f64, step: f64) -> f64 {
     if phase < step {
         (1.0 - phase / step).powi(3) * step / 3.0
     } else if phase > 1.0 - step {

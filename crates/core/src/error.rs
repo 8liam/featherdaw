@@ -87,6 +87,9 @@ pub enum EditError {
     /// The swing amount is not between 0 and `SWING_MAX`.
     #[error("invalid swing amount")]
     InvalidSwing,
+    /// The MPE member count or bend range is out of range.
+    #[error("invalid MPE setting")]
+    InvalidMpe,
     /// No mixer insert is free to take a channel.
     #[error("there are too few free mixer tracks")]
     NoFreeMixerTrack,

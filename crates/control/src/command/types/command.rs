@@ -13,7 +13,7 @@ use super::fields::*;
 use super::note_tools::{NoteFilterSpec, NoteTool};
 use crate::model::{
     AutomationTargetSpec, ChopGridSpec, ClipStretchSpec, EncoderModeSpec, FadeCurveSpec,
-    LinkCurveSpec, LinkSourceSpec, LinkTargetSpec, MarkerActionSpec, ProcessorOwner,
+    LinkCurveSpec, LinkSourceSpec, LinkTargetSpec, MarkerActionSpec, MpeModeSpec, ProcessorOwner,
     SampleTargetSpec, StretchModeSpec,
 };
 use crate::view::ClipSourceView;
@@ -665,6 +665,19 @@ pub enum Command {
         /// 0 (straight) to 1 (full swing, half a step late).
         amount: f32,
     },
+    /// Set how MIDI input reads MPE controllers. Fields left out keep their
+    /// value.
+    SetMpe {
+        /// Which channels carry one note each.
+        #[serde(default)]
+        mode: Option<MpeModeSpec>,
+        /// Member channels of a manual zone, 1 to 15.
+        #[serde(default)]
+        members: Option<u8>,
+        /// Semitones of a full per-note bend, 1 to 96.
+        #[serde(default)]
+        bend_range: Option<u8>,
+    },
     /// Clone a channel with its notes in every pattern, right below it.
     CloneChannel {
         /// Channel id.
@@ -717,6 +730,13 @@ pub enum Command {
         /// MIDI key of the steps, 0 to 127; default the lane's key.
         #[serde(default)]
         key: Option<u8>,
+    },
+    /// Rename a rack filter group on every channel in it, or delete it.
+    RenameChannelGroup {
+        /// Group name.
+        group: String,
+        /// New name; null deletes the group and leaves its channels unsorted.
+        name: Option<String>,
     },
     /// Route a channel to the lowest mixer insert no channel feeds yet.
     AssignFreeMixerTrack {

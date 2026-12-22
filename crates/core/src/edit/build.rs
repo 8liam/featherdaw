@@ -230,7 +230,7 @@ pub fn transpose_pattern(
                 .iter()
                 .map(|note| Note {
                     key: note.key.saturating_add_signed(semitones).min(MIDI_KEY_MAX),
-                    ..*note
+                    ..note.clone()
                 })
                 .collect();
             (notes != lane.notes).then_some(Edit::ReplaceNotes {

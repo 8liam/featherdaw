@@ -132,6 +132,20 @@ pub enum GlideSpec {
     Portamento,
 }
 
+/// How MIDI input finds the channels that carry one note each (MPE).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum MpeModeSpec {
+    /// Zones the controller announces.
+    Auto,
+    /// Never.
+    Off,
+    /// Master channel 1, members up from 2.
+    Lower,
+    /// Master channel 16, members down from 15.
+    Upper,
+}
+
 /// What a time marker does when song playback reaches it (FL's marker
 /// menu).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

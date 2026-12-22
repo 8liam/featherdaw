@@ -28,6 +28,7 @@ use studio_ui::{
 
 use super::config::*;
 use super::editable_view::editable_curve;
+use super::frames_view::frame_stack;
 use super::graph_view::{graph, meter_strip};
 use super::live::LiveParams;
 use super::measure::{
@@ -49,6 +50,8 @@ struct Values<'a> {
     spectrum: Vec<[f32; 2]>,
     /// The loaded sample's peaks, read only when the page shows a sample.
     overview: Option<std::sync::Arc<[f32]>>,
+    /// Frames of the wavetable file each oscillator on the page imports.
+    imported: HashMap<usize, std::sync::Arc<[Vec<f32>]>>,
     /// The live meters, read only when the page shows a live display.
     meters: Option<MeterReading>,
     /// Playhead on the page's curves, from a gain readout's cycle.
@@ -110,6 +113,15 @@ impl ParamEditor {
         } else {
             None
         };
+        let imported = displays(page)
+            .filter_map(|display| match display {
+                Display::Frames { oscillator, .. } => {
+                    let frames = controller.as_ref()?.imported_frames(*oscillator)?;
+                    Some((*oscillator, frames))
+                }
+                _ => None,
+            })
+            .collect();
         let meters = if is_live(page) {
             controller.and_then(|controller| controller.meters())
         } else {
@@ -123,6 +135,7 @@ impl ParamEditor {
             colors,
             spectrum,
             overview,
+            imported,
             meters,
             playhead,
             live,
@@ -464,6 +477,10 @@ fn item_element(item: &Item, fill: bool, values: &Values<'_>) -> AnyElement {
                 .height(px(SAMPLE_HEIGHT));
             if fill { view.fill_height() } else { view }.into_any_element()
         }
+        Item::Display(Display::Frames { draw, oscillator }) => {
+            let imported = values.imported.get(oscillator).map(AsRef::as_ref);
+            frame_stack(draw(&|id| values.value(id), imported), values.colors, fill)
+        }
         Item::Display(Display::Crossovers { draw, splits }) => {
             let value = |id| values.value(id);
             let params = splits(&value)
@@ -533,7 +550,10 @@ fn item_element(item: &Item, fill: bool, values: &Values<'_>) -> AnyElement {
                 | Display::Crossovers { draw, .. }
                 | Display::Wave(draw)
                 | Display::Graph { draw, .. } => draw(&|id| values.value(id)),
-                Display::Steps(_) | Display::Keys(_) | Display::Sample(_) => Vec::new(),
+                Display::Steps(_)
+                | Display::Keys(_)
+                | Display::Frames { .. }
+                | Display::Sample(_) => Vec::new(),
                 Display::Meters(_) | Display::Editable(_) => return div().into_any_element(),
             };
             curve(

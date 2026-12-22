@@ -1059,3 +1059,18 @@ fn an_accent_plays_louder() {
     let velocity = song.patterns[0].notes[0].velocity;
     assert!((velocity - (0.5 + studio_core::ACCENT_VELOCITY_BOOST)).abs() < 1e-6);
 }
+
+#[test]
+fn a_channel_time_shift_plays_its_notes_late() {
+    let mut project = Project::new_default();
+    let channel = project.channels[0].id;
+    project.patterns[0].length = PatternLength::Steps(4);
+    project.patterns[0].lanes = vec![PatternLane {
+        channel,
+        notes: vec![note(1, 0, false), note(2, 84, false)],
+    }];
+    project.channels[0].voice.time_shift = 0.5;
+    let song = compile_song(&project, &SamplePool::default(), &ProcessorSlots::default());
+    let starts: Vec<_> = song.patterns[0].notes.iter().map(|n| n.start.0).collect();
+    assert_eq!(starts, vec![12, 95], "the last note stays in the pattern");
+}

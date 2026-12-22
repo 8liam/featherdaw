@@ -80,6 +80,7 @@ impl<W: Wheels> Segmented for Drawbar<W> {
             EventKind::NoteOff(note) => self.manual.note_off(note.key, &self.registration()),
             EventKind::AllNotesOff => self.manual.all_notes_off(),
             EventKind::Param { id, value } => self.set_param(id, value),
+            EventKind::NoteExpression(_) => {}
             EventKind::PitchBend { value, .. } => self.bend = bend_semitones(value),
         }
     }

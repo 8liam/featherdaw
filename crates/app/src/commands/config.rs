@@ -49,7 +49,7 @@ const LOWER_FINE: &str = "Lower the value in small steps";
 
 /// Labels for actions whose type name reads badly: action name, canonical
 /// key pattern (empty for any key), label.
-pub(super) const LABELS: [LabelOverride; 43] = [
+pub(super) const LABELS: [LabelOverride; 45] = [
     ("studio::OpenSettings", "f10", "MIDI settings"),
     ("studio::OpenSettings", "f11", "Project info"),
     ("studio::ToggleRecord", "", "Arm recording"),
@@ -94,6 +94,16 @@ pub(super) const LABELS: [LabelOverride; 43] = [
         "Turn the step on or off",
     ),
     ("channel_rack::RackCommand", "escape", "Leave the steps"),
+    (
+        "channel_rack::RackCommand",
+        "pageup",
+        "Previous display filter",
+    ),
+    (
+        "channel_rack::RackCommand",
+        "pagedown",
+        "Next display filter",
+    ),
     ("control::AdjustValue", "up", RAISE),
     ("control::AdjustValue", "right", RAISE),
     ("control::AdjustValue", "down", LOWER),

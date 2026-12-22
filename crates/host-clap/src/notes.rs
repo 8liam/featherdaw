@@ -8,7 +8,9 @@ use clack_host::events::event_types::{
 use clack_host::events::{Match, UnknownEvent};
 use clack_host::prelude::*;
 use studio_plugin::config::{CENTS_PER_SEMITONE, MIDI_PITCH_BEND, PITCH_BEND_RANGE_SEMITONES};
-use studio_plugin::{NoteEvent, pitch_bend_to_midi};
+use studio_plugin::{
+    ExpressionKind, NoteEvent, NoteExpressionEvent as ExpressionEvent, pitch_bend_to_midi,
+};
 
 use crate::config::{
     MIDI_ALL_NOTES_OFF, MIDI_CHANNELS, MIDI_CONTROL_CHANGE, MIDI_DATA_MAX, MIDI_KEYS,
@@ -59,15 +61,25 @@ impl InputEvents {
     }
 }
 
-/// Note state carried between blocks: the current pitch bend and the fine
-/// pitch of every held note, which CLAP needs to keep notes detuned when the
-/// bend moves.
+/// Note state carried between blocks: the current pitch bend, and the fine
+/// pitch and own bend of every held note, which CLAP needs to keep notes
+/// detuned when the bend moves.
 pub(crate) struct NoteSender {
     dialect: NoteDialect,
     /// Current pitch bend in semitones, applied to new notes in the CLAP dialect.
     bend: f64,
     /// Fine pitch in semitones of each held note, by channel and key.
     fine: [[f64; MIDI_KEYS]; MIDI_CHANNELS],
+    /// Bend of each held note alone in semitones, by channel and key.
+    note_bend: [[f64; MIDI_KEYS]; MIDI_CHANNELS],
+}
+
+/// Where the state of a note is kept.
+fn place(channel: u8, key: u8) -> (usize, usize) {
+    (
+        usize::from(channel) % MIDI_CHANNELS,
+        usize::from(key) % MIDI_KEYS,
+    )
 }
 
 impl NoteSender {
@@ -76,6 +88,7 @@ impl NoteSender {
             dialect,
             bend: 0.0,
             fine: [[0.0; MIDI_KEYS]; MIDI_CHANNELS],
+            note_bend: [[0.0; MIDI_KEYS]; MIDI_CHANNELS],
         }
     }
 
@@ -105,8 +118,9 @@ impl NoteSender {
                 } else {
                     0.0
                 };
-                self.fine[usize::from(note.channel) % MIDI_CHANNELS]
-                    [usize::from(note.key) % MIDI_KEYS] = fine;
+                let (channel, key) = place(note.channel, note.key);
+                self.fine[channel][key] = fine;
+                self.note_bend[channel][key] = 0.0;
                 if on {
                     events.push(&NoteOnEvent::new(offset, pckn, velocity));
                     let tuning = self.bend + fine;
@@ -145,8 +159,9 @@ impl NoteSender {
                 let pckn = Pckn::new(NOTE_PORT, u16::from(channel), Match::All, Match::All);
                 let tuning = NoteExpressionType::Tuning;
                 events.push(&NoteExpressionEvent::new(offset, pckn, tuning, self.bend));
-                let held = &self.fine[usize::from(channel) % MIDI_CHANNELS];
-                for (key, &fine) in held.iter().enumerate() {
+                let index = usize::from(channel) % MIDI_CHANNELS;
+                let held = self.fine[index].iter().zip(&self.note_bend[index]);
+                for (key, fine) in held.map(|(fine, bend)| fine + bend).enumerate() {
                     if fine != 0.0 {
                         let pckn = Pckn::new(NOTE_PORT, u16::from(channel), key as u16, Match::All);
                         let value = self.bend + fine;
@@ -162,8 +177,42 @@ impl NoteSender {
         }
     }
 
+    /// Expression of one note: its tuning on top of the bend and its fine
+    /// pitch, its pressure or its brightness. Raw MIDI cannot single out a
+    /// note of a channel, so it gets nothing.
+    pub(crate) fn expression(
+        &mut self,
+        events: &mut InputEvents,
+        offset: u32,
+        event: ExpressionEvent,
+    ) {
+        if self.dialect != NoteDialect::Clap {
+            return;
+        }
+        let note_id = event.note_id.map_or(Match::All, Match::Specific);
+        let pckn = Pckn::new(
+            NOTE_PORT,
+            u16::from(event.channel),
+            u16::from(event.key),
+            note_id,
+        );
+        let value = f64::from(event.value);
+        let (kind, value) = match event.kind {
+            ExpressionKind::Bend => {
+                let (channel, key) = place(event.channel, event.key);
+                self.note_bend[channel][key] = value;
+                let tuning = self.bend + self.fine[channel][key] + value;
+                (NoteExpressionType::Tuning, tuning)
+            }
+            ExpressionKind::Pressure => (NoteExpressionType::Pressure, value),
+            ExpressionKind::Timbre => (NoteExpressionType::Brightness, value),
+        };
+        events.push(&NoteExpressionEvent::new(offset, pckn, kind, value));
+    }
+
     pub(crate) fn all_notes_off(&mut self, events: &mut InputEvents, offset: u32) {
         self.fine = [[0.0; MIDI_KEYS]; MIDI_CHANNELS];
+        self.note_bend = [[0.0; MIDI_KEYS]; MIDI_CHANNELS];
         match self.dialect {
             NoteDialect::None => {}
             NoteDialect::Clap => {
@@ -280,5 +329,54 @@ mod tests {
         events.clear();
         sender.pitch_bend(&mut events, OFFSET, CHANNEL, 0.0);
         assert_eq!(events.buffer().len(), 1, "a released note gets no tuning");
+    }
+
+    #[test]
+    fn each_note_gets_its_own_bend_on_top_of_the_channel_bend() {
+        let mut events = InputEvents::with_limit(8);
+        let mut sender = NoteSender::new(NoteDialect::Clap);
+        sender.note(&mut events, OFFSET, note(50.0), true);
+        events.clear();
+        let event = |kind, value| ExpressionEvent {
+            key: KEY,
+            channel: CHANNEL,
+            note_id: Some(NOTE_ID),
+            kind,
+            value,
+        };
+        sender.expression(&mut events, OFFSET, event(ExpressionKind::Bend, 3.0));
+        sender.expression(&mut events, OFFSET, event(ExpressionKind::Pressure, 0.25));
+        sender.expression(&mut events, OFFSET, event(ExpressionKind::Timbre, 0.75));
+        for (index, (kind, value)) in [
+            (NoteExpressionType::Tuning, 3.5),
+            (NoteExpressionType::Pressure, 0.25),
+            (NoteExpressionType::Brightness, 0.75),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let expected = NoteExpressionEvent::new(OFFSET, pckn(), kind, value);
+            assert_eq!(expression(&events, index as u32), Some(expected));
+        }
+        // A wheel move keeps the note's own bend.
+        events.clear();
+        sender.pitch_bend(&mut events, OFFSET, CHANNEL, 0.5);
+        let held = expression(&events, 1).unwrap();
+        assert_eq!(held.value(), 0.5 * PITCH_BEND_RANGE_SEMITONES + 3.5);
+    }
+
+    #[test]
+    fn raw_midi_plugins_get_no_note_expression() {
+        let mut events = InputEvents::with_limit(8);
+        let mut sender = NoteSender::new(NoteDialect::Midi);
+        let event = ExpressionEvent {
+            key: KEY,
+            channel: CHANNEL,
+            note_id: Some(NOTE_ID),
+            kind: ExpressionKind::Bend,
+            value: 1.0,
+        };
+        sender.expression(&mut events, OFFSET, event);
+        assert_eq!(events.buffer().len(), 0);
     }
 }

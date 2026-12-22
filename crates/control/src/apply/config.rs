@@ -60,6 +60,7 @@ pub(super) mod labels {
     pub const SET_AUTOMATION: &str = "Edit automation";
     pub const DELETE_AUTOMATION: &str = "Delete automation";
     pub const SET_SWING: &str = "Change swing";
+    pub const SET_MPE: &str = "Change MPE input";
     pub const CREATE_PEAK_CONTROLLER: &str = "Add peak controller";
     pub const SET_PEAK_CONTROLLER: &str = "Change peak controller";
     pub const LINK_PEAK_CONTROLLER: &str = "Link peak controller";
@@ -69,6 +70,7 @@ pub(super) mod labels {
     pub const MOVE_CHANNEL: &str = "Move channel";
     pub const FILL_STEPS: &str = "Fill steps";
     /// `transform_steps`.
+    pub const RENAME_CHANNEL_GROUP: &str = "Change filter group";
     pub const TRANSFORM_STEPS: &str = "Transform steps";
     pub const ASSIGN_FREE_MIXER_TRACK: &str = "Assign free mixer track";
     pub const LOAD_SLICER_LOOP: &str = "Load loop";

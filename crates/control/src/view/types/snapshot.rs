@@ -9,7 +9,8 @@ use studio_core::{
 
 use crate::command::{ControllerLinkSpec, LfoSpec, MonitorModeSpec, PointSpec};
 use crate::model::{
-    AutomationTargetSpec, ClipStretchSpec, FadeCurveSpec, StretchModeSpec, TrackModeSpec,
+    AutomationTargetSpec, ClipStretchSpec, FadeCurveSpec, MpeModeSpec, StretchModeSpec,
+    TrackModeSpec,
 };
 
 /// Song settings and item counts.
@@ -44,6 +45,19 @@ pub struct ProjectInfo {
     pub clips: usize,
     /// Number of automation envelopes.
     pub automation: usize,
+    /// MPE input setting.
+    pub mpe: MpeView,
+}
+
+/// How MIDI input reads MPE controllers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct MpeView {
+    /// How zones are found.
+    pub mode: MpeModeSpec,
+    /// Member channels of a manual zone.
+    pub members: u8,
+    /// Semitones of a full per-note bend.
+    pub bend_range: u8,
 }
 
 /// A compact project summary meant for a language model to read.
@@ -281,8 +295,8 @@ pub enum ChannelSource {
     Instrument {
         /// Processor id.
         processor: String,
-        /// Atlas: the patch of each layer, null for an empty layer. Prism:
-        /// the wavetable file of oscillators A and B, null for none.
+        /// Atlas: the patch of each layer, null for an empty layer. Prism and
+        /// Wavetable: the wavetable file of each oscillator, null for none.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         layers: Vec<Option<String>>,
         /// Sandbox setting of a hosted plugin; absent follows the app default.

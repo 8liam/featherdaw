@@ -186,10 +186,10 @@ fn clip_menu_glyph_opens_the_menu_and_its_actions_apply(cx: &mut TestAppContext)
     let clip = place_clip(&editor, 0, cx).expect("clip placed");
     let glyph = cx.update(|_, cx| {
         let this = editor.read(cx);
-        let item = this.model.items[0];
+        let item = this.model.items[0].clone();
         let bounds = this
             .model
-            .item_bounds(item, this.layout.get(), this.viewport);
+            .item_bounds(&item, this.layout.get(), this.viewport);
         bounds.origin + point(px(4.0), px(4.0))
     });
     cx.simulate_click(glyph, Modifiers::default());
@@ -199,7 +199,7 @@ fn clip_menu_glyph_opens_the_menu_and_its_actions_apply(cx: &mut TestAppContext)
     let second = place_clip(&editor, 1, cx).expect("second clip placed");
     cx.update(|_, cx| {
         editor.update(cx, |editor, _| {
-            let item = editor.model.items[0];
+            let item = editor.model.items[0].clone();
             editor.select_similar(item);
         })
     });
@@ -221,7 +221,7 @@ fn clip_menu_glyph_opens_the_menu_and_its_actions_apply(cx: &mut TestAppContext)
     });
     cx.update(|_, cx| {
         editor.update(cx, |editor, cx| {
-            let item = editor.model.items[0];
+            let item = editor.model.items[0].clone();
             editor.set_clip_source(
                 item,
                 ClipSource::Pattern {
@@ -439,7 +439,6 @@ fn double_clicking_an_audio_clip_title_opens_its_channel_settings(cx: &mut TestA
             .model
             .items
             .iter()
-            .copied()
             .find(|item| item.id() == clip.0)
             .expect("the clip is drawn");
         let bounds = this

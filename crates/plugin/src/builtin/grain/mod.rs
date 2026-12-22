@@ -214,6 +214,7 @@ impl Segmented for GrainCloud {
             EventKind::NoteOff(note) => self.release(Some(note)),
             EventKind::AllNotesOff => self.release(None),
             EventKind::Param { id, value } => self.set_param(id, value),
+            EventKind::NoteExpression(_) => {}
             EventKind::PitchBend { value, .. } => self.bend = bend_semitones(value),
         }
     }

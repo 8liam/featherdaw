@@ -46,6 +46,7 @@ fn song() -> RenderSong {
                 pan: 0.1,
                 glide: Default::default(),
                 fine_pitch: 0.0,
+                curve: None,
             })
         })
         .collect();
@@ -87,6 +88,7 @@ fn song() -> RenderSong {
         tempo_map: Default::default(),
         clip_buffers: Vec::new(),
         controllers: Vec::new(),
+        curves: Vec::new(),
     }
 }
 

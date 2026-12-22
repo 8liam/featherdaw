@@ -61,7 +61,7 @@ pub fn transform_steps(
     let key = key.map_or_else(|| lane_key(notes, root), |key| key.min(MIDI_KEY_MAX));
     let steps = notes
         .iter()
-        .filter_map(|note| step_index(note, key).map(|step| (step, *note)))
+        .filter_map(|note| step_index(note, key).map(|step| (step, note.clone())))
         .filter(|(step, _)| *step < count)
         .collect::<Vec<_>>();
     let place = |note: &mut Note, step: u32| {
@@ -71,7 +71,7 @@ pub fn transform_steps(
         let notes = steps
             .iter()
             .filter_map(|(step, note)| {
-                let mut moved = *note;
+                let mut moved = note.clone();
                 place(&mut moved, to(*step));
                 (moved != *note).then_some(moved)
             })

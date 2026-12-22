@@ -104,7 +104,7 @@ fn humanize_is_seeded_bounded_and_order_free() {
     let first = run(&notes, op(7)).replaced;
     assert_eq!(first, run(&notes, op(7)).replaced);
     assert_ne!(first, run(&notes, op(8)).replaced);
-    let reversed: Vec<_> = notes.iter().rev().copied().collect();
+    let reversed: Vec<_> = notes.iter().rev().cloned().collect();
     let mut back = run(&reversed, op(7)).replaced;
     back.reverse();
     assert_eq!(first, back);
@@ -231,7 +231,7 @@ fn arpeggiate_plays_chords_in_turn() {
         .iter()
         .map(|n| Note {
             length: Tick(240),
-            ..*n
+            ..n.clone()
         })
         .collect();
     let bounce = run(&long, arp(NoteDirection::UpDown, 2));
@@ -295,7 +295,7 @@ fn scale_snap_and_limit() {
     let mut loud = note(4, 0, 24, 90);
     loud.velocity = 0.95;
     let limited = run(
-        &[notes[0], notes[2], loud],
+        &[notes[0].clone(), notes[2].clone(), loud],
         NoteOp::Limit {
             keys: Some((48, 72)),
             velocity: Some((0.6, 0.8)),

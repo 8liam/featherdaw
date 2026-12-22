@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::ops::RangeInclusive;
 
 use gpui::component::input::InputState;
-use gpui::{App, Context, Entity, FocusHandle, MouseButton, Subscription};
+use gpui::{App, Context, Entity, FocusHandle, MouseButton, SharedString, Subscription};
 use studio_core::config::{CHANNEL_VOLUME_MAX, DEFAULT_CHANNEL_VOLUME};
 use studio_core::{ChannelId, ChannelKind, Edit, EditLabel, Note, PatternId};
 use studio_state::{AppState, ChannelSelection, ProjectStore, StateError};
@@ -44,6 +44,8 @@ pub struct ChannelRack {
     /// Display filter: the rack shows only channels in this group. `None`
     /// shows every channel.
     pub(super) filter: Option<RackFilter>,
+    /// The filter group being renamed in the title bar and its name field.
+    pub(super) group_rename: Option<(SharedString, Entity<InputState>, Subscription)>,
     pub(super) _subscriptions: Vec<Subscription>,
 }
 
@@ -53,7 +55,7 @@ pub enum RackFilter {
     /// Channels with no group.
     Unsorted,
     /// Channels in this group.
-    Group(gpui::SharedString),
+    Group(SharedString),
 }
 
 impl RackFilter {

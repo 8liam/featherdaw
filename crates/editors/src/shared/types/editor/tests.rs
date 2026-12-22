@@ -67,14 +67,14 @@ fn piano_roll_mouse_gestures_emit_one_project_edit_and_keys_dispatch(cx: &mut Te
     cx.simulate_mouse_up(end, MouseButton::Left, plain);
     assert_eq!(kinds.get(), 1);
     cx.update(|_, cx| {
-        let item = editor.read(cx).model.items[0];
+        let item = editor.read(cx).model.items[0].clone();
         assert_eq!(item.start(), Tick(96));
         assert_eq!(item.row(), row + 1);
     });
 
     cx.simulate_keystrokes("secondary-a secondary-up alt-right secondary-alt-q");
     cx.update(|_, cx| {
-        let item = editor.read(cx).model.items[0];
+        let item = editor.read(cx).model.items[0].clone();
         assert_eq!(item.start(), Tick(96));
         assert_eq!(item.row(), row + 1 - 12);
     });
@@ -245,7 +245,7 @@ fn playlist_clip_tools_change_project_and_track_state(cx: &mut TestAppContext) {
     cx.simulate_mouse_move(end, MouseButton::Left, plain);
     cx.simulate_mouse_up(end, MouseButton::Left, plain);
     cx.update(|_, cx| {
-        let item = editor.read(cx).model.items[0];
+        let item = editor.read(cx).model.items[0].clone();
         assert_eq!((item.start(), item.row()), (Tick(96), 1));
     });
 
@@ -459,7 +459,7 @@ fn piano_roll_paint_selection_and_velocity_are_editable(cx: &mut TestAppContext)
     cx.simulate_mouse_up(to, MouseButton::Left, plain);
     cx.update(|_, cx| {
         assert!(matches!(
-            editor.read(cx).model.items[0],
+            editor.read(cx).model.items[0].clone(),
             super::Item::Note(note) if (note.velocity - 0.4).abs() < 0.001
         ));
     });
@@ -515,6 +515,63 @@ fn the_event_lane_draws_and_erases_pattern_automation(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn the_event_lane_draws_and_erases_a_note_bend_curve(cx: &mut TestAppContext) {
+    use crate::piano_roll::lane_target::LaneTarget;
+    let project = init(cx);
+    let (editor, cx) = cx.add_window_view(|window, cx| Editor::new(Kind::PianoRoll, window, cx));
+    let plain = Modifiers::default();
+    let long = cx.update(|_, cx| {
+        editor.update(cx, |editor, cx| {
+            editor.piano.lane = LaneTarget::NoteBend;
+            editor.last_length = Tick(96);
+            cx.notify();
+        });
+        at(editor.read(cx), 0, 63)
+    });
+    cx.simulate_click(long, plain);
+    let lane_at = |tick: u64, height: f32, cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            let view = editor.read(cx);
+            let lane = crate::piano_roll::velocity_lane::bounds(view.layout.get());
+            point(
+                lane.left() + px(view.viewport.x(Tick(tick))) + px(1.0),
+                lane.bottom() - lane.size.height * height,
+            )
+        })
+    };
+    let bend = |cx: &mut VisualTestContext| -> Vec<(u64, f32)> {
+        cx.update(|_, cx| {
+            let project = project.read(cx).project();
+            let note = project.patterns[0]
+                .lanes
+                .iter()
+                .flat_map(|lane| &lane.notes)
+                .find(|note| note.key == 64)
+                .unwrap();
+            let curves = note.expr.curves.as_ref();
+            curves.map_or_else(Vec::new, |curves| {
+                curves.bend.iter().map(|p| (p.at.0, p.value)).collect()
+            })
+        })
+    };
+    let (from, to) = (lane_at(0, 0.5, cx), lane_at(48, 0.75, cx));
+    cx.simulate_mouse_down(from, MouseButton::Left, plain);
+    cx.simulate_mouse_move(to, MouseButton::Left, plain);
+    cx.simulate_mouse_up(to, MouseButton::Left, plain);
+    let drawn = bend(cx);
+    assert_eq!(drawn.len(), 2, "{drawn:?}");
+    assert_eq!((drawn[0].0, drawn[1].0), (0, 48));
+    assert!(drawn[0].1.abs() < 0.3, "{drawn:?}");
+    assert!((drawn[1].1 - 6.0).abs() < 0.3, "{drawn:?}");
+
+    cx.simulate_mouse_down(to, MouseButton::Right, plain);
+    cx.simulate_mouse_up(to, MouseButton::Right, plain);
+    assert_eq!(bend(cx).len(), 1);
+    cx.update(|_, cx| project.update(cx, |store, cx| store.undo(cx)));
+    assert_eq!(bend(cx), drawn);
+}
+
+#[gpui::test]
 fn dragging_pattern_picker_places_clip_on_target_track(cx: &mut TestAppContext) {
     let project = init(cx);
     let (editor, cx) = cx.add_window_view(|window, cx| Editor::new(Kind::Playlist, window, cx));
@@ -560,7 +617,7 @@ fn drawing_with_scale_snap_lands_on_scale_keys(cx: &mut TestAppContext) {
     cx.simulate_click(place, Modifiers::default());
     cx.update(|_, cx| {
         let items = &editor.read(cx).model.items;
-        assert!(matches!(items[..], [super::Item::Note(note)] if note.key == 60));
+        assert!(matches!(&items[..], [super::Item::Note(note)] if note.key == 60));
     });
 }
 
@@ -767,7 +824,7 @@ fn chop_and_glue_keys_round_trip_a_long_note(cx: &mut TestAppContext) {
         let view = editor.read(cx);
         let bounds = view
             .model
-            .item_bounds(view.model.items[0], view.layout.get(), view.viewport);
+            .item_bounds(&view.model.items[0], view.layout.get(), view.viewport);
         point(bounds.right() - px(1.0), bounds.center().y)
     });
     cx.simulate_mouse_down(edge, MouseButton::Left, plain);
@@ -982,4 +1039,62 @@ fn grouped_notes_select_together_until_ungrouped(cx: &mut TestAppContext) {
     cx.update(|_, cx| editor.update(cx, |editor, _| editor.selection.clear()));
     cx.simulate_click(first, plain);
     cx.update(|_, cx| assert_eq!(editor.read(cx).selection.len(), 1));
+}
+
+#[gpui::test]
+fn a_looped_channel_shows_its_repeats(cx: &mut TestAppContext) {
+    use studio_core::{ChannelField, Note, PatternField, PatternLength};
+    let project = init(cx);
+    let (editor, cx) = cx.add_window_view(|window, cx| Editor::new(Kind::PianoRoll, window, cx));
+    let channel = cx.update(|_, cx| editor.read(cx).settings.channel).unwrap();
+    let set_loop = |steps, cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            project.update(cx, |store, cx| {
+                let field = ChannelField::LoopSteps(steps);
+                store
+                    .apply(Edit::SetChannel { id: channel, field }, cx)
+                    .unwrap();
+            });
+        });
+        cx.run_until_parked();
+        cx.update(|_, cx| {
+            let model = &editor.read(cx).model;
+            let repeats: Vec<_> = model.repeats.iter().map(|item| item.start().0).collect();
+            (model.items.len(), repeats)
+        })
+    };
+    cx.update(|_, cx| {
+        project.update(cx, |store, cx| {
+            let pattern = store.project().patterns[0].id;
+            let notes = [(0, false), (24, true), (96, false)]
+                .into_iter()
+                .map(|(start, muted)| Note {
+                    id: store.allocate_note_id(),
+                    start: Tick(start),
+                    length: Tick(24),
+                    key: 60,
+                    velocity: 1.0,
+                    pan: 0.0,
+                    muted,
+                    expr: Default::default(),
+                })
+                .collect();
+            for edit in [
+                Edit::SetPattern {
+                    id: pattern,
+                    field: PatternField::Length(PatternLength::Steps(8)),
+                },
+                Edit::AddNotes {
+                    pattern,
+                    channel,
+                    notes,
+                },
+            ] {
+                store.apply(edit, cx).unwrap();
+            }
+        });
+    });
+    // The muted note and the one past the loop do not repeat.
+    assert_eq!(set_loop(Some(3), cx), (3, vec![72, 144]));
+    assert_eq!(set_loop(None, cx), (3, vec![]));
 }

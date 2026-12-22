@@ -17,7 +17,7 @@ use studio_core::{ProcessorKey, SampleTarget};
 use studio_library::presets as preset_paths;
 use studio_plugin::builtin::{
     ATLAS_BUILTIN_PATCHES, ATLAS_ID, ATLAS_PATCH_EXTENSIONS, AtlasPatch, AtlasState, GRAIN_ID,
-    PRISM_ID, SAMPLER_ID, sample_file, sample_name, wavetable_name,
+    PRISM_ID, SAMPLER_ID, WAVETABLE_ID, sample_file, sample_name, wavetable_name,
 };
 use studio_plugin::{ProcessorConfig, RandomAmount};
 use studio_project::{list_presets, load_preset};
@@ -288,7 +288,7 @@ impl ParamEditor {
         )
     }
 
-    /// One row per Prism oscillator: load and clear buttons and the
+    /// One row per Prism or Wavetable oscillator: load and clear buttons and the
     /// imported wavetable's name, or nothing for other processors. A sample
     /// dragged from the browser onto a row loads into that oscillator.
     pub(super) fn wavetable_rows(
@@ -297,51 +297,50 @@ impl ParamEditor {
         colors: ThemeColors,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        if config.processor.as_str() != PRISM_ID {
-            return None;
-        }
+        let oscillators = match config.processor.as_str() {
+            PRISM_ID => PRISM_OSCILLATORS,
+            WAVETABLE_ID => WAVETABLE_OSCILLATORS,
+            _ => return None,
+        };
         let key = self.key;
-        let rows = WAVETABLE_OSCILLATORS
-            .iter()
-            .enumerate()
-            .map(|(index, name)| {
-                div()
-                    .id((WAVETABLE_ROW_ID, index))
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .on_drop(cx.listener(move |_, sample: &DraggedSample, _, cx| {
-                        load_wavetable(key, index, Some(&sample.path), cx);
-                        cx.stop_propagation();
-                    }))
-                    .child(
-                        studio_ui::button((WAVETABLE_LOAD_ID, index))
-                            .small()
-                            .label(format!("{LOAD_WAVETABLE} {name}"))
-                            .tip(LOAD_WAVETABLE_TOOLTIP)
-                            .on_click(cx.listener(move |this, _, window, cx| {
-                                this.pick_wavetable(index, window, cx);
-                            })),
-                    )
-                    .child(
-                        studio_ui::button((WAVETABLE_CLEAR_ID, index))
-                            .small()
-                            .label(CLEAR_WAVETABLE)
-                            .tip(CLEAR_WAVETABLE_TOOLTIP)
-                            .on_click(move |_, _, cx| load_wavetable(key, index, None, cx)),
-                    )
-                    .child(
-                        div()
-                            .min_w_0()
-                            .truncate()
-                            .text_sm()
-                            .text_color(colors.text_muted)
-                            .child(SharedString::from(wavetable_name(
-                                &config.state.blob,
-                                index,
-                            ))),
-                    )
-            });
+        let rows = oscillators.iter().enumerate().map(|(index, name)| {
+            div()
+                .id((WAVETABLE_ROW_ID, index))
+                .flex()
+                .items_center()
+                .gap_2()
+                .on_drop(cx.listener(move |_, sample: &DraggedSample, _, cx| {
+                    load_wavetable(key, index, Some(&sample.path), cx);
+                    cx.stop_propagation();
+                }))
+                .child(
+                    studio_ui::button((WAVETABLE_LOAD_ID, index))
+                        .small()
+                        .label(format!("{LOAD_WAVETABLE} {name}"))
+                        .tip(LOAD_WAVETABLE_TOOLTIP)
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.pick_wavetable(index, window, cx);
+                        })),
+                )
+                .child(
+                    studio_ui::button((WAVETABLE_CLEAR_ID, index))
+                        .small()
+                        .label(CLEAR_WAVETABLE)
+                        .tip(CLEAR_WAVETABLE_TOOLTIP)
+                        .on_click(move |_, _, cx| load_wavetable(key, index, None, cx)),
+                )
+                .child(
+                    div()
+                        .min_w_0()
+                        .truncate()
+                        .text_sm()
+                        .text_color(colors.text_muted)
+                        .child(SharedString::from(wavetable_name(
+                            &config.state.blob,
+                            index,
+                        ))),
+                )
+        });
         Some(
             div()
                 .flex()
