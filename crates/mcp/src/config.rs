@@ -30,10 +30,6 @@ pub const MIDI_EXTENSION: &str = "mid";
 /// Folder in the cache directory that edited audio goes to when the call
 /// names no output. Registered as a library folder on first use.
 pub const RENDERS_DIR: &str = "Renders";
-/// Added to the source's file stem to name an edited file.
-pub const EDIT_SUFFIX: &str = " edit";
-/// Most numbered names tried for an edited file before giving up.
-pub const EDIT_MAX_FILES: u32 = 10_000;
 /// Zipped project package extension.
 pub const PACKAGE_EXTENSION: &str = "zip";
 /// Result key that holds the state an edit left behind.
@@ -135,8 +131,10 @@ pub const SHARED_CONVENTION_PHRASES: [&str; 4] = [
 /// measured size. Raised from 367_000 for `transform_notes`, then from
 /// 382_000 for `save_preset`, `edit_preset`, `randomize_processor` and the
 /// user preset filters of `list_presets`, then from 389_000 for the
-/// `double` and `pulse` curves and LFO fills of `set_automation_points`.
-pub const TOOL_LIST_BUDGET_BYTES: usize = 393_000;
+/// `double` and `pulse` curves and LFO fills of `set_automation_points`,
+/// then from 393_000 for the loudness, DC, loop and noise ops, `snap` and
+/// `replace` of `edit_audio_file`.
+pub const TOOL_LIST_BUDGET_BYTES: usize = 396_500;
 
 /// Appended to every mix assistant and set builder tool description; the
 /// full mode rules are in `INSTRUCTIONS`.

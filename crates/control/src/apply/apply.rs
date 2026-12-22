@@ -9,7 +9,7 @@ use super::config::labels;
 use super::types::{Applied, AudioProbes, Built, Planned, UndoStep};
 use super::{
     automation, channels, controllers, kits, midi, mixer, note_tools, notes, patterns, playlist,
-    presets, rack, song,
+    presets, rack, samples, song,
 };
 use crate::command::{Command, ControllerLinkSpec};
 use crate::config::{BATCH_LABEL, MAX_BATCH_COMMANDS};
@@ -479,6 +479,9 @@ fn build(
             channel,
             shuffle,
         } => kits::dump(project, pattern, channel, shuffle),
+        Command::ReplaceSample { target, sample } => {
+            samples::replace(project, target, &sample, probes)
+        }
         Command::SelectTake { group, take } => Ok(Built::done(vec![Edit::SelectTake {
             group: studio_core::TakeGroupId(group),
             take,
@@ -566,6 +569,7 @@ fn label_of(command: &Command) -> &'static str {
         Command::LoadDrumPad { .. } => labels::LOAD_DRUM_PAD,
         Command::LoadGrainSample { .. } => labels::LOAD_GRAIN_SAMPLE,
         Command::DumpSlices { .. } => labels::DUMP_SLICES,
+        Command::ReplaceSample { .. } => labels::REPLACE_SAMPLE,
         Command::SelectTake { .. } => labels::SELECT_TAKE,
     }
 }

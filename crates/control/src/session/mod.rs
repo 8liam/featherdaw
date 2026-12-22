@@ -9,7 +9,7 @@ mod session;
 mod specs;
 mod types;
 
-pub use audio_edit::{AudioEdit, edit_audio_file};
+pub use audio_edit::{AudioEdit, AudioEditJob, edit_audio_file};
 pub use files::{
     edit_preset, export_package, import_flp, list_templates, save_template, save_user_preset,
     template_project, unpack_package,

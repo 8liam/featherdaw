@@ -372,6 +372,18 @@ pub enum Invalid {
     /// The clip does not play audio.
     #[error("clip {0} is not an audio clip")]
     NotAudioClip(u64),
+    /// An audio edit that names no file to read.
+    #[error("give source, or replace with a clip or channel that plays an audio file")]
+    NoEditSource,
+    /// An audio edit that names no file to write.
+    #[error("give output, or replace to save beside the project")]
+    NoEditOutput,
+    /// An edited file can go to one place only.
+    #[error("give place or replace, not both")]
+    PlaceAndReplace,
+    /// A normalize with both kinds of target.
+    #[error("give peak_db or lufs, not both")]
+    NormalizeTargets,
     /// A fade longer than its clip.
     #[error("fade of {fade} ticks is longer than the clip's {length} ticks")]
     FadeLength {

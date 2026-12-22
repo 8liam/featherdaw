@@ -433,19 +433,24 @@ fn bounce_pattern(spec: BouncePatternSpec, cx: &mut App) -> Handled {
     Handled::Later(cx.spawn(async move |_| task.await.map_err(wire)))
 }
 
-/// Writes the edited file on a background thread, then places it through
-/// the project store as one undo step when asked. A new file is removed
-/// again if the placement fails.
+/// Writes the edited file on a background thread, then places it or points a
+/// clip or channel at it through the project store as one undo step when
+/// asked. A new file is removed again if that fails.
 fn edit_audio(spec: AudioEditSpec, cx: &mut App) -> Handled {
+    let store = AppState::global(cx).project.read(cx);
+    let job = match spec.resolve(store.project(), store.path()) {
+        Ok(job) => job,
+        Err(error) => return Handled::Ready(Err(wire(explain(store.project(), error)))),
+    };
     let task = cx
         .background_executor()
-        .spawn(async move { edit_audio_file(&spec) });
+        .spawn(async move { edit_audio_file(&job) });
     Handled::Later(cx.spawn(async move |cx| {
         let edit = task.await.map_err(wire)?;
-        let Some(place) = edit.place.clone() else {
+        let Some(follow_up) = edit.follow_up.clone() else {
             return Ok(edit.response(None));
         };
-        let placed = cx.update(|cx| edit_one(place, cx));
+        let placed = cx.update(|cx| edit_one(follow_up, cx));
         match placed {
             Ok(response) => Ok(edit.response(Some(&response))),
             Err(error) => {
@@ -623,7 +628,7 @@ fn live(command: LiveCommand, cx: &mut App) -> Reply {
         }
         LiveCommand::OpenAudioEditor { path } => {
             check_sample_path(&path).map_err(|error| wire(error.into()))?;
-            workspace.update(cx, |state, cx| state.open_audio_editor(path, cx));
+            workspace.update(cx, |state, cx| state.open_audio_editor(path, None, cx));
         }
         LiveCommand::DumpScoreLog { minutes } => {
             return match studio_state::dump_score_log(minutes, Instant::now(), cx) {

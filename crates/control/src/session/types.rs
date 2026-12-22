@@ -14,8 +14,8 @@ use studio_project::History;
 use crate::command::{PresetChange, PresetSpec};
 use crate::library::Library;
 use crate::model::{
-    AudioFormatSpec, BitDepthSpec, LevelSpec, PanelSpec, PatternEditorSpec, PlayModeSpec,
-    ProcessorOwner, RangeSpec, TailSpec, TemplateSpec, ThemeSpec,
+    AudioFormatSpec, BitDepthSpec, FadeCurveSpec, LevelSpec, PanelSpec, PatternEditorSpec,
+    PlayModeSpec, ProcessorOwner, RangeSpec, SampleTargetSpec, TailSpec, TemplateSpec, ThemeSpec,
 };
 
 /// File, render and history requests. Handled by the headless session and
@@ -261,24 +261,37 @@ pub struct BouncePatternSpec {
 }
 
 /// An offline audio file edit: decode `source`, apply `ops` in order, write
-/// `output` as a 32-bit float WAV at the source's sample rate.
+/// `output` as a 32-bit float WAV at the source's sample rate. `resolve`
+/// fills in what `replace` implies.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AudioEditSpec {
-    /// Absolute path of the audio file to read.
-    pub source: PathBuf,
-    /// Absolute path of the .wav file to write.
-    pub output: PathBuf,
+    /// Absolute path of the audio file to read. Omitted, the file `replace`
+    /// plays now.
+    #[serde(default)]
+    pub source: Option<PathBuf>,
+    /// Absolute path of the .wav file to write. Omitted with `replace`, a
+    /// new file in the `Samples` folder beside the project.
+    #[serde(default)]
+    pub output: Option<PathBuf>,
     /// Edits applied in order; cut and copy feed later pastes.
     pub ops: Vec<AudioEditOpSpec>,
     /// Allow `output` to be the source file. Off by default, so the source
     /// is never replaced by accident.
     #[serde(default)]
     pub overwrite: bool,
+    /// Move every range end and position to the nearest zero crossing
+    /// within 10 ms.
+    #[serde(default)]
+    pub snap: bool,
     /// Place the written file in the playlist as an audio clip, in the same
     /// request and one undo step.
     #[serde(default)]
     pub place: Option<AudioPlaceSpec>,
+    /// Point this clip or channel at the written file, in the same request
+    /// and one undo step.
+    #[serde(default)]
+    pub replace: Option<SampleTargetSpec>,
 }
 
 /// Where an edited file goes in the playlist.
@@ -340,38 +353,75 @@ pub enum AudioEditOpSpec {
     },
     /// Silence the range, keeping the length.
     Silence {
-        /// Frames to silence; omitted silences everything.
+        /// Frames to silence.
         #[serde(default)]
         range: Option<FrameRangeSpec>,
     },
-    /// Scale so the loudest sample reaches `peak_db`.
+    /// Scale to a peak or a loudness.
     Normalize {
-        /// Frames to scale; omitted scales everything.
+        /// Frames to scale.
         #[serde(default)]
         range: Option<FrameRangeSpec>,
         /// Peak to reach in dBFS; defaults to 0.
         #[serde(default)]
         peak_db: Option<f32>,
+        /// Integrated loudness to reach instead, such as -14.
+        #[serde(default)]
+        lufs: Option<f32>,
     },
-    /// Play the range backwards.
-    Reverse {
-        /// Frames to reverse; omitted reverses everything.
+    /// Remove each channel's constant offset.
+    RemoveDc {
+        /// Frames to center.
         #[serde(default)]
         range: Option<FrameRangeSpec>,
     },
-    /// Linear fade up from silence over the range.
+    /// Crossfade a loop's end so it repeats without a click.
+    CrossfadeLoop {
+        /// The loop. One from frame 0 gets `fade` shorter.
+        #[serde(default)]
+        range: Option<FrameRangeSpec>,
+        /// Crossfade frames, at most half the loop.
+        fade: usize,
+    },
+    /// Learn the noise for `reduce_noise`.
+    LearnNoise {
+        /// 2048 or more frames of only noise.
+        range: FrameRangeSpec,
+    },
+    /// Lower the learned noise.
+    ReduceNoise {
+        /// Frames to clean.
+        #[serde(default)]
+        range: Option<FrameRangeSpec>,
+        /// 0 to 1; defaults to 0.7.
+        #[serde(default)]
+        amount: Option<f32>,
+    },
+    /// Play the range backwards.
+    Reverse {
+        /// Frames to reverse.
+        #[serde(default)]
+        range: Option<FrameRangeSpec>,
+    },
+    /// Fade up from silence over the range.
     FadeIn {
         /// Frames of the fade.
         range: FrameRangeSpec,
+        /// Shape.
+        #[serde(default)]
+        curve: FadeCurveSpec,
     },
-    /// Linear fade down to silence over the range.
+    /// Fade down to silence over the range.
     FadeOut {
         /// Frames of the fade.
         range: FrameRangeSpec,
+        /// Shape.
+        #[serde(default)]
+        curve: FadeCurveSpec,
     },
     /// Change the level by `db` decibels.
     Gain {
-        /// Frames to change; omitted changes everything.
+        /// Frames to change.
         #[serde(default)]
         range: Option<FrameRangeSpec>,
         /// Change in decibels; negative is quieter.

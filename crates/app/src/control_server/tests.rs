@@ -2649,3 +2649,95 @@ fn preset_requests_save_randomize_and_delete_in_the_app(cx: &mut TestAppContext)
     assert!(matches!(ok(&replies[1]), Response::Done), "{replies:?}");
     assert!(!path.exists());
 }
+
+#[gpui::test]
+fn edit_audio_file_points_the_live_clip_at_the_result(cx: &mut TestAppContext) {
+    use studio_control::SampleTargetSpec;
+    use studio_core::{SampleTarget, Tick, target_sample};
+    use studio_media::edit::{AudioDoc, load_audio, save_wav};
+
+    init(cx);
+    cx.executor().allow_parking();
+    let dir = tempfile::tempdir().unwrap();
+    let (take, output) = (dir.path().join("take.wav"), dir.path().join("out.wav"));
+    let ramp: Vec<f32> = (0..4_800).map(|frame| frame as f32 / 4_800.0).collect();
+    let doc = AudioDoc {
+        sample_rate: 48_000,
+        planes: vec![ramp.clone()],
+    };
+    save_wav(&doc, &take).unwrap();
+    let store = cx.update(|cx| AppState::global(cx).project.clone());
+    let clip = store
+        .update(cx, |store, cx| {
+            store.place_audio_file(&take, 4_800, 48_000, Tick::ZERO, "Place", cx)
+        })
+        .unwrap();
+    let steps = undo_steps(cx);
+    let playing = |cx: &mut TestAppContext| {
+        store.read_with(cx, |store, _| {
+            target_sample(store.project(), SampleTarget::Clip(clip)).unwrap()
+        })
+    };
+
+    let (jobs, queue) = async_channel::bounded(1);
+    let server = ControlServer::start(dir.path().join("control.sock"), jobs).unwrap();
+    cx.update(|cx| super::pump(queue, cx));
+    let stream = UnixStream::connect(&server.path).unwrap();
+    let edit = |output: Option<&std::path::Path>| {
+        let spec = serde_json::json!({
+            "output": output,
+            "ops": [{ "op": "reverse" }],
+            "replace": { "clip": clip },
+        });
+        RequestPayload::Session(SessionCommand::EditAudioFile(
+            serde_json::from_value(spec).unwrap(),
+        ))
+    };
+    let requests = vec![
+        request(
+            1,
+            RequestPayload::Hello {
+                protocol_version: PROTOCOL_VERSION,
+            },
+        ),
+        request(2, edit(Some(&output))),
+        // An unsaved project has no Samples folder to choose a name in.
+        request(3, edit(None)),
+    ];
+    let (done, replies) = mpsc::channel();
+    thread::spawn(move || done.send(client(stream, requests)));
+    let started = Instant::now();
+    let replies = loop {
+        cx.run_until_parked();
+        if let Ok(replies) = replies.try_recv() {
+            break replies;
+        }
+        assert!(started.elapsed() < DEADLINE, "pump timed out");
+        thread::sleep(IDLE);
+    };
+    ok(&replies[1]);
+    error_code(&replies[2]);
+    assert_eq!(playing(cx), output);
+    assert_eq!(undo_steps(cx), steps + 1);
+    let reversed: Vec<f32> = ramp.iter().rev().copied().collect();
+    assert_eq!(load_audio(&output).unwrap().planes, [reversed]);
+    assert_eq!(load_audio(&take).unwrap().planes, [ramp]);
+
+    // The command alone points it back.
+    let back = RequestPayload::Command(Command::ReplaceSample {
+        target: SampleTargetSpec::Clip(clip),
+        sample: take.clone(),
+    });
+    let (_dir, server, queue) = start();
+    let hello = RequestPayload::Hello {
+        protocol_version: PROTOCOL_VERSION,
+    };
+    let replies = exchange(
+        &server,
+        &queue,
+        vec![request(1, hello), request(2, back)],
+        cx,
+    );
+    ok(&replies[1]);
+    assert_eq!(playing(cx), take);
+}

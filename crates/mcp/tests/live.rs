@@ -2255,6 +2255,14 @@ fn audio_editor_and_visualizer_tools_reach_the_app() {
     assert_eq!(edited["frames"], 24000, "{edited}");
     assert!(edited["clip"].is_u64(), "{edited}");
     assert!(output.is_file());
+    let shorter = sandbox.path("live-shorter.wav");
+    let replaced = client.call(
+        "edit_audio_file",
+        json!({"output": shorter, "snap": true, "replace": {"clip": edited["clip"]},
+               "ops": [{"op": "crossfade_loop", "fade": 4000}, {"op": "remove_dc"}]}),
+    );
+    assert_eq!(replaced["frames"], 20000, "{replaced}");
+    assert!(shorter.is_file());
 
     let mixer = 1;
     let slot = client.call(
