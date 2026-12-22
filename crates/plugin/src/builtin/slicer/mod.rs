@@ -10,7 +10,8 @@
 //! the beat.
 //!
 //! Slices start on the note's own frame with an attack of at least 1 ms and
-//! fade out over the last 1.5 ms before the next slice's start.
+//! fade out over their last 1.5 ms, or over their own Fade Out when that is
+//! longer. Slice n plays from base key + n unless the blob maps the keys.
 
 mod layout;
 pub(super) use layout::layout;
@@ -34,9 +35,11 @@ use crate::{
 use crate::ParamUnit::{Milliseconds, None as Unitless, Percent, Semitones};
 use Scale::{Linear, Log, Steps, Toggle};
 pub use config::MAX_SLICES;
-use config::{CENTS_PER_SEMITONE, CUT_GROUPS, MIN_ATTACK_MS, OVERVIEW_COLUMNS, VOICES, WARP_UNITY};
+use config::{
+    CENTS_PER_SEMITONE, CUT_GROUPS, MAX_KEY, MIN_ATTACK_MS, OVERVIEW_COLUMNS, VOICES, WARP_UNITY,
+};
 use reader::{SliceReader, SliceSpan};
-pub use state::{SlicerLoop, slice_sources};
+pub use state::{SliceKey, SlicerLoop, slice_sources};
 
 pub const SLICER_ID: &str = "openstudio.slicer";
 
@@ -97,8 +100,22 @@ const SHAPE_BANK: Bank = Bank {
 /// First id of the shape bank: one past the last id of the chop bank.
 const SHAPE_BASE: usize = CHOP_BASE + CHOP_GLOBALS.len() + MAX_SLICES * CHOP_FIELDS.len();
 
+/// Per-slice fade into the slice's end, appended after the shape bank.
+const FADE_FIELDS: [Param; 1] = [Param("Fade Out", 0.0, 1_000.0, 0.0, Linear(Milliseconds))];
+const FADE_BANK: Bank = Bank {
+    globals: &[],
+    fields: &FADE_FIELDS,
+    count: MAX_SLICES,
+    group: "Slice",
+    default_for: same_default,
+};
+/// First id of the fade bank: one past the last id of the shape bank.
+const FADE_BASE: usize = SHAPE_BASE + MAX_SLICES * SHAPE_FIELDS.len();
+
 /// Id of the base key parameter: the key that plays slice 1.
 pub const SLICER_BASE_KEY: ParamId = ParamId(0);
+/// Id of Chop Mode, which keeps the formants while the pitch moves.
+pub const SLICER_CHOP_MODE: ParamId = ParamId(CHOP_BASE as u32);
 const ATTACK: usize = 1;
 const RELEASE: usize = 2;
 const CUT: usize = 3;
@@ -114,11 +131,17 @@ const SLICE_ATTACK: usize = 0;
 const SLICE_RELEASE: usize = 1;
 const CUT_GROUP: usize = 2;
 const STRETCH: usize = 3;
+const FADE_OUT: usize = 0;
 
-/// Every parameter: the first bank, then the chop and shape banks after it.
+/// Every parameter: the first bank, then the chop, shape and fade banks
+/// after it.
 fn descriptors() -> Vec<ParamDescriptor> {
     let mut all = BANK.descriptors();
-    for (base, bank) in [(CHOP_BASE, &CHOP_BANK), (SHAPE_BASE, &SHAPE_BANK)] {
+    for (base, bank) in [
+        (CHOP_BASE, &CHOP_BANK),
+        (SHAPE_BASE, &SHAPE_BANK),
+        (FADE_BASE, &FADE_BANK),
+    ] {
         all.extend(bank.descriptors().into_iter().map(|mut descriptor| {
             descriptor.id = ParamId(descriptor.id.0 + base as u32);
             descriptor
@@ -137,12 +160,18 @@ fn shape_id(slice: usize, field: usize) -> usize {
     SHAPE_BASE + SHAPE_BANK.id(slice, field)
 }
 
+/// Id of a fade bank `field` of `slice`.
+fn fade_id(slice: usize, field: usize) -> usize {
+    FADE_BASE + FADE_BANK.id(slice, field)
+}
+
 /// Ids of every setting of `slice`, always in the same order.
 fn slice_ids(slice: usize) -> impl Iterator<Item = ParamId> {
     (0..FIELDS.len())
         .map(move |field| BANK.id(slice, field))
         .chain((0..CHOP_FIELDS.len()).map(move |field| chop_id(slice, field)))
         .chain((0..SHAPE_FIELDS.len()).map(move |field| shape_id(slice, field)))
+        .chain((0..FADE_FIELDS.len()).map(move |field| fade_id(slice, field)))
         .map(|id| ParamId(id as u32))
 }
 
@@ -170,6 +199,78 @@ pub fn slicer_base_key(state: &ProcessorState) -> u8 {
         .param(SLICER_BASE_KEY)
         .unwrap_or(GLOBALS[SLICER_BASE_KEY.0 as usize].3);
     value.clamp(0.0, 127.0).round() as u8
+}
+
+/// Settings of one slice, for a chop. Everything a chop does not set goes
+/// back to its default.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SliceSettings {
+    /// Play backwards.
+    pub reverse: bool,
+    /// Whole semitones, -24 to 24.
+    pub semitones: f64,
+    /// Fine tune, -100 to 100 cents.
+    pub cents: f64,
+    /// Formant shift in semitones, -12 to 12.
+    pub formant: f64,
+    /// Length against the slice as recorded, 0.25 to 4.
+    pub stretch: f64,
+    /// 0 to 1.
+    pub gain: f64,
+    /// 0 to 1000 ms; 0 follows the slicer's attack.
+    pub fade_in_ms: f64,
+    /// 0 to 1000 ms.
+    pub fade_out_ms: f64,
+}
+
+impl Default for SliceSettings {
+    fn default() -> Self {
+        Self {
+            reverse: false,
+            semitones: 0.0,
+            cents: 0.0,
+            formant: 0.0,
+            stretch: 1.0,
+            gain: 1.0,
+            fade_in_ms: 0.0,
+            fade_out_ms: 0.0,
+        }
+    }
+}
+
+/// Saves `settings` in `state`, one per slice from the first; slices past
+/// the end go back to their defaults.
+pub fn set_slice_settings(state: &mut ProcessorState, settings: &[SliceSettings]) {
+    move_slice_params(state, &[]);
+    let default = SliceSettings::default();
+    for (slice, set) in settings.iter().enumerate().take(MAX_SLICES) {
+        for (id, value, plain) in [
+            (
+                BANK.id(slice, REVERSE),
+                f64::from(u8::from(set.reverse)),
+                0.0,
+            ),
+            (BANK.id(slice, PITCH), set.semitones, default.semitones),
+            (BANK.id(slice, GAIN), set.gain, default.gain),
+            (chop_id(slice, FINE), set.cents, default.cents),
+            (chop_id(slice, FORMANT), set.formant, default.formant),
+            (shape_id(slice, STRETCH), set.stretch, default.stretch),
+            (
+                shape_id(slice, SLICE_ATTACK),
+                set.fade_in_ms,
+                default.fade_in_ms,
+            ),
+            (
+                fade_id(slice, FADE_OUT),
+                set.fade_out_ms,
+                default.fade_out_ms,
+            ),
+        ] {
+            if value != plain {
+                state.set_param(ParamId(id as u32), Some(value));
+            }
+        }
+    }
 }
 
 pub(super) fn factory() -> impl ProcessorFactory {
@@ -232,6 +333,9 @@ struct Slicer {
     audio: Option<Sample>,
     /// Source frame range of each slice.
     regions: Vec<(usize, usize)>,
+    /// Slice and repitch in semitones of each key, by its distance from the
+    /// base key plus `MAX_KEY`.
+    keys: Vec<Option<(usize, f64)>>,
     params: Vec<f64>,
     limits: Vec<ParamDescriptor>,
     rate: f64,
@@ -269,6 +373,27 @@ fn envelope(params: &[f64], slice: usize, rate: f64) -> Adsr {
     Adsr::new([attack, 1.0, 1.0, release], rate)
 }
 
+/// What each key plays: the key map of `layout`, or `slices` slices on
+/// consecutive keys from the base key.
+fn key_table(layout: Option<&SlicerLoop>, slices: usize) -> Vec<Option<(usize, f64)>> {
+    let mut table = vec![None; (2 * MAX_KEY + 1) as usize];
+    let mapped = layout.map_or(&[][..], |layout| &layout.keys);
+    for key in mapped {
+        let index = usize::try_from(i32::from(key.offset) + MAX_KEY);
+        if let Some(slot) = index.ok().and_then(|index| table.get_mut(index)) {
+            let semitones = f64::from(key.cents) / CENTS_PER_SEMITONE;
+            *slot = Some((usize::from(key.slice), semitones));
+        }
+    }
+    if mapped.is_empty() {
+        let first = MAX_KEY as usize;
+        for (slice, slot) in table[first..].iter_mut().take(slices).enumerate() {
+            *slot = Some((slice, 0.0));
+        }
+    }
+    table
+}
+
 impl Slicer {
     fn new(
         audio: Option<Sample>,
@@ -291,6 +416,7 @@ impl Slicer {
         };
         Self {
             audio,
+            keys: key_table(layout, regions.len()),
             regions,
             params: limits.iter().map(|param| param.default).collect(),
             limits,
@@ -307,7 +433,10 @@ impl Slicer {
     fn note_on(&mut self, note: NoteEvent) {
         let Some(audio) = &self.audio else { return };
         let base = self.params[SLICER_BASE_KEY.0 as usize] as i32;
-        let Ok(slice) = usize::try_from(i32::from(note.key) - base) else {
+        let Some(&Some((slice, repitch))) = usize::try_from(i32::from(note.key) - base + MAX_KEY)
+            .ok()
+            .and_then(|index| self.keys.get(index))
+        else {
             return;
         };
         let Some(&(first, end)) = self.regions.get(slice) else {
@@ -332,7 +461,7 @@ impl Slicer {
         // The slice's fine tune plus the note's own fine pitch.
         let cents = self.params[chop_id(slice, FINE)] + f64::from(note.fine_pitch);
         let fine = cents / CENTS_PER_SEMITONE;
-        let pitch = ratio(self.field(slice, PITCH) + fine);
+        let pitch = ratio(self.field(slice, PITCH) + repitch + fine);
         let step = direction * audio.rate / self.rate * pitch;
         let gain = self.field(slice, GAIN) * f64::from(note.velocity.clamp(0.0, 1.0));
         let [left, right] = balance(self.field(slice, PAN));
@@ -346,6 +475,7 @@ impl Slicer {
             end,
             step,
             stretch: self.params[shape_id(slice, STRETCH)],
+            fade_out_ms: self.params[fade_id(slice, FADE_OUT)],
         };
         let slot = self.voices.start(note, VOICES);
         slot.data = SliceVoice {

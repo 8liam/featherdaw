@@ -451,6 +451,7 @@ fn slices_start_on_the_notes_own_frame() {
             slicer.regions = (0..4)
                 .map(|index| (index * SLICE, (index + 1) * SLICE))
                 .collect();
+            slicer.keys = key_table(None, 4);
             set(&mut slicer, shape_id(slice, STRETCH), stretch);
             let [left, _] = render(&mut slicer, SLICE, &[on(offset, 60 + slice as u8)]);
             let offset = offset as usize;
@@ -594,9 +595,68 @@ fn settings_stay_with_their_audio_when_markers_change() {
 }
 
 #[test]
-fn the_shape_bank_comes_after_every_older_id() {
+fn newer_banks_come_after_every_older_id() {
     let all = descriptors();
-    assert_eq!(all.len(), SHAPE_BASE + MAX_SLICES * SHAPE_FIELDS.len());
+    assert_eq!(all.len(), FADE_BASE + MAX_SLICES);
+    assert_eq!(FADE_BASE, 646);
+    assert_eq!(all[fade_id(0, FADE_OUT)].name, "Slice 1 Fade Out");
     assert_eq!(all[390].name, "Slice 1 Attack");
     assert_eq!(all[shape_id(63, STRETCH)].name, "Slice 64 Stretch");
+}
+
+#[test]
+fn a_slice_can_end_early_and_fade_out() {
+    let (sample, layout) = steps();
+    let half = (SLICE / 2) as u64;
+    let layout = layout.with_spans(&[(0, half), (SLICE as u64, 2 * SLICE as u64)]);
+    let mut slicer = Slicer::new(Some(sample), Some(&layout), descriptors());
+    slicer.prepare(&SETUP);
+    let [left, _] = render(&mut slicer, SLICE, &[on(0, 60)]);
+    assert!(left[SLICE / 2 - 200] > 0.0);
+    assert!(left[SLICE / 2 + 10..].iter().all(|sample| *sample == 0.0));
+
+    // 25 ms is a quarter of the second slice.
+    set(&mut slicer, fade_id(1, FADE_OUT), 25.0);
+    let [left, _] = render(&mut slicer, SLICE, &[on(0, 61)]);
+    let full = level(left[SLICE / 2]);
+    let faded = level(left[SLICE - SLICE / 8]);
+    assert!((faded / full - 0.5).abs() < 0.01, "{faded} of {full}");
+}
+
+#[test]
+fn a_key_map_repitches_and_moves_with_the_base_key() {
+    let mut slicer = one_slice(RATE as usize, tone(440.0, 0.5));
+    let mut layout = SlicerLoop::new(Path::new("/tone.wav"), RATE, u64::from(RATE), &[0]);
+    let up = layout.map_key(60, 0, 700).unwrap();
+    assert_eq!(up, 61);
+    assert_eq!(layout.map_key(60, 0, 700), Some(up), "mapped once");
+    slicer.keys = key_table(Some(&layout), 1);
+    let [left, _] = render(&mut slicer, 24_000, &[on(0, up)]);
+    let found = peak_frequency(&left[4_000..20_000], 659.3, 300);
+    assert!((found - 659.3).abs() < 3.0, "{found}");
+    set(&mut slicer, SLICER_BASE_KEY.0 as usize, 48.0);
+    slicer.reset();
+    let [left, _] = render(&mut slicer, 4_000, &[on(0, 49)]);
+    assert!(rms(&left[1_000..]) > 0.01);
+}
+
+#[test]
+fn ends_and_keys_survive_a_moved_marker() {
+    let whole = SlicerLoop::new(Path::new("/voice.wav"), RATE, 1_000, &[0]);
+    let mut cut = whole.with_spans(&[(100, 180), (200, 300), (400, 500)]);
+    cut.map_key(60, 1, 100);
+    let moved = cut.with_starts(&[100, 220, 400]);
+    assert_eq!(moved.ends, [180, 300, 500]);
+    assert_eq!(moved.keys, cut.keys);
+    let split = cut.with_starts(&[100, 150, 200, 400]);
+    assert_eq!(split.ends, [150, 200, 300, 500]);
+    assert!(split.keys.is_empty());
+    // Old blobs have neither field and read as before.
+    let old = SlicerLoop::from_blob(&StateBlob(
+        br#"{"path":"/a.wav","sample_rate":48000,"frames":10,"starts":[0,5]}"#.to_vec(),
+    ))
+    .unwrap();
+    assert_eq!((old.slice_end(0), old.slice_end(1)), (5, 10));
+    assert_eq!(old.key_of(60, 1, 0), Some(61));
+    assert_eq!(old.key_of(60, 2, 0), None);
 }

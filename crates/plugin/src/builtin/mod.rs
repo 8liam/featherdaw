@@ -149,8 +149,8 @@ pub use sampler::{SAMPLER_ID, sample_blob, sample_file, sample_name};
 pub use shift::SHIFT_ID;
 pub use shimmer::SHIMMER_ID;
 pub use slicer::{
-    MAX_SLICES, SLICER_BASE_KEY, SLICER_ID, SlicerLoop, move_slice_params, slice_sources,
-    slicer_base_key,
+    MAX_SLICES, SLICER_BASE_KEY, SLICER_CHOP_MODE, SLICER_ID, SliceKey, SliceSettings, SlicerLoop,
+    move_slice_params, set_slice_settings, slice_sources, slicer_base_key,
 };
 pub use soft_clipper::SOFT_CLIPPER_ID;
 pub use spring::SPRING_ID;
