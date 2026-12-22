@@ -329,10 +329,10 @@ fn reads_notes_and_steps() {
         .find(|lane| lane.channel == lead)
         .unwrap();
     assert_eq!(lane.notes.len(), 2);
-    let first = lane.notes[0];
+    let first = lane.notes[0].clone();
     assert_eq!(first.start, Tick(0));
     assert_eq!(first.key, 127, "key 200 is clamped");
-    let second = lane.notes[1];
+    let second = lane.notes[1].clone();
     assert_eq!(second.start, Tick(u64::from(PPQ)));
     assert_eq!(second.length, Tick(u64::from(PPQ) / 2));
     assert_eq!(second.key, 64);
@@ -362,7 +362,7 @@ fn scales_ticks_from_other_ppq() {
         .word(PATTERN_NEW, 1)
         .data(PATTERN_NOTES, &note(384, 0, 192, 60, 100, 64));
     let imported = import(&w.finish(192), Path::new("."));
-    let note = imported.project.patterns[0].lanes[0].notes[0];
+    let note = imported.project.patterns[0].lanes[0].notes[0].clone();
     assert_eq!(note.start, Tick(2 * u64::from(PPQ)));
     assert_eq!(note.length, Tick(u64::from(PPQ)));
 }

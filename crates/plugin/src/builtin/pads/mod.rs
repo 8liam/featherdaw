@@ -187,7 +187,7 @@ impl Segmented for Pads {
             }
             EventKind::AllNotesOff => self.voices.release(None),
             EventKind::Param { id, value } => self.set_param(id, value),
-            EventKind::NoteOff(_) | EventKind::PitchBend { .. } => {}
+            EventKind::NoteOff(_) | EventKind::PitchBend { .. } | EventKind::NoteExpression(_) => {}
         }
     }
 

@@ -14,8 +14,8 @@ use crate::ids::{
 };
 use crate::project::{
     Channel, ChannelIcon, ChannelKind, ChannelVoice, Clip, ControllerLink, EffectSlot, LoopRegion,
-    MixerSend, MonitorMode, Note, PanelLayout, Pattern, PatternLength, PlaylistTrack, ProcessorKey,
-    ProjectInfo, SampleRef, TakeGroup, TimeMarker, TrackHeight, TrackMode,
+    MixerSend, MonitorMode, MpeSettings, Note, PanelLayout, Pattern, PatternLength, PlaylistTrack,
+    ProcessorKey, ProjectInfo, SampleRef, TakeGroup, TimeMarker, TrackHeight, TrackMode,
 };
 use crate::time::{Bpm, Tick, TimeSignature};
 
@@ -304,6 +304,11 @@ pub enum Edit {
         /// New links; no two listen to the same control.
         links: Vec<ControllerLink>,
     },
+    /// Change how MIDI input reads MPE controllers.
+    SetMpe {
+        /// New setting.
+        mpe: MpeSettings,
+    },
     /// Change the global channel rack swing.
     SetSwing {
         /// New amount, 0.0 to `SWING_MAX`.
@@ -546,6 +551,7 @@ impl Edit {
             Self::SetProcessorSandbox { .. } => labels::SET_PROCESSOR_SANDBOX,
             Self::SetTempo { .. } => labels::SET_TEMPO,
             Self::SetTimeSignature { .. } => labels::SET_TIME_SIGNATURE,
+            Self::SetMpe { .. } => labels::SET_MPE,
             Self::SetSwing { .. } => labels::SET_SWING,
             Self::SetControllerLinks { .. } => labels::SET_CONTROLLER_LINKS,
             Self::SetProjectInfo { .. } => labels::SET_PROJECT_INFO,

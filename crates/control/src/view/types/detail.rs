@@ -38,7 +38,7 @@ pub struct LaneDetail {
 }
 
 /// One note.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct NoteView {
     /// Note id.
     #[schemars(with = "u64")]
@@ -76,6 +76,16 @@ pub struct NoteView {
     /// Accent; left out when off.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub accent: bool,
+    /// Bend curve as [ticks after the note start, semitones]; left out when
+    /// empty, as are the next two.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub bend: Vec<(u64, f32)>,
+    /// Pressure curve, 0 to 1.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pressure: Vec<(u64, f32)>,
+    /// Brightness curve, 0 to 1.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub timbre: Vec<(u64, f32)>,
 }
 
 /// One mixer track with effect parameter values.

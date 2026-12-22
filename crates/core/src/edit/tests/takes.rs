@@ -14,8 +14,8 @@ fn lane(channel: ChannelId, notes: Vec<Note>) -> PatternLane {
 /// pattern holds its notes.
 fn note_group(f: &Fixture) -> (Project, TakeGroup) {
     let mut project = f.project.clone();
-    let first = vec![f.notes[0], f.notes[1]];
-    let second = vec![f.notes[0], note(1003, 192)];
+    let first = vec![f.notes[0].clone(), f.notes[1].clone()];
+    let second = vec![f.notes[0].clone(), note(1003, 192)];
     let group = TakeGroup {
         id: TakeGroupId(7001),
         active: 0,

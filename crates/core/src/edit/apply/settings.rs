@@ -4,7 +4,9 @@ use crate::config::SWING_MAX;
 use crate::edit::types::{Edit, MixerTrackField};
 use crate::error::EditError;
 use crate::ids::{MixerTrackIndex, SampleId};
-use crate::project::{ControllerLink, MixerSend, PanelLayout, Project, ProjectInfo, SampleRef};
+use crate::project::{
+    ControllerLink, MixerSend, MpeSettings, PanelLayout, Project, ProjectInfo, SampleRef,
+};
 use crate::time::{Bpm, TimeSignature};
 
 pub(super) fn set_mixer_track(
@@ -120,6 +122,15 @@ pub(super) fn set_time_signature(
     }
     Ok(Edit::SetTimeSignature {
         signature: std::mem::replace(&mut project.time_signature, signature),
+    })
+}
+
+pub(super) fn set_mpe(project: &mut Project, mpe: MpeSettings) -> Result<Edit, EditError> {
+    if !mpe.is_valid() {
+        return Err(EditError::InvalidMpe);
+    }
+    Ok(Edit::SetMpe {
+        mpe: std::mem::replace(&mut project.mpe, mpe),
     })
 }
 

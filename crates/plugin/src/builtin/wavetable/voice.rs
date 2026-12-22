@@ -10,7 +10,9 @@ use super::filter::{FilterMods, Memory, VoiceFilter};
 use super::patch::Patch;
 use super::tables::{Cycle, TableSet, Wavetable, mip_level};
 use super::warp::{Warp, fastest_step, steepest_modulator};
-use crate::builtin::instrument::{Adsr, Envelope, Noise, Slot, hz, oscillator, ratio};
+use crate::builtin::instrument::{
+    Adsr, Envelope, Noise, Slot, VoiceExpression, hz, oscillator, ratio,
+};
 use crate::config::CHANNELS;
 
 /// The shared oscillator waves the sub uses, in `SUB_SHAPES` order.
@@ -266,7 +268,8 @@ pub(super) fn render(
         }
 
         // Oscillators.
-        let pitch = voice.key + bend + mods[DEST_PITCH] * MOD_PITCH_SEMITONES;
+        let pitch =
+            voice.key + bend + slot.expression.bend() + mods[DEST_PITCH] * MOD_PITCH_SEMITONES;
         let osc_step = |index: usize| {
             let semitones = pitch
                 + patch.oscs[index].transpose
@@ -387,6 +390,7 @@ pub(super) fn render(
                 key: voice.key,
                 env: voice.env2_level,
                 cutoff: mods[DEST_CUTOFF[index]],
+                brightness: slot.expression.brightness(),
                 resonance: mods[DEST_RESONANCE[index]],
                 drive: mods[DEST_DRIVE],
             };
@@ -410,10 +414,38 @@ pub(super) fn render(
         let out = [&mut left[start..end], &mut right[start..end]];
         // Each patch only pays for the parts it uses.
         match (patch.warps, patch.filter_2) {
-            (false, false) => run::<false, false>(voice, &mut slot.amp, patch, &period, out),
-            (false, true) => run::<false, true>(voice, &mut slot.amp, patch, &period, out),
-            (true, false) => run::<true, false>(voice, &mut slot.amp, patch, &period, out),
-            (true, true) => run::<true, true>(voice, &mut slot.amp, patch, &period, out),
+            (false, false) => run::<false, false>(
+                voice,
+                &mut slot.amp,
+                &mut slot.expression,
+                patch,
+                &period,
+                out,
+            ),
+            (false, true) => run::<false, true>(
+                voice,
+                &mut slot.amp,
+                &mut slot.expression,
+                patch,
+                &period,
+                out,
+            ),
+            (true, false) => run::<true, false>(
+                voice,
+                &mut slot.amp,
+                &mut slot.expression,
+                patch,
+                &period,
+                out,
+            ),
+            (true, true) => run::<true, true>(
+                voice,
+                &mut slot.amp,
+                &mut slot.expression,
+                patch,
+                &period,
+                out,
+            ),
         }
         if patch.env3_used {
             voice.env3_level = advance(&mut voice.env3, patch.env3, frames);
@@ -535,6 +567,7 @@ fn warped(voice: &mut Voice, patch: &Patch, period: &Period<'_>) -> [f64; CHANNE
 fn run<const WARPS: bool, const SECOND: bool>(
     voice: &mut Voice,
     amp: &mut Envelope,
+    expression: &mut VoiceExpression,
     patch: &Patch,
     period: &Period<'_>,
     [left, right]: [&mut [f32]; CHANNELS],
@@ -588,7 +621,7 @@ fn run<const WARPS: bool, const SECOND: bool>(
         }
         voice.amp_level = amp.next(patch.amp);
         voice.env2_level = voice.env2.next(patch.env2);
-        let gain = voice.amp_level * period.amp_gain;
+        let gain = voice.amp_level * period.amp_gain * expression.next_gain();
         *left += (out[0] * gain) as f32;
         *right += (out[1] * gain) as f32;
     }

@@ -129,6 +129,26 @@ pub const DEFAULT_NOTE_MOD: f32 = 0.5;
 pub const NOTE_FINE_PITCH_MAX: f32 = 120.0;
 /// Fine pitch of a note that plays in tune.
 pub const DEFAULT_NOTE_FINE_PITCH: f32 = 0.0;
+/// Furthest a note's bend curve goes either way, in semitones (the most an
+/// MPE controller can ask for).
+pub const NOTE_BEND_MAX: f32 = 96.0;
+/// Most points in one note curve.
+pub const NOTE_CURVE_POINTS_MAX: usize = 512;
+/// Semitones a recorded bend may stray from what was played, to need fewer
+/// points. Two cents is below what the ear tells apart.
+pub const CURVE_TOLERANCE_BEND: f32 = 0.02;
+/// The same for recorded pressure and timbre, just over one MIDI step.
+pub const CURVE_TOLERANCE_UNIT: f32 = 0.01;
+/// A controller silent for longer than this many ticks was resting, so the
+/// recorded curve holds instead of ramping.
+pub const CURVE_HOLD_TICKS: u64 = 6;
+/// Most member channels an MPE zone has.
+pub const MPE_MEMBERS_MAX: u8 = 15;
+/// Semitones a full MPE member channel bend moves a note, unless the
+/// controller says otherwise.
+pub const MPE_BEND_RANGE_DEFAULT: u8 = 48;
+/// Widest MPE member channel bend range.
+pub const MPE_BEND_RANGE_MAX: u8 = 96;
 /// Velocity an accented note adds, clamped to 1.
 pub const ACCENT_VELOCITY_BOOST: f32 = 0.25;
 /// Longest channel loop in steps (FL's longest pattern).
@@ -382,6 +402,8 @@ pub mod labels {
     pub const SET_TEMPO: &str = "Change tempo";
     /// Change the time signature.
     pub const SET_TIME_SIGNATURE: &str = "Change time signature";
+    /// Change the MPE input setting.
+    pub const SET_MPE: &str = "Change MPE input";
     /// Change the channel rack swing.
     pub const SET_SWING: &str = "Change swing";
     /// Change the controller links.

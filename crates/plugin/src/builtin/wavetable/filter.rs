@@ -17,6 +17,8 @@ pub(super) struct FilterMods {
     /// Env 2, for the envelope amount.
     pub env: f64,
     pub cutoff: f64,
+    /// Semitones the note's MPE timbre moves the cutoff.
+    pub brightness: f64,
     pub resonance: f64,
     pub drive: f64,
 }
@@ -35,6 +37,7 @@ impl VoiceFilter {
     pub(super) fn new(patch: &FilterPatch, mods: FilterMods, rate: f64) -> Self {
         let semitones = (mods.key - KEY_PIVOT) * patch.key_track
             + mods.env * patch.env_amount
+            + mods.brightness
             + mods.cutoff * MOD_CUTOFF_SEMITONES;
         let cutoff = (patch.cutoff * ratio(semitones)).clamp(CUTOFF_RANGE.0, CUTOFF_RANGE.1);
         let resonance = (patch.resonance + mods.resonance).clamp(0.0, 1.0);

@@ -461,7 +461,9 @@ impl Effect for Stutter {
                 self.held.clear();
                 self.latched = None;
             }
-            EventKind::PitchBend { .. } | EventKind::Param { .. } => return,
+            EventKind::PitchBend { .. }
+            | EventKind::NoteExpression(_)
+            | EventKind::Param { .. } => return,
         }
         self.retarget();
     }
