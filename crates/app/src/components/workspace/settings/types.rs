@@ -35,6 +35,9 @@ pub(super) struct ProjectFields {
     pub(super) tempo: Entity<InputState>,
     pub(super) numerator: Choice,
     pub(super) denominator: Choice,
+    pub(super) mpe_mode: Choice,
+    pub(super) mpe_members: Choice,
+    pub(super) mpe_bend_range: Choice,
 }
 
 /// Info tab fields.

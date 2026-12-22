@@ -141,6 +141,16 @@ pub(crate) const LANE_RELEASE_LABEL: &str = "Release";
 pub(crate) const LANE_MOD_X_LABEL: &str = "Mod X";
 pub(crate) const LANE_MOD_Y_LABEL: &str = "Mod Y";
 pub(crate) const LANE_FINE_PITCH_LABEL: &str = "Fine pitch";
+pub(crate) const LANE_NOTE_BEND_LABEL: &str = "Note bend";
+pub(crate) const LANE_NOTE_PRESSURE_LABEL: &str = "Note pressure";
+pub(crate) const LANE_NOTE_SLIDE_LABEL: &str = "Note slide";
+/// Semitones the bend curve lane can span up and down.
+pub(crate) const CURVE_BEND_SPANS: [f32; 3] = [12.0, 48.0, 96.0];
+pub(crate) const CURVE_LINE_WIDTH: f32 = 1.5;
+/// Side of the square on each curve point.
+pub(crate) const CURVE_POINT_SIZE: f32 = 5.0;
+/// Alpha of the line under a note without a curve.
+pub(crate) const CURVE_BASE_ALPHA: f32 = 0.35;
 pub(crate) const LANE_CHANNEL_VOLUME_LABEL: &str = "Channel volume";
 pub(crate) const LANE_CHANNEL_PAN_LABEL: &str = "Channel panning";
 pub(crate) const LANE_CHANNEL_PITCH_LABEL: &str = "Channel pitch";

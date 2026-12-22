@@ -127,7 +127,7 @@ impl Segmented for Kick {
                     .start(note.key, note.velocity, note.fine_pitch, self.rate)
             }
             // Pitch is set per hit, so a bend does not change a sounding drum.
-            EventKind::NoteOff(_) | EventKind::PitchBend { .. } => {}
+            EventKind::NoteOff(_) | EventKind::PitchBend { .. } | EventKind::NoteExpression(_) => {}
             EventKind::AllNotesOff => self.reset(),
             EventKind::Param { id, value } => self.set_param(id, value),
         }

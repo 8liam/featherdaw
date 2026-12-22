@@ -5,6 +5,7 @@ use studio_core::{Snap, SnapRound, Tick, time::frames_per_tick};
 use studio_state::{AppState, EditTool};
 
 use crate::piano_roll::config::LANE_EDIT_LABEL;
+use crate::piano_roll::curve_lane;
 use crate::piano_roll::velocity_lane;
 use crate::piano_roll::view::PianoView;
 use crate::shared::{
@@ -86,7 +87,7 @@ impl Editor {
                 } else {
                     let offset = i128::from(self.content_tick(position).0)
                         - i128::from(self.content_tick(origin).0);
-                    self.edge_delta(*anchor, *edge, offset, modifiers.alt)
+                    self.edge_delta(anchor, *edge, offset, modifiers.alt)
                 };
                 self.preview.items = self.resized(originals, *edge, delta, modifiers.alt, cx);
                 // The originals never change during a drag, so they are hidden once.
@@ -123,7 +124,7 @@ impl Editor {
                             .iter()
                             .filter(|item| {
                                 self.model
-                                    .item_bounds(**item, layout, self.viewport)
+                                    .item_bounds(item, layout, self.viewport)
                                     .intersects(&area)
                             })
                             .map(|item| item.id()),
@@ -143,14 +144,46 @@ impl Editor {
             Mode::Envelope { erase, .. } => self.draw_envelope(position, *erase, modifiers.alt),
             Mode::Lane { note } => {
                 let value = velocity_lane::from_position(layout, position);
-                self.preview.items = vec![Item::Note(self.piano.lane.with_value(*note, value))];
+                self.preview.items =
+                    vec![Item::Note(self.piano.lane.with_value(note.clone(), value))];
+                self.preview.hidden.insert(note.id.0);
+            }
+            Mode::Curve {
+                note,
+                kind,
+                erase,
+                span,
+            } => {
+                let mut edited = match self.preview.items.pop() {
+                    Some(Item::Note(edited)) => edited,
+                    _ => note.clone(),
+                };
+                if *erase {
+                    let reach = px(velocity_lane::HIT_WIDTH);
+                    let mut from = position.min(&gesture.last);
+                    let mut to = position.max(&gesture.last);
+                    from.x -= reach;
+                    to.x += reach;
+                    curve_lane::erase(
+                        &mut edited,
+                        *kind,
+                        self.content_tick(from),
+                        self.content_tick(to),
+                    );
+                } else {
+                    let at = self.snapped(position, modifiers.alt, SnapRound::Nearest);
+                    let height = velocity_lane::from_position(layout, position);
+                    let value = curve_lane::value(*kind, height, *span);
+                    curve_lane::draw(&mut edited, *kind, at, value);
+                }
+                self.preview.items = vec![Item::Note(edited)];
                 self.preview.hidden.insert(note.id.0);
             }
             Mode::RulerSelect { anchor } => {
                 self.preview.loop_region = self.ruler_selection(*anchor, position, modifiers.alt);
             }
             Mode::Slip(item) => {
-                self.preview.items = vec![self.slipped(*item, origin, position, cx)];
+                self.preview.items = vec![self.slipped(item, origin, position, cx)];
                 self.preview.hidden.insert(item.id());
             }
             Mode::Fade { item, edge } => {
@@ -178,7 +211,7 @@ impl Editor {
 
     /// Ticks `anchor`'s edge moves for a pointer offset of `offset` ticks,
     /// landing on the grid unless `bypass`.
-    fn edge_delta(&self, anchor: Item, edge: ResizeEdge, offset: i128, bypass: bool) -> i128 {
+    fn edge_delta(&self, anchor: &Item, edge: ResizeEdge, offset: i128, bypass: bool) -> i128 {
         let from = match edge {
             ResizeEdge::Start => anchor.start(),
             ResizeEdge::End => anchor.end(),
@@ -221,7 +254,7 @@ impl Editor {
         let min = cell_size(self.resize_snap(bypass), self.model.signature);
         items
             .iter()
-            .map(|item| resized(*item, edge, delta, min, &scale))
+            .map(|item| resized(item.clone(), edge, delta, min, &scale))
             .collect()
     }
 
@@ -265,7 +298,8 @@ impl Editor {
         {
             self.preview.hidden.insert(item.id());
             if tool == EditTool::Mute {
-                self.preview.items.push(item.with_mute(!item.muted()));
+                let muted = item.muted();
+                self.preview.items.push(item.with_mute(!muted));
             }
         }
     }
@@ -346,8 +380,8 @@ impl Editor {
                         self.model
                             .items
                             .iter()
-                            .copied()
                             .filter(|item| hidden.contains(&item.id()))
+                            .cloned()
                             .collect(),
                     ),
                 };
@@ -375,10 +409,10 @@ impl Editor {
             Mode::Envelope { param, .. } => {
                 self.commit_envelope(param, envelope.unwrap_or_default(), cx);
             }
-            Mode::Lane { note, .. } => {
+            Mode::Lane { note } | Mode::Curve { note, .. } => {
                 let items = items
                     .into_iter()
-                    .filter(|item| *item != Item::Note(note))
+                    .filter(|item| *item != Item::Note(note.clone()))
                     .collect();
                 self.apply_items(LANE_EDIT_LABEL, vec![(Change::Replace, items)], cx);
             }
@@ -437,7 +471,7 @@ impl Editor {
         let (left, right) = items[candidates]
             .iter()
             .filter(|item| bounds.contains(&item.row()))
-            .filter_map(|item| split(*item, at, frame_scale, tempo))
+            .filter_map(|item| split(item.clone(), at, frame_scale, tempo))
             .unzip();
         self.apply_items(
             SLICE,
@@ -456,7 +490,7 @@ fn shift_to_scale(items: &[Item], piano: PianoView) -> Vec<Item> {
     let shift = i16::from(piano.place_key(root.key)) - i16::from(root.key);
     items
         .iter()
-        .filter_map(|item| match *item {
+        .filter_map(|item| match item.clone() {
             Item::Note(mut note) => {
                 let key = i16::from(note.key) + shift;
                 note.key = u8::try_from(key).ok().filter(|key| *key <= MAX_KEY)?;

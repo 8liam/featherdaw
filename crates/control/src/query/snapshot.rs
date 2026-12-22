@@ -45,6 +45,11 @@ pub(super) fn info(project: &Project) -> ProjectInfo {
         patterns: project.patterns.len(),
         clips: project.playlist.clips.len(),
         automation: project.automation.len(),
+        mpe: MpeView {
+            mode: project.mpe.mode.into(),
+            members: project.mpe.members,
+            bend_range: project.mpe.bend_range,
+        },
     }
 }
 

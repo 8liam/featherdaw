@@ -145,6 +145,7 @@ impl Segmented for Bellwood {
             EventKind::NoteOff(note) => self.note_off(note),
             EventKind::AllNotesOff => self.all_notes_off(),
             EventKind::Param { id, value } => self.set_param(id, value),
+            EventKind::NoteExpression(_) => {}
             EventKind::PitchBend { value, .. } => self.bend = bend_semitones(value),
         }
     }

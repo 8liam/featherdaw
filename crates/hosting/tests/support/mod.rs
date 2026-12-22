@@ -124,7 +124,7 @@ impl Processor for TestProcessor {
                 EventKind::NoteOn(_) => self.held += 1,
                 EventKind::NoteOff(_) => self.held = self.held.saturating_sub(1),
                 EventKind::AllNotesOff => self.held = 0,
-                EventKind::PitchBend { .. } => {}
+                EventKind::PitchBend { .. } | EventKind::NoteExpression(_) => {}
             }
         }
         let note = self.held as f32 * NOTE_LEVEL;

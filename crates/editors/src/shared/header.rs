@@ -264,7 +264,7 @@ fn color_menu(view: PianoView, editor: WeakEntity<Editor>, cx: &App) -> AnyEleme
             div()
                 .size(px(COLOR_SWATCH_SIZE))
                 .rounded_sm()
-                .bg(group_color(probe, colors.note)),
+                .bg(group_color(&probe, colors.note)),
         )
         .dropdown_menu(move |menu, _, _| color_items(menu, view, &editor))
         .into_any_element()

@@ -1,7 +1,10 @@
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
-use studio_core::{EngineCommand, EngineControl, ProcessorBox, RenderEffect, RenderSong};
+use studio_core::{
+    ChannelId, CurveKey, CurvePoint, EngineCommand, EngineControl, ExpressionKind, NoteCurves,
+    NoteId, PatternId, ProcessorBox, RenderCurve, RenderEffect, RenderNote, RenderSong, Tick,
+};
 use studio_plugin::{EventKind, ParamId, ProcessBlock, ProcessSetup, Processor};
 
 use crate::config::MAX_BLOCK_FRAMES;
@@ -69,7 +72,7 @@ impl Processor for Probe {
                     EventKind::NoteOff(_) => self.held = self.held.saturating_sub(1),
                     EventKind::AllNotesOff => self.held = 0,
                     EventKind::Param { id, value } => self.set_param(id, value),
-                    EventKind::PitchBend { .. } => {}
+                    EventKind::PitchBend { .. } | EventKind::NoteExpression(_) => {}
                 }
             }
             for side in 0..2 {
@@ -119,6 +122,7 @@ pub(super) fn kinds(log: &Log) -> Vec<(u64, &'static str)> {
                 EventKind::AllNotesOff => "all off",
                 EventKind::Param { .. } => "param",
                 EventKind::PitchBend { .. } => "bend",
+                EventKind::NoteExpression(_) => "expression",
             };
             (*frame, name)
         })
@@ -169,6 +173,92 @@ fn live_notes_and_params_reach_an_idle_instrument() {
     });
     assert_eq!(rig.left(512)[511], 0.0);
     assert_eq!(kinds(&log), [(0, "on"), (512, "param"), (1024, "off")]);
+}
+
+/// Each expression event the probe saw: frame, key, kind and value.
+fn expressions(log: &Log) -> Vec<(u64, u8, ExpressionKind, f32)> {
+    log.lock()
+        .unwrap()
+        .iter()
+        .filter_map(|(frame, kind)| match kind {
+            EventKind::NoteExpression(event) => Some((*frame, event.key, event.kind, event.value)),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn live_expression_reaches_only_the_held_key() {
+    let log = Log::default();
+    let mut rig = Rig::new(instrument_song(Vec::new()));
+    install(&mut rig, 0, Probe::boxed(&log, false, 1.0, 0.0));
+    let bend = |key| EngineCommand::NoteExpression {
+        channel: 0,
+        key,
+        kind: ExpressionKind::Bend,
+        value: 1.5,
+    };
+    // Nothing holds the key yet.
+    rig.send(bend(60));
+    for key in [60, 64] {
+        rig.send(EngineCommand::NoteOn {
+            channel: 0,
+            key,
+            velocity: 1.0,
+        });
+    }
+    rig.send(bend(64));
+    rig.left(512);
+    assert_eq!(expressions(&log), [(0, 64, ExpressionKind::Bend, 1.5)]);
+}
+
+#[test]
+fn scheduled_curves_bend_each_note_on_its_own() {
+    let curve = |id: u64, to: f32| RenderCurve {
+        key: CurveKey {
+            pattern: PatternId(1),
+            channel: ChannelId(1),
+            note: NoteId(id),
+        },
+        curves: Arc::new(NoteCurves {
+            bend: [(0, 0.0), (16, to)]
+                .map(|(at, value)| CurvePoint {
+                    at: Tick(at),
+                    value,
+                })
+                .to_vec(),
+            ..NoteCurves::default()
+        }),
+    };
+    let voice = |key, curve| RenderNote {
+        key,
+        curve,
+        ..note(0, 32, 0)
+    };
+    let mut song = instrument_song(vec![
+        voice(60, Some(0)),
+        voice(64, Some(1)),
+        voice(67, None),
+    ]);
+    song.curves = vec![curve(1, 2.0), curve(2, -4.0)];
+    let log = Log::default();
+    let mut rig = Rig::new(song);
+    install(&mut rig, 0, Probe::boxed(&log, false, 1.0, 0.0));
+    rig.send(EngineCommand::Play);
+    rig.left(40 * TICK);
+    let seen = expressions(&log);
+    for (key, to) in [(60, 2.0_f32), (64, -4.0)] {
+        let bends: Vec<_> = seen.iter().filter(|(_, k, ..)| *k == key).collect();
+        assert!(bends.len() > 10, "{key} has {} steps", bends.len());
+        for (frame, _, kind, value) in &bends {
+            assert_eq!(*kind, ExpressionKind::Bend);
+            let expected = to * (*frame as f32 / (16 * TICK) as f32).min(1.0);
+            assert!((value - expected).abs() < 1e-3, "{value} vs {expected}");
+        }
+        let (_, _, _, last) = bends[bends.len() - 1];
+        assert!((last - to).abs() < 0.01, "{key} ends at {last}");
+    }
+    assert!(seen.iter().all(|(_, key, ..)| *key != 67));
 }
 
 #[test]

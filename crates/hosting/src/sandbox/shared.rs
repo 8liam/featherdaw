@@ -12,7 +12,10 @@ use std::sync::atomic::{AtomicU32, AtomicU64, Ordering, fence};
 use std::time::Instant;
 
 use studio_plugin::config::CHANNELS;
-use studio_plugin::{Event, EventKind, NoteEvent, NoteGlide, ParamId, ProcessBlock, TransportInfo};
+use studio_plugin::{
+    Event, EventKind, ExpressionKind, NoteEvent, NoteExpressionEvent, NoteGlide, ParamId,
+    ProcessBlock, TransportInfo,
+};
 
 use super::config::{LOOK_INTERVAL, RING_BLOCKS, RING_EVENTS, SPIN_TIME, SPINS};
 use super::sys::{self, Mapping};
@@ -32,6 +35,10 @@ const NOTE_OFF: u32 = 2;
 const ALL_NOTES_OFF: u32 = 3;
 const PITCH_BEND: u32 = 4;
 const PARAM: u32 = 5;
+/// Note expressions, one kind each.
+const NOTE_BEND: u32 = 6;
+const NOTE_PRESSURE: u32 = 7;
+const NOTE_TIMBRE: u32 = 8;
 
 /// A block counter one side raises and the other waits for, alone on its cache
 /// line, so the two sides do not slow each other.
@@ -169,7 +176,32 @@ impl WireEvent {
                 value: *value,
                 ..base
             },
+            EventKind::NoteExpression(expression) => Self {
+                kind: match expression.kind {
+                    ExpressionKind::Bend => NOTE_BEND,
+                    ExpressionKind::Pressure => NOTE_PRESSURE,
+                    ExpressionKind::Timbre => NOTE_TIMBRE,
+                },
+                id: u32::from(expression.key),
+                channel: u32::from(expression.channel),
+                note_id: expression.note_id.unwrap_or_default(),
+                has_note_id: u32::from(expression.note_id.is_some()),
+                value: f64::from(expression.value),
+                ..base
+            },
         }
+    }
+
+    /// A note expression of `kind`, or `None` when its key or channel is out
+    /// of range.
+    fn expression(&self, kind: ExpressionKind) -> Option<EventKind> {
+        Some(EventKind::NoteExpression(NoteExpressionEvent {
+            key: u8::try_from(self.id).ok()?,
+            channel: u8::try_from(self.channel).ok()?,
+            note_id: (self.has_note_id != 0).then_some(self.note_id),
+            kind,
+            value: self.value as f32,
+        }))
     }
 
     /// The event, or `None` when its numbers make none.
@@ -196,6 +228,9 @@ impl WireEvent {
                 id: ParamId(self.id),
                 value: self.value,
             },
+            NOTE_BEND => self.expression(ExpressionKind::Bend)?,
+            NOTE_PRESSURE => self.expression(ExpressionKind::Pressure)?,
+            NOTE_TIMBRE => self.expression(ExpressionKind::Timbre)?,
             _ => return None,
         };
         Some(Event {
@@ -486,7 +521,24 @@ mod tests {
                 id: ParamId(9),
                 value: 0.75,
             },
-        ] {
+        ]
+        .into_iter()
+        .chain(ExpressionKind::ALL.map(|kind| {
+            EventKind::NoteExpression(NoteExpressionEvent {
+                key: 61,
+                channel: 4,
+                note_id: Some(7),
+                kind,
+                value: 0.25,
+            })
+        }))
+        .chain([EventKind::NoteExpression(NoteExpressionEvent {
+            key: 62,
+            channel: 5,
+            note_id: None,
+            kind: ExpressionKind::Bend,
+            value: -2.5,
+        })]) {
             let event = Event { offset: 5, kind };
             assert_eq!(WireEvent::encode(&event).decode(64), Some(event));
         }

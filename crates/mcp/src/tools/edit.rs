@@ -510,6 +510,12 @@ const RACK: &[VariantSpec] = &[
         Effect::Edit,
     ),
     (
+        "set_mpe",
+        "set_mpe",
+        "Set how MIDI input reads MPE controllers: mode, members, bend_range.",
+        Effect::Edit,
+    ),
+    (
         "clone_channel",
         "clone_channel",
         "Clone a channel with its notes in every pattern, right below it. Returns the new channel id.",

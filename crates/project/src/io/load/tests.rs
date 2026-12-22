@@ -1,7 +1,8 @@
 use std::path::PathBuf;
 
 use studio_core::{
-    Bpm, Glide, Note, NoteColor, NoteExpression, PatternLane, Project, SampleRef, Tick,
+    Bpm, CurvePoint, Glide, Note, NoteColor, NoteCurves, NoteExpression, PatternLane, Project,
+    SampleRef, Tick,
 };
 
 use super::*;
@@ -592,6 +593,26 @@ fn with_note(project: &mut Project, expr: NoteExpression) {
     });
 }
 
+fn points(values: &[(u64, f32)]) -> Vec<CurvePoint> {
+    values
+        .iter()
+        .map(|&(at, value)| CurvePoint {
+            at: Tick(at),
+            value,
+        })
+        .collect()
+}
+
+#[test]
+fn a_project_without_expression_or_mpe_saves_as_before() {
+    let mut project = Project::new_default();
+    with_note(&mut project, NoteExpression::default());
+    let json = serde_json::to_string(&project).unwrap();
+    assert!(!json.contains("curves") && !json.contains("mpe"));
+    let back: Project = serde_json::from_str(&json).unwrap();
+    assert_eq!(back, project);
+}
+
 #[test]
 fn note_expression_survives_save_and_load() {
     let dir = tempfile::tempdir().unwrap();
@@ -608,8 +629,14 @@ fn note_expression_survives_save_and_load() {
             fine_pitch: 42.0,
             group: Some(1),
             accent: true,
+            curves: NoteCurves {
+                bend: points(&[(0, 0.0), (10, 2.5)]),
+                ..NoteCurves::default()
+            }
+            .shared(),
         },
     );
+    project.mpe.bend_range = 24;
     save_project(&project, &path).unwrap();
     assert_eq!(load_project(&path).unwrap().project, project);
 }
@@ -622,19 +649,35 @@ fn out_of_range_note_expression_is_rejected() {
     for expr in [
         NoteExpression {
             release: 1.5,
-            ..base
+            ..base.clone()
         },
         NoteExpression {
             mod_y: -0.5,
-            ..base
+            ..base.clone()
         },
         NoteExpression {
             color: NoteColor(studio_core::NOTE_COLOR_GROUPS),
-            ..base
+            ..base.clone()
         },
         NoteExpression {
             fine_pitch: studio_core::NOTE_FINE_PITCH_MAX + 1.0,
-            ..base
+            ..base.clone()
+        },
+        NoteExpression {
+            curves: NoteCurves {
+                pressure: points(&[(0, 1.5)]),
+                ..NoteCurves::default()
+            }
+            .shared(),
+            ..base.clone()
+        },
+        NoteExpression {
+            curves: NoteCurves {
+                bend: points(&[(5, 0.0), (5, 1.0)]),
+                ..NoteCurves::default()
+            }
+            .shared(),
+            ..base.clone()
         },
     ] {
         write_invalid(&path, |project| with_note(project, expr));
