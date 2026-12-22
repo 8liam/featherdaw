@@ -10,7 +10,7 @@ use crate::builtin::display::config::PREVIEW_RATE;
 use crate::builtin::display::{read, response, to_db};
 use crate::builtin::dsp::Coeffs;
 use crate::layout::{
-    CurvePoints, LayoutSpec, LayoutWidth, MeterSet, SectionSpec, ValueOf, meters,
+    CurvePoints, LayoutSpec, LayoutWidth, MeterSet, SectionSpec, ValueOf, meters, param,
     response as response_graph,
 };
 
@@ -35,7 +35,11 @@ pub(in crate::builtin) fn layout() -> LayoutSpec {
             SectionSpec::new("Macros").params(["Age", "Submerge"]),
             SectionSpec::new("Motion").params(["Wow", "Wow rate", "Flutter", "Flutter rate"]),
             SectionSpec::new("Tape").params(["Saturation", "Head bump", "Hiss", "Crackle"]),
-            SectionSpec::new("Lo-fi").params(["Tone", "Bits", "Rate"]),
+            SectionSpec::new("Lo-fi").row([
+                param("Tone"),
+                param("Bits").unit(" bit"),
+                param("Rate"),
+            ]),
             SectionSpec::new("Output").params(["Output", "Mix"]),
         ],
     )

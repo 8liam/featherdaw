@@ -2,7 +2,7 @@
 
 use super::config::*;
 use super::tape::transfer;
-use crate::layout::{CurvePoints, LayoutSpec, LayoutWidth, SectionSpec, ValueOf, curve, knob};
+use crate::layout::{CurvePoints, LayoutSpec, LayoutWidth, SectionSpec, ValueOf, shape};
 use crate::param::ParamId;
 
 /// The transfer curve at the current drive and bias: input -1 to 1 along
@@ -26,15 +26,15 @@ pub(super) fn transfer_curve(value: ValueOf<'_>) -> CurvePoints {
 }
 
 pub(in crate::builtin) fn layout() -> LayoutSpec {
-    LayoutSpec::new(LayoutWidth::Medium).tab(
+    LayoutSpec::new(LayoutWidth::Wide).tab(
         "Main",
         vec![
             SectionSpec::new("Saturation")
-                .row([curve(transfer_curve)])
-                .row([knob(DRIVE_NAME), knob(BIAS_NAME)]),
+                .row([shape(transfer_curve)])
+                .params([DRIVE_NAME, BIAS_NAME]),
             SectionSpec::new("Transport").params([WOW_NAME, FLUTTER_NAME, HISS_NAME]),
             SectionSpec::new("Tone").params([BUMP_NAME, BUMP_FREQ_NAME, ROLL_OFF_NAME]),
-            SectionSpec::new("Output").params([MIX_NAME, OUTPUT_NAME]),
+            SectionSpec::new("Output").params([OUTPUT_NAME, MIX_NAME]),
         ],
     )
 }

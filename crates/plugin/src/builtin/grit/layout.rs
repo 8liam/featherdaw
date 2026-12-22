@@ -4,7 +4,9 @@
 use super::config::*;
 use super::grit::clip;
 use crate::builtin::dsp::db_to_lin;
-use crate::layout::{CurvePoints, LayoutSpec, LayoutWidth, SectionSpec, ValueOf, curve, knob};
+use crate::layout::{
+    CurvePoints, LayoutSpec, LayoutWidth, SectionSpec, ValueOf, gain_meters, shape,
+};
 use crate::param::ParamId;
 
 /// Output against input (-1 to 1 each way) at the body drive and ceiling.
@@ -27,11 +29,10 @@ pub(in crate::builtin) fn layout() -> LayoutSpec {
         "Main",
         vec![
             SectionSpec::new("Clip")
-                .row([curve(clip_curve)])
-                .row([knob(DRIVE_NAME), knob(CEILING_NAME)])
-                .params([SHAPE_NAME]),
+                .row([shape(clip_curve), gain_meters(METER_LABELS.len())])
+                .params([SHAPE_NAME, DRIVE_NAME, CEILING_NAME]),
             SectionSpec::new("Transients").params([PUNCH_NAME, SENSITIVITY_NAME]),
-            SectionSpec::new("Output").params([TONE_NAME, MIX_NAME, OUTPUT_NAME]),
+            SectionSpec::new("Output").params([TONE_NAME, OUTPUT_NAME, MIX_NAME]),
         ],
     )
 }

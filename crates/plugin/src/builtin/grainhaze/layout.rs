@@ -6,7 +6,7 @@ use crate::builtin::display::config::TIME_POINTS;
 use crate::builtin::display::read;
 use crate::builtin::grain::window;
 use crate::layout::{
-    CurvePoints, LayoutSpec, LayoutWidth, MeterSet, SectionSpec, ValueOf, meters, timeline,
+    CurvePoints, LayoutSpec, LayoutWidth, MeterSet, SectionSpec, ValueOf, meters, param, timeline,
 };
 
 /// The loudness of one grain from its start to its end.
@@ -24,9 +24,15 @@ pub(in crate::builtin) fn layout() -> LayoutSpec {
     LayoutSpec::new(LayoutWidth::Wide).tab(
         "Main",
         vec![
-            SectionSpec::new("Grain").row([timeline(window_picture), meters(MeterSet::LEVELS)]),
+            SectionSpec::new("Grain window")
+                .row([timeline(window_picture), meters(MeterSet::LEVELS)]),
             SectionSpec::new("Buffer").params(["Buffer", "Freeze", "Feedback", "Position Spread"]),
-            SectionSpec::new("Grains").params(["Grain Size", "Density", "Window", "Reverse"]),
+            SectionSpec::new("Grains").row([
+                param("Grain Size").label("Size"),
+                param("Density").unit(" /s"),
+                param("Window"),
+                param("Reverse"),
+            ]),
             SectionSpec::new("Pitch").params(["Pitch", "Random Pitch", "Scale Lock"]),
             SectionSpec::new("Output").params(["Stereo Spread", "Mix"]),
         ],

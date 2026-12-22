@@ -181,7 +181,7 @@ fn instrument_pictures_stay_in_range_at_defaults_and_extremes() {
                     Display::Editable(curve) => {
                         assert!(in_unit(&(curve.read)(&[], &value)), "{id} editable curve");
                     }
-                    Display::Meters(_) => {}
+                    Display::Meters(_) | Display::GainMeters(_) => {}
                     Display::Steps(draw) => {
                         let steps = draw(&value);
                         assert!(!steps.is_empty(), "{id} steps");
@@ -346,6 +346,7 @@ fn effect_pictures_stay_in_the_unit_square_at_the_extremes() {
                     }
                     Display::Envelope { .. }
                     | Display::Meters(_)
+                    | Display::GainMeters(_)
                     | Display::Steps(_)
                     | Display::Keys(_)
                     | Display::Sample(_) => continue,

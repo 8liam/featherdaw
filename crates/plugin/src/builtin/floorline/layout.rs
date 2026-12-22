@@ -6,8 +6,8 @@ use super::floorline::Shaper;
 use crate::builtin::display::{band_split, read};
 use crate::builtin::dsp::db_to_lin;
 use crate::layout::{
-    CurvePoints, LayoutSpec, LayoutWidth, MeterSet, SectionSpec, ValueOf, meters, response, shape,
-    shape_curve,
+    CurvePoints, LayoutSpec, LayoutWidth, MeterSet, SectionSpec, ValueOf, meters, param, response,
+    shape, shape_curve,
 };
 
 /// The two bands: the clean sub under the split, the driven highs above.
@@ -32,14 +32,19 @@ pub(in crate::builtin) fn layout() -> LayoutSpec {
     LayoutSpec::new(LayoutWidth::Medium).tab(
         "Main",
         vec![
-            SectionSpec::new("Picture").row([
+            SectionSpec::new("Bands and drive").row([
                 response(split_picture),
                 shape(shape_picture),
                 meters(MeterSet::LEVELS),
             ]),
             SectionSpec::new("Sub").params(["Split", "Mono sub", "Sub level"]),
             SectionSpec::new("Drive").params(["Drive", "Shape", "Bias", "Tone", "Width"]),
-            SectionSpec::new("Output").params(["High level", "Mix", "Output", "Oversampling"]),
+            SectionSpec::new("Output").row([
+                param("Oversampling").label("Quality"),
+                param("High level"),
+                param("Output"),
+                param("Mix"),
+            ]),
         ],
     )
 }

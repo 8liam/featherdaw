@@ -6,8 +6,8 @@ use super::rotary::{Speeds, weights};
 use crate::builtin::display::{band_split, read, to_db};
 use crate::builtin::dsp::MS_PER_SECOND;
 use crate::layout::{
-    CurvePoints, LayoutSpec, LayoutWidth, SectionSpec, ValueOf, curve, param,
-    response as response_graph,
+    CurvePoints, LayoutSpec, LayoutWidth, SectionSpec, ValueOf, response as response_graph,
+    timeline,
 };
 
 /// A rotor's speed over `RAMP_CURVE_SECONDS`: switched to fast at the
@@ -56,30 +56,25 @@ pub(super) fn split_curve(value: ValueOf<'_>) -> CurvePoints {
 }
 
 pub(in crate::builtin) fn layout() -> LayoutSpec {
-    LayoutSpec::new(LayoutWidth::Medium)
-        .tab(
-            "Main",
-            vec![
-                SectionSpec::new("Speed")
-                    .row([curve(horn_curve), curve(drum_curve)])
-                    .params([FAST_NAME, DRIVE_NAME]),
-                SectionSpec::new("Cabinet")
-                    .row([response_graph(split_curve)])
-                    .params([CROSSOVER_NAME, BALANCE_NAME]),
-                SectionSpec::new("Mics").params([
-                    DOPPLER_NAME,
-                    AMPLITUDE_NAME,
-                    DISTANCE_NAME,
-                    SPREAD_NAME,
-                ]),
-                SectionSpec::new("Output").row([param(MIX_NAME), param(OUTPUT_NAME)]),
-            ],
-        )
-        .tab(
-            "Rotors",
-            vec![
-                SectionSpec::new("Horn").params([HORN_SLOW_NAME, HORN_FAST_NAME, HORN_RAMP_NAME]),
-                SectionSpec::new("Drum").params([DRUM_SLOW_NAME, DRUM_FAST_NAME, DRUM_RAMP_NAME]),
-            ],
-        )
+    LayoutSpec::new(LayoutWidth::Medium).tab(
+        "Main",
+        vec![
+            SectionSpec::new("Horn")
+                .prefix("Horn ")
+                .row([timeline(horn_curve)])
+                .params([HORN_SLOW_NAME, HORN_FAST_NAME, HORN_RAMP_NAME]),
+            SectionSpec::new("Drum")
+                .prefix("Drum ")
+                .row([timeline(drum_curve)])
+                .params([DRUM_SLOW_NAME, DRUM_FAST_NAME, DRUM_RAMP_NAME]),
+            SectionSpec::new("Amp").params([FAST_NAME, DRIVE_NAME]),
+            SectionSpec::new("Cabinet")
+                .row([response_graph(split_curve)])
+                .params([CROSSOVER_NAME, BALANCE_NAME]),
+            SectionSpec::new("Mics")
+                .params([DOPPLER_NAME, AMPLITUDE_NAME])
+                .params([DISTANCE_NAME, SPREAD_NAME]),
+            SectionSpec::new("Output").params([OUTPUT_NAME, MIX_NAME]),
+        ],
+    )
 }

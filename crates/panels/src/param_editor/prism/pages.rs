@@ -126,7 +126,7 @@ pub(super) fn matrix(view: &View<'_>) -> AnyElement {
         MATRIX_HEADER
             .iter()
             .zip(widths)
-            .map(|(title, width)| caption(*title).w(px(width))),
+            .map(|(title, width)| caption(view.palette, *title).w(px(width))),
     );
     let rows = (0..MOD_ROWS).map(|index| {
         let prefix = mod_prefix(index);
@@ -136,7 +136,7 @@ pub(super) fn matrix(view: &View<'_>) -> AnyElement {
             .items_center()
             .h(px(MATRIX_ROW_HEIGHT))
             .opacity(if present { 1.0 } else { MISSING_OPACITY })
-            .child(caption((index + 1).to_string()).w(px(MATRIX_INDEX_WIDTH)))
+            .child(caption(view.palette, (index + 1).to_string()).w(px(MATRIX_INDEX_WIDTH)))
             .child(choice_cell(view, &name(MOD_SOURCE), MATRIX_CHOICE_WIDTH))
             .child(choice_cell(view, &name(MOD_AUX), MATRIX_CHOICE_WIDTH))
             .child(
@@ -166,9 +166,9 @@ pub(super) fn matrix(view: &View<'_>) -> AnyElement {
         .gap(px(1.0))
         .p(px(PADDING))
         .rounded(px(CORNER))
-        .bg(PALETTE.strip)
+        .bg(view.palette.strip)
         .border_1()
-        .border_color(PALETTE.border)
+        .border_color(view.palette.border)
         .child(header)
         .children(rows)
         .into_any_element()

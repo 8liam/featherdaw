@@ -29,5 +29,8 @@ pub(in crate::builtin) const SPLIT_MARK: f32 = 0.14;
 /// stay visible) and decibels from top to bottom.
 pub(in crate::builtin) const DECAY_SECONDS: f64 = 12.0;
 pub(in crate::builtin) const DECAY_FLOOR_DB: f64 = -60.0;
+/// Milliseconds an echo picture spans, and the most echoes it draws.
+pub(in crate::builtin) const ECHO_SPAN_MS: f64 = 2_000.0;
+pub(in crate::builtin) const ECHOES_MAX: usize = 64;
 /// LFO cycles a sweep picture shows.
 pub(in crate::builtin) const SWEEP_CYCLES: f64 = 2.0;

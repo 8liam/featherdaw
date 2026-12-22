@@ -7885,6 +7885,7 @@ version = "0.1.0-alpha.9"
 dependencies = [
  "gpui-kit",
  "hound",
+ "image",
  "smallvec",
  "studio-analysis",
  "studio-core",

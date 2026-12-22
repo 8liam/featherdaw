@@ -43,6 +43,7 @@ dirs = "=7.0.0"
 dunce = "=1.0.5"
 embed-resource = "=3.0.12"
 hound = "=3.5.1"
+image = { version = "=0.25.10", default-features = false, features = ["png"] }
 objc2 = "=0.6.5"
 objc2-app-kit = { version = "=0.3.2", default-features = false }
 objc2-foundation = { version = "=0.3.2", default-features = false }

@@ -8,6 +8,9 @@ pub(super) const WIDE_WIDTH: f32 = 900.0;
 pub(super) const CELL_WIDTH: f32 = 68.0;
 /// Width of a choice dropdown.
 pub(super) const CHOICE_WIDTH: f32 = 118.0;
+/// A dropdown whose choices all have at most this many characters is as
+/// narrow as a knob's cell.
+pub(super) const SHORT_CHOICE_CHARS: usize = 5;
 pub(super) const GAP: f32 = 8.0;
 /// Gap between controls inside a section.
 pub(super) const CONTROL_GAP: f32 = 4.0;
@@ -32,13 +35,14 @@ pub(super) const CELL_MAX_WIDTH: f32 = 96.0;
 pub(super) const CHAR_WIDTH: f32 = 6.0;
 /// Diameter of a large knob (the theme's `knob_large`).
 pub(super) const KNOB_DIAMETER: f32 = 36.0;
-/// Name and value lines under a knob or fader, with their gaps.
-pub(super) const CELL_TEXT_HEIGHT: f32 = 2.0 * (NAME_LINE + CONTROL_GAP);
 /// Height of a compact LCD and of a small dropdown.
 pub(super) const LCD_HEIGHT: f32 = 16.0;
 pub(super) const CHOICE_HEIGHT: f32 = 20.0;
-/// Most height of the controls before they scroll.
-pub(super) const BODY_MAX_HEIGHT: f32 = 600.0;
+/// Most height of the controls before they scroll: what the window leaves
+/// over the dialog's own margins and bars, between these two.
+pub(super) const BODY_MIN_HEIGHT: f32 = 600.0;
+pub(super) const BODY_MAX_HEIGHT: f32 = 760.0;
+pub(super) const BODY_MARGIN: f32 = 240.0;
 pub(super) const BODY_ID: &str = "param-body";
 pub(super) const TABS_ID: &str = "param-tabs";
 /// Fader height of a slider control.
@@ -46,11 +50,11 @@ pub(super) const SLIDER_HEIGHT: f32 = 84.0;
 /// Visualizer display: log-spaced bands, panel sizes and strokes.
 pub(super) const VISUAL_BANDS: usize = 72;
 pub(super) const VISUAL_HEIGHT: f32 = 140.0;
-pub(super) const SCOPE_WIDTH: f32 = 280.0;
 pub(super) const LEVEL_METER_WIDTH: f32 = 48.0;
+/// Spacing of the level guides behind a spectrum, in dB.
+pub(super) const LEVEL_GUIDE_DB: f32 = 12.0;
 pub(super) const METER_GAP: f32 = 4.0;
 pub(super) const PEAK_ALPHA: f32 = 0.35;
-pub(super) const ANALYZER_WIDTH: f32 = 640.0;
 pub(super) const SPECTROGRAM_HEIGHT: f32 = 180.0;
 /// Spectrogram columns kept and shown.
 pub(super) const SPECTROGRAM_COLUMNS: usize = 160;
@@ -239,9 +243,9 @@ pub(super) const IN_TUNE_CENTS: f32 = 3.0;
 pub(super) const PITCH_METER_TICKS: usize = 10;
 /// Width of a big note name.
 pub(super) const PITCH_NOTE_WIDTH: f32 = 72.0;
-pub(super) const HEARD_CAPTION: &str = "HEARD";
-pub(super) const TARGET_CAPTION: &str = "TARGET";
-pub(super) const SHIFT_CAPTION: &str = "shift";
+pub(super) const HEARD_CAPTION: &str = "Heard";
+pub(super) const TARGET_CAPTION: &str = "Target";
+pub(super) const SHIFT_CAPTION: &str = "Shift";
 /// The pitch corrector's note keyboard.
 pub(super) const PITCH_KEY_ID: &str = "pitch-key";
 pub(super) const WHITE_KEY_WIDTH: f32 = 30.0;
@@ -259,6 +263,8 @@ pub(super) const KEYBOARD_HINT: &str =
 pub(super) const GAIN_METER_WIDTH: f32 = 120.0;
 /// dB at either end of a gain meter: reduction fills left of center, boost right.
 pub(super) const GAIN_METER_SPAN_DB: f32 = 24.0;
+/// How strong the tuner's in-tune band is under the marker.
+pub(super) const IN_TUNE_ALPHA: f32 = 0.35;
 
 /// Text of a gain meter reading.
 pub(super) fn gain_detail(db: f32) -> String {

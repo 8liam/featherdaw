@@ -5,7 +5,7 @@ use std::collections::VecDeque;
 
 use gpui::{
     AnyElement, Bounds, Context, Hsla, IntoElement, ParentElement as _, PathBuilder, Pixels, Point,
-    Styled as _, Window, canvas, div, fill, point, px, size,
+    Styled as _, Window, canvas, div, fill, point, prelude::FluentBuilder as _, px, size,
 };
 use studio_plugin::ProcessorConfig;
 use studio_plugin::builtin::visual_params::*;
@@ -161,34 +161,50 @@ impl Frame {
     fn element(self) -> AnyElement {
         let colors = self.colors;
         let frame = std::rc::Rc::new(self);
-        let panel = |width: f32, height: f32, paint: fn(&Frame, Bounds<Pixels>, &mut Window)| {
-            let frame = frame.clone();
-            div()
-                .w(px(width))
-                .h(px(height))
-                .border_1()
-                .border_color(colors.border)
-                .child(
-                    canvas(
-                        |_, _, _| (),
-                        move |bounds, (), window, _| paint(&frame, bounds, window),
+        // `width` of none stretches across the editor.
+        let panel =
+            |width: Option<f32>, height: f32, paint: fn(&Frame, Bounds<Pixels>, &mut Window)| {
+                let frame = frame.clone();
+                div()
+                    .map(|panel| match width {
+                        Some(width) => panel.w(px(width)).flex_shrink_0(),
+                        None => panel.flex_1().min_w_0(),
+                    })
+                    .h(px(height))
+                    .rounded(px(SECTION_CORNER))
+                    .overflow_hidden()
+                    .bg(colors.background)
+                    .border_1()
+                    .border_color(colors.border)
+                    .child(
+                        canvas(
+                            |_, _, _| (),
+                            move |bounds, (), window, _| paint(&frame, bounds, window),
+                        )
+                        .size_full(),
                     )
-                    .size_full(),
-                )
-        };
+            };
         let row = div().flex().gap(px(GAP));
         match frame.kind {
             Kind::Visualizer => row
-                .child(panel(SCOPE_WIDTH, VISUAL_HEIGHT, paint_scope))
-                .child(panel(SCOPE_WIDTH, VISUAL_HEIGHT, paint_spectrum))
-                .child(panel(LEVEL_METER_WIDTH, VISUAL_HEIGHT, paint_meters))
+                .child(panel(None, VISUAL_HEIGHT, paint_scope))
+                .child(panel(None, VISUAL_HEIGHT, paint_spectrum))
+                .child(panel(Some(LEVEL_METER_WIDTH), VISUAL_HEIGHT, paint_meters))
                 .into_any_element(),
             Kind::Spectrum => div()
                 .flex()
                 .flex_col()
                 .gap(px(GAP))
-                .child(panel(ANALYZER_WIDTH, VISUAL_HEIGHT, paint_spectrum))
-                .child(panel(ANALYZER_WIDTH, SPECTROGRAM_HEIGHT, paint_spectrogram))
+                .child(
+                    div()
+                        .flex()
+                        .child(panel(None, VISUAL_HEIGHT, paint_spectrum)),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .child(panel(None, SPECTROGRAM_HEIGHT, paint_spectrogram)),
+                )
                 .into_any_element(),
         }
     }
@@ -196,6 +212,19 @@ impl Frame {
     /// 0 at the floor of the range, 1 at 0 dBFS.
     fn level(&self, db: f32) -> f32 {
         (1.0 + db / self.range_db.max(1.0)).clamp(0.0, 1.0)
+    }
+}
+
+/// Level guides every `LEVEL_GUIDE_DB` down from full scale.
+fn guides(frame: &Frame, bounds: Bounds<Pixels>, window: &mut Window) {
+    let mut db = -LEVEL_GUIDE_DB;
+    while db > -frame.range_db {
+        let y = bounds.origin.y + bounds.size.height * (1.0 - frame.level(db));
+        window.paint_quad(fill(
+            Bounds::new(point(bounds.origin.x, y), size(bounds.size.width, px(1.0))),
+            frame.colors.grid_beat,
+        ));
+        db -= LEVEL_GUIDE_DB;
     }
 }
 
@@ -250,6 +279,7 @@ fn paint_scope(frame: &Frame, bounds: Bounds<Pixels>, window: &mut Window) {
 
 fn paint_spectrum(frame: &Frame, bounds: Bounds<Pixels>, window: &mut Window) {
     background(bounds, frame, window);
+    guides(frame, bounds, window);
     let count = frame.bands.len();
     if count < 2 {
         return;

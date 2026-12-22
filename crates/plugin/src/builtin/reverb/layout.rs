@@ -10,7 +10,7 @@ use crate::builtin::display::config::{DECAY_FLOOR_DB, PREVIEW_RATE};
 use crate::builtin::display::{decay, read, response, to_db};
 use crate::builtin::dsp::MS_PER_SECOND;
 use crate::layout::{
-    CurvePoints, LayoutSpec, LayoutWidth, MeterSet, SectionSpec, ValueOf, meters,
+    CurvePoints, LayoutSpec, LayoutWidth, MeterSet, SectionSpec, ValueOf, meters, param,
     response as response_graph, timeline,
 };
 
@@ -76,7 +76,10 @@ pub(in crate::builtin) fn layout() -> LayoutSpec {
             SectionSpec::new("Tone")
                 .row([response_graph(tone_picture)])
                 .params(["Damping", "Low damping"]),
-            SectionSpec::new("Shimmer").params(["Shimmer", "Shimmer pitch"]),
+            SectionSpec::new("Shimmer").row([
+                param("Shimmer").label("Amount"),
+                param("Shimmer pitch").label("Pitch"),
+            ]),
             SectionSpec::new("Space").params(["Predelay", "Predelay sync", "Width"]),
             SectionSpec::new("Modulation")
                 .prefix("Mod ")

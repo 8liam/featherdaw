@@ -6,8 +6,8 @@ use super::soft_clipper::Curve;
 use crate::builtin::display::read;
 use crate::builtin::dsp::db_to_lin;
 use crate::layout::{
-    CurvePoints, LayoutSpec, LayoutWidth, MeterSet, SectionSpec, ValueOf, meters, shape,
-    shape_curve, slider,
+    CurvePoints, LayoutSpec, LayoutWidth, MeterSet, SectionSpec, ValueOf, meters, param, shape,
+    shape_curve,
 };
 
 /// One sample in against out, through the input gain, the curve and the
@@ -23,13 +23,17 @@ fn shape_picture(value: ValueOf<'_>) -> CurvePoints {
 }
 
 pub(in crate::builtin) fn layout() -> LayoutSpec {
-    LayoutSpec::new(LayoutWidth::Wide).tab(
+    LayoutSpec::new(LayoutWidth::Medium).tab(
         "Main",
         vec![
             SectionSpec::new("Shape").row([shape(shape_picture), meters(MeterSet::LEVELS)]),
-            SectionSpec::new("Clip").params(["Input", "Threshold", "Knee"]),
-            SectionSpec::new("Quality").params(["Oversampling"]),
-            SectionSpec::new("Output").row([slider("Output")]),
+            SectionSpec::new("Clip").row([
+                param("Input"),
+                param("Threshold"),
+                param("Knee"),
+                param("Oversampling").label("Quality"),
+            ]),
+            SectionSpec::new("Output").params(["Output"]),
         ],
     )
 }

@@ -266,6 +266,9 @@ pub enum Display {
     },
     /// Live meters the controller reports (`Controller::meters`).
     Meters(MeterSet),
+    /// The gain meters the processor names itself (`Readout::Gain`), this
+    /// many. A layout that shows them replaces the editor's own row.
+    GainMeters(usize),
     /// A breakpoint curve kept in the blob that the user edits by clicking.
     Editable(EditableCurve),
 }
@@ -278,6 +281,7 @@ impl Display {
             Self::Analyzer(_)
                 | Self::Crossovers { .. }
                 | Self::Meters(_)
+                | Self::GainMeters(_)
                 | Self::Graph {
                     style: GraphStyle::Transfer,
                     ..
@@ -295,6 +299,10 @@ pub struct Control {
     pub label: Cow<'static, str>,
     /// How it is shown.
     pub widget: Widget,
+    /// Unit written after the value, empty when the value has its own.
+    pub unit: &'static str,
+    /// Characters of the longest choice, 0 for other widgets.
+    pub choice_chars: usize,
 }
 
 /// One entry of a row.
@@ -336,6 +344,15 @@ pub struct ParamLayout {
 }
 
 impl ParamLayout {
+    /// Whether a page shows the processor's own gain meters.
+    pub fn has_gain_meters(&self) -> bool {
+        self.tabs
+            .iter()
+            .flat_map(|tab| &tab.sections)
+            .flat_map(|section| section.rows.iter().flatten())
+            .any(|item| matches!(item, Item::Display(Display::GainMeters(_))))
+    }
+
     /// Every parameter id placed in the layout, in order.
     pub fn params(&self) -> impl Iterator<Item = ParamId> + '_ {
         self.tabs

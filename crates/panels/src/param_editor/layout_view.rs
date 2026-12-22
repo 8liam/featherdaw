@@ -4,7 +4,6 @@
 use std::collections::HashMap;
 
 use gpui::component::Sizable as _;
-use gpui::component::button::Button;
 use gpui::component::menu::{ContextMenuExt as _, DropdownMenu as _, PopupMenuItem};
 use gpui::component::tab::TabBar;
 use gpui::{
@@ -18,7 +17,7 @@ use studio_plugin::layout::{
     pack,
 };
 use studio_plugin::visual::MeterReading;
-use studio_plugin::{ParamDescriptor, ParamId, ParamKind, ProcessorConfig, Readout};
+use studio_plugin::{GainReadout, ParamDescriptor, ParamId, ParamKind, ProcessorConfig, Readout};
 use studio_state::{AppState, create_automation_clip};
 use studio_ui::ControlExt as _;
 use studio_ui::{
@@ -28,10 +27,11 @@ use studio_ui::{
 
 use super::config::*;
 use super::editable_view::editable_curve;
-use super::graph_view::{graph, meter_strip};
+use super::graph_view::{gain_strip, graph, meter_strip};
 use super::live::LiveParams;
 use super::measure::{
-    columns, display_size, fills_height, grid_width, is_control_row, section_size, span,
+    RowLines, choice_width, columns, display_size, fills_height, grid_width, is_control_row,
+    section_size, span,
 };
 use super::point_view::{PointParams, point_curve};
 use super::split_view::split_curve;
@@ -51,6 +51,8 @@ struct Values<'a> {
     overview: Option<std::sync::Arc<[f32]>>,
     /// The live meters, read only when the page shows a live display.
     meters: Option<MeterReading>,
+    /// The gain meters the processor names itself.
+    gains: Option<GainReadout>,
     /// Playhead on the page's curves, from a gain readout's cycle.
     playhead: Option<f32>,
     /// Values of controls under drag, newer than the project's.
@@ -68,7 +70,8 @@ impl Values<'_> {
 }
 
 impl ParamEditor {
-    /// The tab strip, when there is more than one tab, and the open tab.
+    /// The tab strip, when there is more than one tab, and the open tab,
+    /// which scrolls past `max_height`.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn layout_body(
         &self,
@@ -78,6 +81,7 @@ impl ParamEditor {
         selected: usize,
         page: &Tab,
         width: LayoutWidth,
+        max_height: f32,
         colors: ThemeColors,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -97,10 +101,10 @@ impl ParamEditor {
         } else {
             Vec::new()
         };
-        let playhead = controller
+        let gains = controller
             .as_ref()
             .and_then(|controller| match controller.readout() {
-                Some(Readout::Gain(gain)) => gain.cycle,
+                Some(Readout::Gain(gain)) => Some(gain),
                 _ => None,
             });
         let overview = if has_sample(page) {
@@ -124,7 +128,8 @@ impl ParamEditor {
             spectrum,
             overview,
             meters,
-            playhead,
+            playhead: gains.and_then(|gains| gains.cycle),
+            gains,
             live,
         };
         let strip = (titles.len() > 1).then(|| {
@@ -147,7 +152,7 @@ impl ParamEditor {
             .child(
                 div()
                     .id(BODY_ID)
-                    .max_h(px(BODY_MAX_HEIGHT))
+                    .max_h(px(max_height))
                     .overflow_y_scroll()
                     .child(div().flex().flex_col().gap(px(GAP)).children(rows)),
             )
@@ -188,7 +193,7 @@ fn page_rows(page: &Tab, width: LayoutWidth, values: &Values<'_>) -> Vec<AnyElem
 fn column_element(column: &Column, page: &Tab, values: &Values<'_>) -> AnyElement {
     let sections = column.sections.iter().filter_map(|place| {
         let section = page.sections.get(place.section)?;
-        Some(section_box(place.section, section, values))
+        Some(section_box(place.section, section, place.width, values))
     });
     div()
         .flex()
@@ -280,7 +285,8 @@ pub(super) fn param_text(
         .collect()
 }
 
-fn section_box(index: usize, section: &Section, values: &Values<'_>) -> AnyElement {
+/// The section at `index` of the page, `width` pixels wide.
+fn section_box(index: usize, section: &Section, width: f32, values: &Values<'_>) -> AnyElement {
     let colors = values.colors;
     let enable = section.enable.map(|id| {
         led(
@@ -304,10 +310,12 @@ fn section_box(index: usize, section: &Section, values: &Values<'_>) -> AnyEleme
                 .child(section.title.to_string()),
         );
     let grid = columns(section);
+    let inside = width - 2.0 * (SECTION_PADDING + SECTION_BORDER);
+    let cell = ((inside + CONTROL_GAP) / f32::from(grid.max(1)) - CONTROL_GAP).min(CELL_MAX_WIDTH);
     let rows = section
         .rows
         .iter()
-        .map(|row| row_element(row, grid, values));
+        .map(|row| row_element(row, grid, cell, values));
     div()
         .flex()
         .flex_col()
@@ -331,25 +339,28 @@ fn section_box(index: usize, section: &Section, values: &Values<'_>) -> AnyEleme
 }
 
 /// A row of a section. Controls sit on the section's grid of `grid`
-/// columns, so they line up from row to row; pictures stretch across.
-fn row_element(row: &[Item], grid: u16, values: &Values<'_>) -> AnyElement {
+/// columns, `cell` pixels wide, so they line up from row to row; pictures
+/// stretch across.
+fn row_element(row: &[Item], grid: u16, cell: f32, values: &Values<'_>) -> AnyElement {
+    let lines = RowLines::of(
+        row,
+        if is_control_row(row) {
+            cell
+        } else {
+            CELL_WIDTH
+        },
+    );
     if grid > 0 && is_control_row(row) {
         let cells = row.iter().map(|item| {
-            let (span, element) = match item {
-                Item::Control(control) => (
-                    span(control.widget, &control.label),
-                    control_element(control, values),
-                ),
-                Item::Display(_) => (1, item_element(item, false, values)),
+            let span = match item {
+                Item::Control(control) => span(control),
+                Item::Display(_) => 1,
             };
-            // Switches have no name under them, so they centre on the row.
-            let switch = matches!(item, Item::Control(control) if control.widget == Widget::Toggle);
             div()
                 .col_span(span)
                 .flex()
                 .flex_col()
-                .when(switch, |cell| cell.justify_center())
-                .child(element)
+                .child(item_element(item, false, lines, values))
         });
         return div()
             .grid()
@@ -379,16 +390,14 @@ fn row_element(row: &[Item], grid: u16, values: &Values<'_>) -> AnyElement {
             .flex()
             .flex_col()
             .when(!fill, |cell| cell.justify_center())
-            .child(item_element(item, fill, values));
+            .child(item_element(item, fill, lines, values));
         match item {
             Item::Display(display) if display_size(display).grows => cell
                 .flex_1()
                 .min_w(px(display_size(display).min))
                 .into_any_element(),
             Item::Control(control) => cell
-                .w(px(
-                    f32::from(span(control.widget, &control.label)) * CELL_WIDTH
-                ))
+                .w(px(f32::from(span(control)) * CELL_WIDTH))
                 .flex_shrink_0()
                 .into_any_element(),
             Item::Display(_) => cell.flex_shrink_0().into_any_element(),
@@ -413,11 +422,11 @@ fn row_element(row: &[Item], grid: u16, values: &Values<'_>) -> AnyElement {
 }
 
 /// The element of `item`. A picture that can `fill` grows to its cell's
-/// height.
-fn item_element(item: &Item, fill: bool, values: &Values<'_>) -> AnyElement {
+/// height; a control lines up with its row's `lines`.
+fn item_element(item: &Item, fill: bool, lines: RowLines, values: &Values<'_>) -> AnyElement {
     let curve = |view: CurveView| if fill { view.fill_height() } else { view };
     match item {
-        Item::Control(control) => control_element(control, values),
+        Item::Control(control) => control_element(control, lines, values),
         Item::Display(Display::Analyzer(draw)) => curve(
             CurveView::new(draw(&|id| values.value(id)))
                 .backdrop(values.spectrum.clone())
@@ -514,6 +523,9 @@ fn item_element(item: &Item, fill: bool, values: &Values<'_>) -> AnyElement {
         Item::Display(Display::Meters(set)) => {
             meter_strip(*set, values.meters.unwrap_or_default(), values.colors)
         }
+        Item::Display(Display::GainMeters(count)) => {
+            gain_strip(*count, values.gains, values.colors)
+        }
         Item::Display(display) => {
             let points = match display {
                 Display::Envelope {
@@ -534,7 +546,9 @@ fn item_element(item: &Item, fill: bool, values: &Values<'_>) -> AnyElement {
                 | Display::Wave(draw)
                 | Display::Graph { draw, .. } => draw(&|id| values.value(id)),
                 Display::Steps(_) | Display::Keys(_) | Display::Sample(_) => Vec::new(),
-                Display::Meters(_) | Display::Editable(_) => return div().into_any_element(),
+                Display::Meters(_) | Display::GainMeters(_) | Display::Editable(_) => {
+                    return div().into_any_element();
+                }
             };
             curve(
                 CurveView::new(points)
@@ -546,54 +560,47 @@ fn item_element(item: &Item, fill: bool, values: &Values<'_>) -> AnyElement {
     }
 }
 
-fn control_element(control: &Control, values: &Values<'_>) -> AnyElement {
+fn control_element(control: &Control, lines: RowLines, values: &Values<'_>) -> AnyElement {
     let Some(param) = values.params.get(&control.param).copied().cloned() else {
         return div().into_any_element();
     };
     let (key, colors) = (values.key, values.colors);
     let value = values.value(param.id);
-    let text = values.text.get(&param.id).cloned().unwrap_or_default();
+    let id = param.id;
+    let text = values.text.get(&id).cloned().unwrap_or_default();
+    let shown = format!("{text}{}", control.unit);
     let label = control.label.to_string();
+    let named = |element: AnyElement, value: String, width: f32| {
+        labeled(element, label.clone(), value, width, lines, colors)
+    };
     match control.widget {
-        Widget::Knob => labeled(
+        Widget::Knob => named(
             knob(key, param, value).into_any_element(),
-            label,
-            text,
+            shown,
             CELL_WIDTH,
-            colors,
         ),
-        Widget::Slider => labeled(
-            slider(key, param, value, text.clone()).into_any_element(),
-            label,
-            text,
+        Widget::Slider => named(
+            slider(key, param, value, text).into_any_element(),
+            shown,
             CELL_WIDTH,
-            colors,
         ),
         Widget::Lcd => automatable(
             key,
-            param.id,
-            labeled(
-                lcd(key, param, text),
-                label,
-                String::new(),
-                CELL_WIDTH,
-                colors,
-            ),
+            id,
+            named(lcd(key, param, shown), String::new(), CELL_WIDTH),
         ),
-        Widget::Choice => automatable(
-            key,
-            param.id,
-            labeled(
-                grid_choice(key, param, value, text),
-                label,
-                String::new(),
-                CHOICE_WIDTH,
-                colors,
-            ),
-        ),
+        Widget::Choice => {
+            let width = choice_width(control);
+            let cell = width.max(CELL_WIDTH);
+            automatable(
+                key,
+                id,
+                named(choice(key, param, value, text, width), String::new(), cell),
+            )
+        }
         Widget::Toggle => {
-            let id = param.id;
             let toggle = div()
+                .h(px(lines.band))
                 .flex()
                 .items_center()
                 .justify_center()
@@ -606,7 +613,7 @@ fn control_element(control: &Control, values: &Values<'_>) -> AnyElement {
                     value,
                     colors,
                 ))
-                .child(div().text_xs().child(label))
+                .child(div().text_xs().whitespace_nowrap().child(label))
                 .into_any_element();
             automatable(key, id, toggle)
         }
@@ -633,12 +640,14 @@ pub(super) fn automatable(key: ProcessorKey, param: ParamId, element: AnyElement
         .into_any_element()
 }
 
-/// A control with its name under it and, for knobs and faders, its value.
-pub(super) fn labeled(
+/// A control centred in its row's band, with its name under it and, for
+/// knobs and faders, its value.
+fn labeled(
     element: AnyElement,
     label: String,
     text: String,
     width: f32,
+    lines: RowLines,
     colors: ThemeColors,
 ) -> AnyElement {
     div()
@@ -648,11 +657,20 @@ pub(super) fn labeled(
         .flex()
         .flex_col()
         .items_center()
-        .gap_1()
-        .child(element)
+        .gap(px(CONTROL_GAP))
         .child(
             div()
                 .w_full()
+                .h(px(lines.band))
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(element),
+        )
+        .child(
+            div()
+                .w_full()
+                .min_h(px(lines.names as f32 * NAME_LINE))
                 .text_xs()
                 .text_center()
                 .line_height(px(NAME_LINE))
@@ -813,23 +831,6 @@ pub(super) fn choice(
     text: String,
     width: f32,
 ) -> AnyElement {
-    choice_button(key, param, value, text, |button| button.w(px(width)))
-}
-
-/// A dropdown that fills its grid cell, up to `CHOICE_WIDTH`.
-fn grid_choice(key: ProcessorKey, param: ParamDescriptor, value: f64, text: String) -> AnyElement {
-    choice_button(key, param, value, text, |button| {
-        button.w_full().max_w(px(CHOICE_WIDTH))
-    })
-}
-
-fn choice_button(
-    key: ProcessorKey,
-    param: ParamDescriptor,
-    value: f64,
-    text: String,
-    size: impl FnOnce(Button) -> Button,
-) -> AnyElement {
     let id = param.id;
     let labels: Vec<SharedString> = match &param.kind {
         ParamKind::Choice { labels } => labels
@@ -840,7 +841,9 @@ fn choice_button(
     };
     let selected = (value - param.min).round().max(0.0) as usize;
     let min = param.min;
-    size(studio_ui::button((CHOICE_ID, id.0 as usize)).xsmall())
+    studio_ui::button((CHOICE_ID, id.0 as usize))
+        .xsmall()
+        .w(px(width))
         .label(text)
         .dropdown_caret(true)
         .dropdown_menu(move |mut menu, _, _| {

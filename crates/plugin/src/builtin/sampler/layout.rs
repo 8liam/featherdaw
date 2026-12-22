@@ -71,7 +71,7 @@ pub(in crate::builtin) fn layout() -> LayoutSpec {
             ]),
             SectionSpec::new("Filter")
                 .row([curve(response)])
-                .params(["Filter Type"])
+                .row([param("Filter Type").label("Type")])
                 .params(["Cutoff", "Resonance"]),
             SectionSpec::new("Envelope")
                 .row([envelope("")])

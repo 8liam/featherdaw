@@ -8,7 +8,7 @@ use gpui::{
 use studio_core::ProcessorKey;
 use studio_plugin::builtin::{PRISM_ID, editor_layout, layout_spec};
 use studio_plugin::layout::{LayoutWidth, ParamLayout};
-use studio_plugin::{ParamDescriptor, PluginError};
+use studio_plugin::{ParamDescriptor, PluginError, Readout};
 use studio_state::{AppState, ProjectEvent};
 use studio_ui::ThemeColors;
 
@@ -28,14 +28,7 @@ impl ParamEditor {
             .project()
             .processor(key)
             .map(|config| config.processor.clone());
-        let width = match processor.as_ref().map(|processor| processor.as_str()) {
-            Some(PRISM_ID) => prism::DIALOG_WIDTH,
-            processor => dialog_width(
-                processor
-                    .and_then(layout_spec)
-                    .map_or(LayoutWidth::Medium, |spec| spec.width),
-            ),
-        };
+        let width = Self::dialog_width(processor.as_ref().map(|processor| processor.as_str()));
         let editor = cx.new(|cx| {
             let mut editor = Self::new(key, cx);
             editor.title = title.into();
@@ -49,7 +42,25 @@ impl ParamEditor {
         });
     }
 
-    pub(crate) fn new(key: ProcessorKey, cx: &mut Context<Self>) -> Self {
+    /// Width of the dialog that shows the editor of `processor`.
+    pub fn dialog_width(processor: Option<&str>) -> f32 {
+        match processor {
+            Some(PRISM_ID) => prism::DIALOG_WIDTH,
+            processor => dialog_width(
+                processor
+                    .and_then(layout_spec)
+                    .map_or(LayoutWidth::Medium, |spec| spec.width),
+            ),
+        }
+    }
+
+    /// Opens tab `tab` of the layout.
+    pub fn show_tab(&mut self, tab: usize) {
+        self.tab = tab;
+    }
+
+    /// The editor of `key`, showing its first tab.
+    pub fn new(key: ProcessorKey, cx: &mut Context<Self>) -> Self {
         let app = AppState::global(cx);
         let (project, engine) = (app.project.clone(), app.engine.clone());
         Self {
@@ -139,6 +150,14 @@ impl Render for ParamEditor {
             PluginError::UnknownProcessor(_) => NOT_INSTALLED.to_owned(),
             error => error.to_string(),
         });
+        // A layout that shows the gain meters itself takes the place of the
+        // row over it.
+        let own_meters = loaded.as_ref().is_some_and(|(params, _)| {
+            self.layout(config.processor.as_str(), params)
+                .has_gain_meters()
+        });
+        let readout =
+            readout.filter(|readout| !(own_meters && matches!(readout, Readout::Gain(_))));
         let window_state = loaded.as_ref().and_then(|(_, window)| *window);
         let bar = self.wrapper_bar(&config, window_state, colors, cx);
         let browser = self.browser_panel(colors, cx);
@@ -188,7 +207,11 @@ impl Render for ParamEditor {
             return column.into_any_element();
         };
         self.keep_refreshing(is_live(&page), cx);
-        let body = self.layout_body(&config, &params, titles, tab, &page, width, colors, cx);
+        let height = (f32::from(window.viewport_size().height) - BODY_MARGIN)
+            .clamp(BODY_MIN_HEIGHT, BODY_MAX_HEIGHT);
+        let body = self.layout_body(
+            &config, &params, titles, tab, &page, width, height, colors, cx,
+        );
         column.child(body).into_any_element()
     }
 }
