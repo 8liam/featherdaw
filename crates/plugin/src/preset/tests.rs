@@ -190,6 +190,7 @@ fn every_built_in_has_the_promised_number_of_presets() {
         (FILAMENT_ID, 10),
         (ATLAS_ID, 16),
         (STUTTER_ID, 8),
+        (SLACKLINE_ID, 8),
     ] {
         let count = presets
             .iter()

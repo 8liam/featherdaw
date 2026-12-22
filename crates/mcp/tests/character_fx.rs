@@ -695,6 +695,44 @@ fn set_stutter_pattern_draws_curves_and_checks_them() {
 }
 
 #[test]
+fn slackline_slots_are_drawn_switched_and_loaded() {
+    // Parameter ids of the time and volume slots.
+    const TIME_SLOT: u32 = 0;
+    const VOLUME_SLOT: u32 = 1;
+
+    let sandbox = Sandbox::new();
+    let mut client = Client::spawn(&sandbox);
+    song(&mut client);
+    let dry = render(&mut client, &sandbox, "dry.wav");
+    let slot = add_effect(&mut client, "openstudio.slackline");
+    let straight = render(&mut client, &sandbox, "straight.wav");
+    assert!(difference(&dry, &straight) < 1.0, "slot 1 changes nothing");
+
+    let drawn = client.call(
+        "set_stutter_pattern",
+        json!({"slot": slot, "pattern": 36, "time": [[0, 1], [1, 0.5]],
+               "volume": [[0, 1], [0.5, 1], [0.5, 0], [1, 0, 0.5]]}),
+    );
+    assert!(drawn["state"]["params"].is_array(), "{drawn}");
+    let unpicked = render(&mut client, &sandbox, "unpicked.wav");
+    assert!(difference(&dry, &unpicked) < 1.0, "slot 36 is not playing");
+    set_param(&mut client, slot, VOLUME_SLOT, 35.0);
+    let gated = render(&mut client, &sandbox, "gated.wav");
+    assert!(difference(&dry, &gated) > 20.0);
+    set_param(&mut client, slot, TIME_SLOT, 35.0);
+    let slowed = render(&mut client, &sandbox, "slowed.wav");
+    assert!(difference(&gated, &slowed) > 20.0);
+
+    let error = client
+        .try_call(
+            "set_stutter_pattern",
+            json!({"slot": slot, "pattern": 37, "time": [[0, 1], [1, 1]]}),
+        )
+        .unwrap_err();
+    assert!(error.contains("outside 1..=36"), "{error}");
+}
+
+#[test]
 fn routed_notes_switch_reelcut_patterns() {
     // Base note 48, so key 63 plays pattern 16.
     const BASE_NOTE: u32 = 5;

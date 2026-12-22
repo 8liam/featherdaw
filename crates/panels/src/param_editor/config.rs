@@ -394,3 +394,62 @@ pub(super) const FRAMES_BACK_ALPHA: f32 = 0.2;
 /// Gap from a frame's end to the position rail, and the marker's side.
 pub(super) const FRAMES_RAIL_GAP: f32 = 0.015;
 pub(super) const FRAMES_MARKER: f32 = 6.0;
+
+// Slackline's curve editor and slot banks.
+pub(super) const CURVE_PLOT_ID: &str = "slackline-curve";
+pub(super) const CURVE_HEIGHT: f32 = 220.0;
+/// Space between the plot's frame and its axes, so end points can be grabbed.
+pub(super) const CURVE_INSET: f32 = 8.0;
+pub(super) const CURVE_POINT: f32 = 8.0;
+/// Side of the handle in the middle of a segment, which bends it.
+pub(super) const CURVE_BEND: f32 = 5.0;
+/// Pixels from a point or a bend handle that grab it.
+pub(super) const CURVE_GRAB: f32 = 8.0;
+/// Narrowest and flattest segments that get a bend handle, in pixels.
+pub(super) const CURVE_BEND_SPAN: f32 = 24.0;
+/// Pixels of a vertical drag from straight to the strongest bend.
+pub(super) const CURVE_BEND_TRAVEL: f32 = 120.0;
+/// Straight pieces a bent segment is drawn with.
+pub(super) const CURVE_BEND_STEPS: usize = 24;
+pub(super) const CURVE_FILL_ALPHA: f32 = 0.18;
+pub(super) const CURVE_PLAYHEAD_DOT: f32 = 8.0;
+/// Lines of the unsnapped grid: beats across, quarters up.
+pub(super) const CURVE_GUIDES: u32 = 4;
+/// Grid choices: label and divisions of the cycle, `None` for off. The
+/// triplet grids sit after the straight ones.
+pub(super) const CURVE_GRIDS: [(&str, Option<u32>); 8] = [
+    ("Off", None),
+    ("1/4", Some(4)),
+    ("1/8", Some(8)),
+    ("1/16", Some(16)),
+    ("1/32", Some(32)),
+    ("1/6", Some(6)),
+    ("1/12", Some(12)),
+    ("1/24", Some(24)),
+];
+/// The grid a new editor snaps to: sixteenths of the cycle.
+pub(super) const CURVE_GRID_DEFAULT: usize = 3;
+pub(super) const CURVE_GRID_ID: &str = "slackline-grid";
+pub(super) const CURVE_SNAP: &str = "Snap";
+pub(super) const CURVE_LANE_ID: &str = "slackline-lane";
+pub(super) const CURVE_TIME: &str = "Time";
+pub(super) const CURVE_VOLUME: &str = "Volume";
+pub(super) const CURVE_RESET_ID: &str = "slackline-reset";
+pub(super) const CURVE_RESET: &str = "Reset slot";
+pub(super) const CURVE_RESET_TOOLTIP: &str = "Put this slot's factory curve back";
+pub(super) const CURVE_TIME_HINT: &str = "Top is live, bottom is one cycle ago. Flat plays at \
+     normal speed, falling slows down or reverses, a step down repeats.";
+pub(super) const CURVE_VOLUME_HINT: &str = "Top is full volume, bottom is silence.";
+pub(super) const CURVE_HINT: &str = "Click to add a point and drag to move it. Drag a square to \
+     bend a line. Alt-click removes a point or a bend.";
+pub(super) const SLOT_CELL_ID: &str = "slackline-slot";
+pub(super) const SLOT_COLUMNS: u16 = 18;
+pub(super) const SLOT_CELL_HEIGHT: f32 = 40.0;
+/// Line height of a slot's number, above its picture.
+pub(super) const SLOT_NUMBER_LINE: f32 = 13.0;
+pub(super) const SLOT_INSET: f32 = 3.0;
+
+/// Name of slot `index` (from 0) for screen readers.
+pub(super) fn slot_label(lane: &str, index: usize) -> String {
+    format!("{lane} slot {}", index + 1)
+}

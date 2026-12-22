@@ -19,6 +19,9 @@ mod preset_filter;
 mod presets;
 mod prism;
 mod readout;
+mod slackline_view;
+#[cfg(test)]
+mod slackline_view_tests;
 mod slicer_view;
 #[cfg(test)]
 mod slicer_view_tests;

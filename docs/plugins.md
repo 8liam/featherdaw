@@ -118,7 +118,7 @@ Offline export builds fresh instances with `studio_project::compile_offline_host
 
 ## Built-ins
 
-`builtin::factories()` registers 66 processors: 22 instruments and 44 effects. The id is what a project saves and what `add_instrument_channel` and `add_effect` take. `get_processor_params` lists every parameter with its id, range, unit and choices; parameters are set by name or id with `set_processor_param`. Parameter counts grow as processors gain features, so treat `get_processor_params` as the source of truth.
+`builtin::factories()` registers 67 processors: 22 instruments and 45 effects. The id is what a project saves and what `add_instrument_channel` and `add_effect` take. `get_processor_params` lists every parameter with its id, range, unit and choices; parameters are set by name or id with `set_processor_param`. Parameter counts grow as processors gain features, so treat `get_processor_params` as the source of truth.
 
 | Id | Name | Kind | Parameters |
 | --- | --- | --- | --- |
@@ -180,6 +180,7 @@ Offline export builds fresh instances with `studio_project::compile_offline_host
 | `openstudio.stereo` | Stereo | effect | 15 |
 | `openstudio.shift` | Shift | effect | 129 |
 | `openstudio.stutter` | Reelcut | effect | 9 |
+| `openstudio.slackline` | Slackline | effect | 14 |
 | `openstudio.multiband` | Multiband Dynamics | effect | 68 |
 | `openstudio.trisquash` | Tri-Squash | effect | 22 |
 | `openstudio.maximizer` | Loudness Maximizer | effect | 3 |
@@ -280,6 +281,57 @@ The controller reports each modulator band's level through `Controller::spectrum
 Length sets the cycle (1/2, 1, 2 or 4 bars). The read delay is `(x - y)` times the cycle, capped at one bar, and the history buffer holds 8 seconds (one 4/4 bar at 30 BPM). It is allocated in `prepare` at the session rate, so tempo changes never allocate; slower bars read at most 8 seconds back. Trigger on Bar follows `position_beats` at each block where the song moved, so cycles start on bars; Free restarts the cycle when playback starts and then runs on its own. Pattern is a choice parameter, so automation switches patterns. MIDI notes switch them too, like FL's Gross Beat: Reelcut reads notes, so a channel's `note_target` on its track sends them in on their own frames. Base note (MIDI key 0 to 112, default 60) plays pattern 1 and each key above it the next one; keys outside those sixteen are ignored. The newest held key plays, a release falls back to the next newest, and with none held the Pattern parameter's slot plays, so a slot with no notes routed behaves as before. Hold set to Restart starts the cycle on the note's frame, where Follow keeps it on the song or free clock. Latch keeps the last pattern after its release until all notes off (stop or panic). Velocity mix scales Mix by the note's velocity. Every change of the playing pattern, by note or parameter, crossfades from the note's frame over Smooth or at least 2 ms, with the old head keeping its gain and mix, so a switch never clicks even with Smooth at 0. Smooth (0 to 20 ms) sets both the crossfade when the read position jumps more than 8 frames and a linear volume slew, so a full-range gate step takes that long. Non-finite input samples are written as zero, and bad tempo, meter and position values fall back to 120 BPM in 4/4.
 
 An empty blob loads the factory bank, so a project saved before an edit, or a new instance, sounds the same. The bank saves as JSON with a version field. Missing patterns come from the factory bank, and points are clamped, sorted and capped on load. Slots 1 to 8 are Half-time, Triplet stutter, Tape stop, Reverse tail, Gate 1-16, Quarter repeat, Build roll and Beat pump; slots 9 to 16 play straight, and new instances start on slot 9. Eight presets under `Effects/Reelcut/` pick those slots. The editor shows the selected pattern's two curves with a playhead from the controller's `Readout::Gain`. A click adds or moves a point and an Alt-click removes one; each click is one undoable `Edit::SetProcessor`. `set_stutter_pattern` draws a pattern over MCP. In a release build on an Apple Silicon Mac, Reelcut renders a minute of stereo audio in 0.054 s, about 1,100 times real time or 19 ns a frame (`stutter_cpu_benchmark`, ignored by default).
+
+## Slackline
+
+`openstudio.slackline` (Slackline) runs a time and a volume envelope over one tempo-synced cycle: half-time, tape stops, stutters, scratches, gates and pumps. Each envelope has its own bank of 36 slots, picked by the Time slot and Volume slot parameters, by automation or by MIDI notes.
+
+Reelcut is not extended to do this because its saved shape does not fit. Automation stores its Pattern choice as a share of the range, so 36 patterns instead of 16 would move every switch in a saved envelope. Its volume and time curves also share one pattern number, keys past its sixteenth are ignored today, and its time curve is capped at one bar.
+
+A curve is 2 to 64 `[x, y, tension]` points, with `x` never falling (equal `x` makes a step). The tension, -1 to 1, bends the segment that ends at its point into `t^(2^(3 * tension))`: positive starts slow, negative starts fast. The volume curve is the gain. The time curve is how live playback is: 1 is live and 0 is one cycle ago. A flat line plays at normal speed, a line falling by half over a cycle plays at half speed, one falling by a whole cycle stands still, a steeper one reverses, a rising one speeds up, and a step down repeats. On the grid, a staircase is a stutter.
+
+Length sets the cycle (1/2, 1, 2 or 4 bars). The record buffer holds 24 seconds, which is four 4/4 bars at 40 BPM; slower songs read at most 24 seconds back. It is allocated in `prepare`, and a reset only forgets how much was recorded, so clearing it costs nothing on the audio thread. Read positions are `f64` and fractional reads use a cubic through four frames, so a 1 kHz tone at half speed over four bars keeps every other sound below -60 dB. With the time curve at 1 and the volume at 1 the output is bit-identical to the input, and latency is always 0.
+
+A jump of the read position leaves the old read head fading out under the new one over Crossfade (0 to 50 ms). Up to eight heads fade at once and their shares always add up to one, so a switch in the middle of a fade does not click either. Attack and Release set how long the volume takes to rise and fall over its full range. A change of slot, curve, Length or Volume mix takes at least 3 ms even with all three at 0. Time mix blends the shifted signal with the live one, and Volume mix sets how deep the volume envelope cuts.
+
+Slackline reads notes, so a channel's `note_target` on its track switches slots on the notes' own frames. Time key (default 48) plays time slot 1 and each key above it the next slot; Volume key (default 12) does the same for the volume slots, so the two default ranges sit side by side. Each envelope follows its own newest held key, and with none held its slot parameter. Hold set to Restart starts that envelope's cycle on the note. Latch keeps the last key after its release until all notes off. Velocity mix scales Time mix or Volume mix by the key's velocity. Trigger works as in Reelcut.
+
+The blob is JSON and holds only the slots that differ from the factory bank, so an empty blob is the factory bank and its curves can never change. `Controller::load_blob` hands an edited curve to the running processor through a sequence lock per slot, so drawing during playback keeps the record buffer; `ProcessorHost` creates the processor again when a controller returns false. The editor shows the picked slot with a playhead from `Readout::Slots` and all 36 slots as thumbnails, with a ring on the one playing. A click adds a point, a drag moves it on the grid, dragging the square in the middle of a segment bends it, and an Alt-click removes a point or a bend. Each drag is one undo step. `set_stutter_pattern` draws a slot over MCP. A frame costs 37 to 52 ns in a release build on Apple silicon (`slackline_cpu_benchmark`, ignored by default). Eight presets live under `Effects/Slackline/`.
+
+The factory slots. Slots 31 to 36 are straight and full, to draw on:
+
+| Slot | Time | Volume |
+| --- | --- | --- |
+| 1 | Straight | Full |
+| 2 | Half-time | Pump |
+| 3 | Half-time, twice | 808 pump |
+| 4 | Two-thirds speed | Pump on 1 and 3 |
+| 5 | Quarter speed | Pump 3-3-2 |
+| 6 | Tape stop | Gate sixteenths |
+| 7 | Tape stop, second half | Trance gate |
+| 8 | Tape stop, last beat | Trance gate, syncopated |
+| 9 | Vinyl brake | Gate eighths |
+| 10 | Vinyl brake, last beat | Gate off-beats |
+| 11 | Spin up | Gate triplets |
+| 12 | Reverse halves | Gate quarters |
+| 13 | Reverse tail | Fade in |
+| 14 | Reverse last beat | Fade out |
+| 15 | Reverse beats | Swell |
+| 16 | Repeat halves | Swell tail |
+| 17 | Repeat quarters | Swell halves |
+| 18 | Repeat eighths | Swell beats |
+| 19 | Triplet stutter | Stop tail |
+| 20 | Triplet stutter, half bar | Cut last eighth |
+| 21 | Sixteenth stutter | Cut last beat |
+| 22 | Thirty-second roll, last beat | Cut second half |
+| 23 | Build roll | Tremolo quarters |
+| 24 | 3-3-2 chop | Tremolo eighths |
+| 25 | Scratch | Tremolo triplets |
+| 26 | Scratch, long and short | Plucks eighths |
+| 27 | Scratch, second half | Plucks sixteenths |
+| 28 | Double time | Scratch cuts |
+| 29 | An eighth late | Transformer |
+| 30 | Warble | Build |
 
 ## Grit
 

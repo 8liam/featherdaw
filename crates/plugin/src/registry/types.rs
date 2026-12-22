@@ -55,6 +55,14 @@ pub trait Controller {
         Some(StateBlob::default())
     }
 
+    /// Applies a changed blob to the running processor, so an edit does not
+    /// need a new instance that starts from silence. Returns false when it
+    /// cannot, and the host creates the processor again.
+    fn load_blob(&mut self, blob: &StateBlob) -> bool {
+        let _ = blob;
+        false
+    }
+
     /// The live spectrum of the processor's output, for an analyzer behind
     /// its editor curve: points with `x` (log frequency) and `y` (level) in 0
     /// to 1. `None` for processors without one.
@@ -167,6 +175,26 @@ pub enum Readout {
     /// Gain meters of a dynamics or volume-shaping effect, and where its
     /// drawn cycle is playing.
     Gain(GainReadout),
+    /// Where each envelope of a slot-switching effect plays.
+    Slots(SlotReadout),
+}
+
+/// The playing slot of a time and a volume envelope.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SlotReadout {
+    /// The time envelope.
+    pub time: SlotPlay,
+    /// The volume envelope.
+    pub volume: SlotPlay,
+}
+
+/// One envelope's playing slot.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SlotPlay {
+    /// Slot, from 0.
+    pub slot: usize,
+    /// Where the playhead sits in the cycle, 0 to 1.
+    pub phase: f32,
 }
 
 /// A pitch corrector's view of its input.

@@ -28,6 +28,7 @@ mod randomize;
 #[cfg(test)]
 mod randomize_tests;
 mod reverb_pack;
+mod slackline;
 mod stack;
 mod stepbass;
 mod strand;

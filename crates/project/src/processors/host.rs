@@ -214,6 +214,16 @@ impl ProcessorHost {
                 }
                 // Only the process changes, so the state carries over.
                 live.reinstall();
+            } else if live.config.processor == config.processor
+                && live.sandboxed == sandboxed
+                && live
+                    .controller
+                    .as_mut()
+                    .is_some_and(|controller| controller.load_blob(&config.state.blob))
+            {
+                live.config.state.blob.clone_from(&config.state.blob);
+                send_params(live, &config.state, commands);
+                return;
             }
         } else {
             let Some(slot) = self.free.pop_front() else {

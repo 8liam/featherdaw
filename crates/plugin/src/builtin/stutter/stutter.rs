@@ -9,7 +9,9 @@ use std::sync::Arc;
 
 use super::config::*;
 use super::patterns::StutterPatterns;
-use crate::builtin::dsp::{DelayLine, GainTap, ms_to_frames};
+use crate::builtin::dsp::{
+    CycleClock, DelayLine, GainTap, HeldNotes, cycle_phase, finite, ms_to_frames, positive_or,
+};
 use crate::builtin::effect::{
     DEFAULT_SAMPLE_RATE, Effect, EffectProcessor, VENDOR, ms_linear_param, percent_param,
     stepped_param, toggle_param,
@@ -130,46 +132,6 @@ fn shape(points: &[[f32; 2]]) -> Shape {
     shape
 }
 
-/// MIDI notes held now with their velocities, oldest first. Fixed size, so
-/// it never allocates.
-#[derive(Debug, Clone, Copy, Default)]
-struct HeldNotes {
-    notes: [(u8, f32); MAX_HELD],
-    count: usize,
-}
-
-impl HeldNotes {
-    /// Holds `key` as the newest note. A full list drops its oldest.
-    fn press(&mut self, key: u8, velocity: f32) {
-        self.release(key);
-        if self.count == MAX_HELD {
-            self.notes.copy_within(1.., 0);
-            self.count -= 1;
-        }
-        self.notes[self.count] = (key, velocity);
-        self.count += 1;
-    }
-
-    fn release(&mut self, key: u8) {
-        if let Some(at) = self.notes[..self.count]
-            .iter()
-            .position(|(held, _)| *held == key)
-        {
-            self.notes.copy_within(at + 1..self.count, at);
-            self.count -= 1;
-        }
-    }
-
-    fn clear(&mut self) {
-        self.count = 0;
-    }
-
-    /// Newest first.
-    fn newest(&self) -> impl Iterator<Item = (u8, f32)> + '_ {
-        self.notes[..self.count].iter().rev().copied()
-    }
-}
-
 /// What plays: a pattern slot and the share of the mix it gets.
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Playing {
@@ -205,10 +167,7 @@ pub(super) struct Stutter {
     crossfade: usize,
     lanes: Box<[Lanes; PATTERN_COUNT]>,
     lines: [DelayLine; CHANNELS],
-    /// Cycle position in beats of the frame being rendered.
-    beat: f64,
-    last_position: f64,
-    was_playing: bool,
+    clock: CycleClock,
     /// Read delay of the last frame, in frames.
     delay: f64,
     /// Delay of the read head being faded out.
@@ -259,9 +218,7 @@ impl Stutter {
             crossfade: 0,
             lanes,
             lines: [DelayLine::default(), DelayLine::default()],
-            beat: 0.0,
-            last_position: 0.0,
-            was_playing: false,
+            clock: CycleClock::default(),
             delay: 0.0,
             old_delay: 0.0,
             old_gain: None,
@@ -333,54 +290,15 @@ impl Stutter {
             self.playing = playing;
             self.switched = true;
         }
-        if self.held.count == 0 && !(self.latch && self.latched.is_some()) {
+        if self.held.is_empty() && !(self.latch && self.latched.is_some()) {
             self.origin = 0.0;
         }
-    }
-
-    /// Bar mode follows the host clock at block starts and free-runs while
-    /// stopped; free mode restarts when playback starts.
-    fn sync(&mut self, transport: &TransportInfo) {
-        let position = transport.position_beats;
-        if !position.is_finite() {
-            return;
-        }
-        let started = transport.playing && !self.was_playing;
-        if self.trigger == TRIGGER_FREE {
-            if started {
-                self.beat = 0.0;
-            }
-        } else if transport.playing && (position != self.last_position || started) {
-            self.beat = position;
-        }
-        self.last_position = position;
-        self.was_playing = transport.playing;
     }
 
     /// The sample `delay` frames before the newest one on `channel`.
     fn read(&self, channel: usize, delay: f64) -> f32 {
         self.lines[channel].read_frac((delay + 1.0) as f32)
     }
-}
-
-/// The whole-cycle phase of `beat`, 0 to 1.
-fn phase(beat: f64, cycle_beats: f64) -> f32 {
-    (beat / cycle_beats).rem_euclid(1.0) as f32
-}
-
-/// `value`, or `fallback` when it is not a usable positive number.
-fn positive_or(value: f64, fallback: f64) -> f64 {
-    if value.is_finite() && value > 0.0 {
-        value
-    } else {
-        fallback
-    }
-}
-
-/// Zero for samples that are not finite, so one bad sample cannot poison
-/// the history buffer.
-fn finite(sample: f32) -> f32 {
-    if sample.is_finite() { sample } else { 0.0 }
 }
 
 impl Effect for Stutter {
@@ -395,9 +313,7 @@ impl Effect for Stutter {
 
     fn reset(&mut self) {
         self.lines.iter_mut().for_each(DelayLine::clear);
-        self.beat = 0.0;
-        self.last_position = 0.0;
-        self.was_playing = false;
+        self.clock = CycleClock::default();
         self.delay = 0.0;
         self.old_delay = 0.0;
         self.old_gain = None;
@@ -461,7 +377,7 @@ impl Effect for Stutter {
                     if self.hold == HOLD_RESTART {
                         // The cycle starts on this frame, and a crossfade
                         // covers the jump even when the slot stays.
-                        self.origin = self.beat;
+                        self.origin = self.clock.beat;
                         self.switched = true;
                     }
                 }
@@ -491,7 +407,7 @@ impl Effect for Stutter {
             out_right.copy_from_slice(in_right);
             return;
         }
-        self.sync(transport);
+        self.clock.sync(transport, self.trigger == TRIGGER_FREE);
         let tempo = positive_or(transport.tempo, FALLBACK_TEMPO);
         let beats_per_bar = f64::from(if transport.beats_per_bar > 0 {
             transport.beats_per_bar
@@ -511,7 +427,7 @@ impl Effect for Stutter {
             self.lines[0].push(left);
             self.lines[1].push(right);
 
-            let x = phase(self.beat - self.origin, cycle_beats);
+            let x = cycle_phase(self.clock.beat - self.origin, cycle_beats) as f32;
             let (y, target) = {
                 let lanes = self.lanes();
                 (lanes.time.value(x, 0.0), lanes.volume.value(x, 0.0))
@@ -561,9 +477,10 @@ impl Effect for Stutter {
                 }
             }
             [out_left[frame], out_right[frame]] = out;
-            self.beat += beats_per_frame;
+            self.clock.beat += beats_per_frame;
         }
-        self.tap
-            .set_cycle(Some(phase(self.beat - self.origin, cycle_beats)));
+        self.tap.set_cycle(Some(
+            cycle_phase(self.clock.beat - self.origin, cycle_beats) as f32,
+        ));
     }
 }

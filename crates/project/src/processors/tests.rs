@@ -402,3 +402,34 @@ fn a_deferring_host_keeps_the_old_sound_until_the_file_is_analyzed() {
     assert_eq!(summary(&host.sync(&project)), ["install 0"]);
     assert!(host.take_pending().is_empty());
 }
+
+#[test]
+fn a_changed_curve_reaches_the_running_instance() {
+    use builtin::slackline::{Lane, SlacklineBank};
+    let mut project = Project::new_default();
+    let slot = project.allocate_effect_slot_id();
+    let key = ProcessorKey::Effect(slot);
+    project.mixer.tracks[1].effects.push(EffectSlot::new(
+        slot,
+        ProcessorConfig::new(ProcessorId::new(builtin::SLACKLINE_ID)),
+    ));
+    let mut host = host();
+    assert_eq!(summary(&host.sync(&project)), ["install 0"]);
+
+    let mut bank = SlacklineBank::factory();
+    assert!(bank.set(Lane::Time, 4, vec![[0.0, 1.0, 0.0], [1.0, 0.0, 0.0]]));
+    let config = project.processor_mut(key).unwrap();
+    config.state.blob = bank.to_blob();
+    config.state.set_param(ParamId(0), Some(4.0));
+    assert_eq!(summary(&host.sync(&project)), ["param 0 0 4"]);
+    assert!(host.sync(&project).is_empty());
+    // Saving finds nothing new to capture.
+    let before = project.clone();
+    host.capture_blobs(&mut project);
+    assert_eq!(project, before);
+
+    // A blob it cannot read goes the old way and leaves the slot silent.
+    project.processor_mut(key).unwrap().state.blob = StateBlob(b"no".to_vec());
+    assert_eq!(summary(&host.sync(&project)), ["remove 0"]);
+    assert!(host.error(key).is_some());
+}

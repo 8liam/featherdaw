@@ -29,7 +29,7 @@ fn hand_written_layouts_resolve_without_issues() {
         let again: Vec<ParamId> = resolve(&spec, params).0.params().collect();
         assert_eq!(placed, again, "{id}");
     }
-    assert_eq!(written, 66);
+    assert_eq!(written, 67);
 }
 
 #[test]
@@ -321,7 +321,15 @@ fn every_effect_has_a_picture_or_live_display() {
         let shown = displays(&layout);
         // The visualizers draw their own live display above the layout.
         let visual = instance.controller.visual_tap().is_some();
-        assert!(visual || !shown.is_empty(), "{id} shows no picture");
+        // Slackline's editor draws the playing curves from this readout.
+        let curves = matches!(
+            instance.controller.readout(),
+            Some(crate::registry::Readout::Slots(_))
+        );
+        assert!(
+            visual || curves || !shown.is_empty(),
+            "{id} shows no picture"
+        );
         let wants_meters = shown.iter().any(|d| matches!(d, Display::Meters(_)));
         assert_eq!(
             wants_meters,
