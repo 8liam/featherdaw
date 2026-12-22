@@ -103,7 +103,7 @@ const LIVE: &[VariantSpec] = &[
     (
         "dump_score_log",
         "dump_score_log",
-        "Write the notes played on the app's MIDI inputs into the current pattern for the selected          channel, like FL's Tools > Dump score log to selected pattern. The app keeps the last 30          minutes; minutes limits how far back to look. The first note lands on the pattern start,          timed at the song tempo. Returns the pattern, channel and note count (0 when nothing was          played).",
+        "Write the notes played on the app's MIDI inputs into the current pattern for the selected channel, like FL's Tools > Dump score log to selected pattern. The app keeps the last 30 minutes; minutes limits how far back to look. The first note lands on the pattern start, timed at the song tempo. Returns the pattern, channel and note count (0 when nothing was played).",
         Effect::Edit,
     ),
     (
