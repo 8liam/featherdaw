@@ -432,6 +432,20 @@ fn rack_commands_change_the_live_project(cx: &mut TestAppContext) {
             ),
             request(
                 10,
+                RequestPayload::Command(Command::RenameChannelGroup {
+                    group: "Drums".into(),
+                    name: Some("Beats".into()),
+                }),
+            ),
+            request(
+                11,
+                RequestPayload::Command(Command::SetChannel {
+                    channel: source,
+                    setting: studio_control::ChannelSetting::LoopBeats(2),
+                }),
+            ),
+            request(
+                12,
                 RequestPayload::Command(Command::SetMpe {
                     mode: Some(studio_control::MpeModeSpec::Lower),
                     members: None,
@@ -464,8 +478,8 @@ fn rack_commands_change_the_live_project(cx: &mut TestAppContext) {
             "fill starts at the offset and the shift moves it one step"
         );
         let channel = project.channel(source).unwrap();
-        assert_eq!(channel.loop_steps, Some(6));
-        assert_eq!(channel.group.as_deref(), Some("Drums"));
+        assert_eq!(channel.loop_steps, Some(8));
+        assert_eq!(channel.group.as_deref(), Some("Beats"));
         assert_eq!(project.channels[0].id, copy);
         assert_eq!(project.channels[1].id, source);
         assert_ne!(project.channels[1].mixer_track.0, 0);
