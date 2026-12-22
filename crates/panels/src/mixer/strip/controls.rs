@@ -39,6 +39,8 @@ pub(super) fn volume(
     let release = strip.clone();
     Fader::new("fader", volume / MAX_GAIN)
         .selected(selected)
+        .label(VOLUME_LABEL)
+        .value_text(|value| format_db(value * MAX_GAIN).into())
         .default_value(DEFAULT_MIXER_VOLUME / MAX_GAIN)
         .context_action(automate(index, MixerAutomation::Volume))
         .context_action(link(index, MixerAutomation::Volume))

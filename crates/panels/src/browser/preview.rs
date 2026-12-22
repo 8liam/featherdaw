@@ -65,6 +65,7 @@ impl Browser {
             heading = heading.child(Self::favorite_button(
                 preview.path.clone(),
                 self.is_favorite(&preview.path),
+                true,
                 cx,
             ));
         }

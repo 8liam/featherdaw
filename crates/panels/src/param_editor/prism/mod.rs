@@ -129,6 +129,7 @@ impl ParamEditor {
                             title,
                             page == selected,
                             PAGE_TAB_WIDTH,
+                            view.theme,
                         )
                         .h(px(TAB_HEIGHT))
                         .on_click(cx.listener(move |this, _, _, cx| {
@@ -140,7 +141,8 @@ impl ParamEditor {
         let preset = row()
             .items_center()
             .child(
-                button(PREVIOUS_ID, PREVIOUS, false, ROUTE_WIDTH)
+                button(PREVIOUS_ID, PREVIOUS, false, ROUTE_WIDTH, view.theme)
+                    .aria_label(super::config::PREVIOUS_TOOLTIP)
                     .on_click(cx.listener(|this, _, _, cx| this.step(-1, cx))),
             )
             .child(
@@ -157,7 +159,8 @@ impl ParamEditor {
                     .child(self.preset_label(view.config)),
             )
             .child(
-                button(NEXT_ID, NEXT, false, ROUTE_WIDTH)
+                button(NEXT_ID, NEXT, false, ROUTE_WIDTH, view.theme)
+                    .aria_label(super::config::NEXT_TOOLTIP)
                     .on_click(cx.listener(|this, _, _, cx| this.step(1, cx))),
             );
         div()

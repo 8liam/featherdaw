@@ -31,6 +31,25 @@ pub(super) fn contrast(a: Hsla, b: Hsla) -> f32 {
     (a.max(b) + CONTRAST_FLARE) / (a.min(b) + CONTRAST_FLARE)
 }
 
+/// `ink`, darkened on a light `face` or lightened on a dark one until
+/// lines in it read at the WCAG graphic contrast. Unchanged when it
+/// already does.
+pub(super) fn legible_on(ink: Hsla, face: Hsla) -> Hsla {
+    let toward = if luminance(face) > luminance(ink) {
+        -LIGHTNESS_STEP
+    } else {
+        LIGHTNESS_STEP
+    };
+    let mut color = ink;
+    for _ in 0..LIGHTNESS_STEPS {
+        if contrast(color, face) >= GRAPHIC_CONTRAST {
+            break;
+        }
+        color.l = (color.l + toward).clamp(0.0, 1.0);
+    }
+    color
+}
+
 impl ThemeColors {
     /// The ink, `clip_ink` or its inverse, that reads best on the opaque
     /// color `face`. For text and notes over project colors, which are user
@@ -43,31 +62,12 @@ impl ThemeColors {
         }
     }
 
-    /// `ink`, darkened on a light `face` or lightened on a dark one until
-    /// lines in it read at the WCAG graphic contrast. Unchanged when it
-    /// already does.
-    pub fn legible_on(&self, ink: Hsla, face: Hsla) -> Hsla {
-        let toward = if luminance(face) > luminance(ink) {
-            -LIGHTNESS_STEP
-        } else {
-            LIGHTNESS_STEP
-        };
-        let mut color = ink;
-        for _ in 0..LIGHTNESS_STEPS {
-            if contrast(color, face) >= GRAPHIC_CONTRAST {
-                break;
-            }
-            color.l = (color.l + toward).clamp(0.0, 1.0);
-        }
-        color
-    }
-
     /// These colors with the accent and playhead legible on the background,
     /// for curves, samples and steps drawn there.
     pub fn for_pictures(self) -> Self {
         Self {
-            accent: self.legible_on(self.accent, self.background),
-            playhead: self.legible_on(self.playhead, self.background),
+            accent: legible_on(self.accent, self.background),
+            playhead: legible_on(self.playhead, self.background),
             ..self
         }
     }

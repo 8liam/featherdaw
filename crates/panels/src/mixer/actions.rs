@@ -7,6 +7,8 @@ use super::config::BINDING_CONTEXT;
 gpui::actions!(
     mixer,
     [
+        SelectPreviousTrack,
+        SelectNextTrack,
         SoloTrack,
         RenameTrack,
         LinkChannels,
@@ -20,6 +22,8 @@ gpui::actions!(
 pub fn key_bindings() -> Vec<KeyBinding> {
     let context = Some(BINDING_CONTEXT);
     vec![
+        KeyBinding::new("left", SelectPreviousTrack, context),
+        KeyBinding::new("right", SelectNextTrack, context),
         KeyBinding::new("s", SoloTrack, context),
         KeyBinding::new("f2", RenameTrack, context),
         KeyBinding::new(studio_ui::primary_shortcut!("l"), LinkChannels, context),

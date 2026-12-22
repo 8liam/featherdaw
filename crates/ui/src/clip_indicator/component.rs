@@ -2,8 +2,8 @@
 
 use crate::TooltipExt as _;
 use gpui::{
-    App, InteractiveElement as _, IntoElement, MouseButton, RenderOnce, Styled as _, Window, div,
-    px,
+    App, InteractiveElement as _, IntoElement, MouseButton, RenderOnce,
+    StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 
 use super::config::{HEIGHT, RADIUS};
@@ -27,13 +27,10 @@ impl RenderOnce for ClipIndicator {
             element = element.tip(tooltip.clone());
         }
         if let Some(reset) = self.on_reset {
-            element =
-                element
-                    .cursor_pointer()
-                    .on_mouse_down(MouseButton::Left, move |_, window, cx| {
-                        cx.stop_propagation();
-                        reset(window, cx);
-                    });
+            element = element
+                .cursor_pointer()
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .on_click(move |_, window, cx| reset(window, cx));
         }
         element
     }

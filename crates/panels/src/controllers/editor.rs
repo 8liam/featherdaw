@@ -3,7 +3,6 @@
 
 use gpui::component::Sizable as _;
 use gpui::component::WindowExt as _;
-use gpui::component::button::Button;
 use gpui::component::input::{Input, InputEvent, InputState};
 use gpui::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui::{
@@ -301,7 +300,7 @@ fn lfo_section(id: ControllerId, lfo: Lfo, muted: Hsla) -> AnyElement {
         .iter()
         .position(|(shape, _)| *shape == lfo.shape)
         .unwrap_or(0);
-    let shape = Button::new("lfo-shape")
+    let shape = studio_ui::button("lfo-shape")
         .xsmall()
         .label(LFO_SHAPES[shape_index].1)
         .on_click(move |_, _, cx| {
@@ -491,7 +490,7 @@ fn envelope_section(
         .into_iter()
         .enumerate()
         .map(|(index, (label, points, sustain))| {
-            Button::new(("envelope-preset", index))
+            studio_ui::button(("envelope-preset", index))
                 .xsmall()
                 .label(label)
                 .on_click(move |_, _, cx| {
@@ -674,7 +673,7 @@ fn links_section(
     muted: Hsla,
 ) -> AnyElement {
     let choices = link_choices(project);
-    let add = Button::new("link-target")
+    let add = studio_ui::button("link-target")
         .xsmall()
         .label(ADD_TARGET)
         .dropdown_caret(true)
@@ -712,14 +711,14 @@ fn links_section(
                     cx,
                 );
             };
-            let output = Button::new(("link-output", index))
+            let output = studio_ui::button(("link-output", index))
                 .xsmall()
                 .label(format!("{OUTPUT_PREFIX} {}", link.output + 1))
                 .on_click(move |_, _, cx| {
                     let next = (link.output + 1) % outputs.max(1);
                     update(|link, value| link.output = value as u8, f32::from(next), cx);
                 });
-            let unlink = Button::new(("link-unlink", index))
+            let unlink = studio_ui::button(("link-unlink", index))
                 .xsmall()
                 .label(UNLINK)
                 .on_click(move |_, _, cx| {
@@ -814,7 +813,7 @@ impl Render for ControllerEditor {
                     .map(|(index, (label, text))| {
                         let entity = cx.entity().downgrade();
                         let input = self.expression.clone();
-                        Button::new(("formula-preset", index))
+                        studio_ui::button(("formula-preset", index))
                             .xsmall()
                             .label(*label)
                             .on_click(move |_, window, cx| {

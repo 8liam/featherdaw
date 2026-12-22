@@ -65,6 +65,7 @@ fn sources(view: &View<'_>, selected: SourceTab, cx: &mut Context<ParamEditor>) 
                 &label,
                 tab == selected,
                 SOURCE_TAB_WIDTH,
+                view.theme,
             )
             .h(px(TAB_HEIGHT))
             .on_click(cx.listener(move |this, _, _, cx| {

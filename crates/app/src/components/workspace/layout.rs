@@ -2,8 +2,8 @@
 
 use gpui::component::resizable::{h_resizable, resizable_panel};
 use gpui::{
-    AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _, Styled as _,
-    div, px,
+    AnyElement, Context, Div, InteractiveElement as _, IntoElement, ParentElement as _,
+    Styled as _, div, px,
 };
 use studio_core::PanelKind;
 use studio_state::{AppState, PanelVisibility};
@@ -37,10 +37,24 @@ impl Workspace {
                         .size(px(self.browser_width))
                         .size_range(px(BROWSER_MIN_WIDTH)..px(BROWSER_MAX_WIDTH))
                         .fixed()
-                        .child(self.browser.clone()),
+                        .child(
+                            Self::focus_on_press(PanelKind::Browser, cx)
+                                .size_full()
+                                .child(self.browser.clone()),
+                        ),
                 )
                 .child(resizable_panel().child(desk)),
         )
+    }
+
+    /// Wraps a panel without a frame of its own. A press on any part of it,
+    /// its buttons too, gives it the focus, as on a floating panel.
+    fn focus_on_press(kind: PanelKind, cx: &Context<Self>) -> Div {
+        div().capture_any_mouse_down(cx.listener(move |this, _, window, cx| {
+            if this.focused_panel(window, cx) != Some(kind) {
+                this.focus_panel(kind, window, cx);
+            }
+        }))
     }
 
     /// The playlist with the floating panels over it.
@@ -61,7 +75,9 @@ impl Workspace {
             .children(panels.is_visible(PanelKind::Playlist).then(|| {
                 // The playlist is the backdrop, not a floating panel, but it
                 // gets the same title bar with its tools.
-                div()
+                Self::focus_on_press(PanelKind::Playlist, cx)
+                    .track_focus(&self.playlist_frame)
+                    .on_any_mouse_down(|_, window, _| window.prevent_default())
                     .size_full()
                     .flex()
                     .flex_col()

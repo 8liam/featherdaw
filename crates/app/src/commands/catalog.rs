@@ -1,7 +1,7 @@
 //! Builds the command list from the menu bar and the keymap, so neither the
 //! palette nor the sheet keeps a list of its own.
 
-use gpui::{Action, KeyBinding, Keymap, Menu, MenuItem, SharedString};
+use gpui::{Action, KeyBinding, Keymap, Menu, MenuItem, SharedString, is_no_action};
 
 use super::config::*;
 use super::keys::{binding_label, canonical_keys};
@@ -146,6 +146,9 @@ pub(crate) fn commands(
     let keymap = Keymap::new(bindings);
     for binding in keymap.bindings() {
         let action = binding.action();
+        if is_no_action(action) {
+            continue;
+        }
         let known = in_menus.contains(&action.name())
             || list.iter().any(|command| command.action.partial_eq(action));
         if !known {
@@ -178,6 +181,9 @@ pub(crate) fn shortcut_groups(menus: &[Menu], bindings: &[KeyBinding]) -> Vec<Sh
         .collect();
     for binding in bindings {
         let action = binding.action();
+        if is_no_action(action) {
+            continue;
+        }
         let (area, label) = listed
             .iter()
             .find(|command| command.action.partial_eq(action))
@@ -208,6 +214,28 @@ pub(crate) fn shortcut_groups(menus: &[Menu], bindings: &[KeyBinding]) -> Vec<Sh
     }
     groups.retain(|group| !group.rows.is_empty());
     groups
+}
+
+/// The rows that contain every word of `query` in their label, keys or area.
+pub(crate) fn matching_shortcuts(groups: &[ShortcutGroup], query: &str) -> Vec<ShortcutGroup> {
+    let query = query.to_lowercase();
+    let words: Vec<&str> = query.split_whitespace().collect();
+    groups
+        .iter()
+        .map(|group| ShortcutGroup {
+            area: group.area.clone(),
+            rows: group
+                .rows
+                .iter()
+                .filter(|row| {
+                    let text = format!("{} {} {}", row.label, row.keys, group.area).to_lowercase();
+                    words.iter().all(|word| text.contains(word))
+                })
+                .cloned()
+                .collect(),
+        })
+        .filter(|group| !group.rows.is_empty())
+        .collect()
 }
 
 #[cfg(test)]
@@ -339,6 +367,9 @@ mod tests {
         let bindings = keymap::key_bindings();
         let groups = shortcut_groups(&menus::bar(&[]), &bindings);
         for binding in &bindings {
+            if is_no_action(binding.action()) {
+                continue;
+            }
             let keys = binding_label(binding);
             let label = listed_label(binding);
             assert!(
@@ -358,6 +389,33 @@ mod tests {
         for area in ["Channel rack", "Playlist", "Piano roll", "Mixer", "Browser"] {
             assert!(areas.contains(&area), "{area} is missing from {areas:?}");
         }
+    }
+
+    #[test]
+    fn the_sheet_is_searched_by_label_key_and_area() {
+        let groups = shortcut_groups(&menus::bar(&[]), &keymap::key_bindings());
+        let found = |query: &str| -> Vec<(SharedString, SharedString)> {
+            matching_shortcuts(&groups, query)
+                .into_iter()
+                .flat_map(|group| {
+                    group
+                        .rows
+                        .into_iter()
+                        .map(move |row| (group.area.clone(), row.label))
+                })
+                .collect()
+        };
+        let mute = ("Channel rack".into(), "Mute channel".into());
+        assert!(found("mute").contains(&mute));
+        assert!(found("RACK mute").contains(&mute));
+        assert!(found("f9").iter().any(|(_, label)| label == "Mixer"));
+        assert!(
+            found("small steps")
+                .iter()
+                .all(|(area, _)| area == "Controls")
+        );
+        assert!(found("no such command").is_empty());
+        assert_eq!(matching_shortcuts(&groups, " "), groups);
     }
 
     fn listed_label(binding: &KeyBinding) -> SharedString {

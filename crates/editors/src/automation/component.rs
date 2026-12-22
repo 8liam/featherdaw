@@ -7,8 +7,8 @@ use std::rc::Rc;
 use gpui::component::WindowExt as _;
 use gpui::{
     App, AppContext as _, Bounds, Context, InteractiveElement as _, IntoElement, KeyDownEvent,
-    MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement as _, Render,
-    Styled as _, Window, canvas, div, px,
+    MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement as _, Render, Role,
+    StatefulInteractiveElement as _, Styled as _, Window, canvas, div, px,
 };
 use studio_core::{
     AutomationField, AutomationId, AutomationPoint, Edit, Tick, TimeSignature, ticks_per_bar,
@@ -54,7 +54,7 @@ impl AutomationEditor {
             cursor: Tick::ZERO,
             clipboard: Vec::new(),
             lfo: LfoTool::default(),
-            focus: cx.focus_handle(),
+            focus: cx.focus_handle().tab_stop(true),
             _subscription: cx.subscribe(&project, |_, _, event, cx| {
                 if !matches!(event, ProjectEvent::Saved) {
                     cx.notify();
@@ -331,6 +331,8 @@ impl Render for AutomationEditor {
         };
         let canvas_area = div()
             .id(CANVAS_ID)
+            .role(Role::Group)
+            .aria_label(CANVAS_NAME)
             .track_focus(&self.focus)
             .h(px(CANVAS_HEIGHT))
             .w_full()

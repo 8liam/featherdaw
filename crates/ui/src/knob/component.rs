@@ -2,8 +2,9 @@
 
 use crate::TooltipExt as _;
 use gpui::{
-    App, InteractiveElement as _, IntoElement, ParentElement as _, RenderOnce, Styled as _, Window,
-    canvas, div, px,
+    App, InteractiveElement as _, IntoElement, ParentElement as _, RenderOnce,
+    StatefulInteractiveElement as _, Styled as _, Window, canvas, div, prelude::FluentBuilder as _,
+    px,
 };
 
 use super::config::COMPACT_DIAMETER;
@@ -28,6 +29,8 @@ impl RenderOnce for Knob {
             state,
             value,
             default: self.default_value,
+            step: self.step,
+            tab_stop: self.tab_stop,
             change: self.on_change,
             commit: self.on_commit,
         };
@@ -43,16 +46,21 @@ impl RenderOnce for Knob {
                 )
                 .size_full(),
             ),
+            cx,
         );
-        let tooltip = self.label.map(|label| match &self.value_text {
-            Some(text) => crate::format::labeled(&label, &text(value)),
-            None => label,
+        let text = self.value_text.map(|text| text(value));
+        let tooltip = self.label.as_ref().map(|label| match &text {
+            Some(text) => crate::format::labeled(label, text),
+            None => label.clone(),
         });
-        let element = if let Some(label) = tooltip.filter(|_| !menu_open.get()) {
-            element.tip(label.clone())
-        } else {
-            element
+        let element = match tooltip.filter(|_| !menu_open.get()) {
+            Some(tooltip) => element.tip(tooltip),
+            None => element,
         };
+        // The name stays the same while the value changes.
+        let element = element
+            .when_some(self.label, |element, label| element.aria_label(label))
+            .when_some(text, |element, text| element.aria_value(text));
         with_context_menu(element, self.context, Some(menu_open))
     }
 }

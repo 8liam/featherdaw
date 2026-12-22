@@ -3,9 +3,9 @@
 use std::rc::Rc;
 
 use gpui::{
-    AnyView, App, ClickEvent, Context, DispatchPhase, EventEmitter, InteractiveElement as _,
-    IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement as _,
-    Render, SharedString, Styled as _, Window, canvas, div, px,
+    AnyView, App, ClickEvent, Context, DispatchPhase, EventEmitter, FocusHandle, Focusable,
+    InteractiveElement as _, IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent,
+    MouseUpEvent, ParentElement as _, Render, SharedString, Styled as _, Window, canvas, div, px,
 };
 use studio_core::PanelGeometry;
 
@@ -24,9 +24,11 @@ impl FloatingPanel {
         title: SharedString,
         content: AnyView,
         geometry: PanelGeometry,
-        _cx: &mut Context<Self>,
+        cx: &mut Context<Self>,
     ) -> Self {
         Self {
+            focus_handle: cx.focus_handle(),
+            tab_order: 0,
             title,
             content,
             geometry,
@@ -58,6 +60,12 @@ impl FloatingPanel {
         cx: &mut Context<Self>,
     ) {
         self.on_menu = Some(Rc::new(handler));
+        cx.notify();
+    }
+
+    /// Places the panel's controls among those of the other panels.
+    pub fn set_tab_order(&mut self, order: isize, cx: &mut Context<Self>) {
+        self.tab_order = order;
         cx.notify();
     }
 
@@ -107,6 +115,13 @@ impl FloatingPanel {
         });
         cx.stop_propagation();
         cx.notify();
+    }
+}
+
+impl Focusable for FloatingPanel {
+    /// Holds the focus of the title bar and the content.
+    fn focus_handle(&self, _: &App) -> FocusHandle {
+        self.focus_handle.clone()
     }
 }
 
@@ -198,6 +213,11 @@ impl Render for FloatingPanel {
             .flex_col()
             .overflow_hidden()
             .occlude()
+            .track_focus(&self.focus_handle)
+            .tab_group()
+            .tab_index(self.tab_order)
+            // The workspace moves the focus into the content.
+            .on_any_mouse_down(|_, window, _| window.prevent_default())
             .capture_any_mouse_down(cx.listener(|_, _, _, cx| cx.emit(FloatingPanelEvent::Focused)))
             .border_1()
             .border_color(colors.border)

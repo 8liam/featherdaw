@@ -4,6 +4,8 @@ use gpui::KeyBinding;
 use studio_state::SettingsTab;
 use studio_state::actions::*;
 
+use studio_ui::control::{FocusNextControl, FocusPreviousControl};
+
 use super::config::*;
 use crate::menus::OpenCommandPalette;
 
@@ -34,6 +36,8 @@ fn command_bindings() -> Vec<KeyBinding> {
         KeyBinding::new(NEXT_EMPTY_PATTERN, NextEmptyPattern, context),
         KeyBinding::new(CLONE_PATTERN, ClonePattern, context),
         KeyBinding::new(COMMAND_PALETTE, OpenCommandPalette, context),
+        KeyBinding::new(NEXT_CONTROL, FocusNextControl, context),
+        KeyBinding::new(PREVIOUS_CONTROL, FocusPreviousControl, context),
         KeyBinding::new(QUIT, Quit, None),
     ]
 }
