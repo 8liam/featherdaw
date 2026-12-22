@@ -31,7 +31,7 @@ studio-compose = { path = "crates/compose" }
 
 gpui = { package = "gpui-kit", version = "=0.13.0", default-features = false, features = ["gpui-pre", "component", "assets", "x11"] }
 async-channel = "=2.5.0"
-midir = "=0.11.0"
+midir = "=0.11.2"
 anyhow = "=1.0.105"
 assert_no_alloc = { version = "=1.1.2", default-features = false }
 blake3 = "=1.8.9"
@@ -49,15 +49,15 @@ objc2-app-kit = { version = "=0.3.2", default-features = false }
 objc2-foundation = { version = "=0.3.2", default-features = false }
 postcard = { version = "=1.2.0", features = ["use-std"] }
 rtrb = "=0.4.1"
-rubato = "=5.1.0"
-serde = { version = "=1.0.229", features = ["derive", "rc"] }
+rubato = "=5.1.1"
+serde = { version = "=1.0.230", features = ["derive", "rc"] }
 serde_json = "=1.0.157"
 smallvec = { version = "=1.16.6", features = ["serde"] }
 symphonia = { version = "=0.6.1", features = ["all-codecs", "all-formats"] }
 tempfile = "=3.27.0"
 thiserror = "=2.0.21"
-tracing = "=0.1.44"
-tracing-subscriber = { version = "=0.3.23", features = ["env-filter"] }
+tracing = "=0.1.45"
+tracing-subscriber = { version = "=0.3.24", features = ["env-filter"] }
 triple_buffer = "=9.0.1"
 vst3 = "=0.3.0"
 libc = "=0.2.191"
@@ -67,8 +67,8 @@ schemars = "=1.2.3"
 studio-control = { path = "crates/control" }
 png = "=0.18.1"
 realfft = "=3.5.1"
-rmcp = { version = "=3.13.0", default-features = false, features = ["server", "transport-io"] }
-tokio = { version = "=1.54.1", features = ["rt-multi-thread", "macros", "io-std", "sync"] }
+rmcp = { version = "=3.14.0", default-features = false, features = ["server", "transport-io"] }
+tokio = { version = "=1.54.2", features = ["rt-multi-thread", "macros", "io-std", "sync"] }
 studio-mixassist = { path = "crates/mixassist" }
 studio-reference = { path = "crates/reference" }
 flacenc = { version = "=0.5.1", default-features = false }
