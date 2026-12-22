@@ -15,15 +15,24 @@ use crate::features::{estimate_tempo, onset_analysis};
 /// of `beats_per_bar` bars, the tempo is nudged so it lasts exactly that
 /// many bars, which keeps a stretched loop from drifting against the grid.
 pub fn loop_tempo(buffer: &SampleBuffer, beats_per_bar: f64, song_bpm: f32) -> Option<f64> {
-    if buffer.sample_rate == 0 || buffer.frames == 0 || beats_per_bar <= 0.0 {
+    mono_tempo(&mono(buffer), buffer.sample_rate, beats_per_bar, song_bpm)
+}
+
+/// `loop_tempo` of samples already averaged to mono.
+pub(crate) fn mono_tempo(
+    samples: &[f32],
+    sample_rate: u32,
+    beats_per_bar: f64,
+    song_bpm: f32,
+) -> Option<f64> {
+    if sample_rate == 0 || samples.is_empty() || beats_per_bar <= 0.0 {
         return None;
     }
-    let secs = buffer.frames as f64 / f64::from(buffer.sample_rate);
+    let secs = samples.len() as f64 / f64::from(sample_rate);
     if secs < TEMPO_MIN_SECS {
         return None;
     }
-    let samples = mono(buffer);
-    let onsets = onset_analysis(&samples, buffer.sample_rate).ok()?;
+    let onsets = onset_analysis(samples, sample_rate).ok()?;
     let bpm = f64::from(
         estimate_tempo(&onsets.envelope, onsets.hop_secs)?
             .folded_toward(song_bpm)

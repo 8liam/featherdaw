@@ -520,7 +520,7 @@ fn slicer_and_pad_commands_change_the_live_project(cx: &mut TestAppContext) {
                 4,
                 RequestPayload::Command(Command::LoadSlicerLoop {
                     channel: slicer,
-                    sample: loop_path.clone(),
+                    sample: Some(loop_path.clone()),
                     slicing: SliceSpec::Grid { slices: 8 },
                 }),
             ),
@@ -529,6 +529,7 @@ fn slicer_and_pad_commands_change_the_live_project(cx: &mut TestAppContext) {
                 RequestPayload::Command(Command::DumpSlices {
                     pattern,
                     channel: slicer,
+                    shuffle: Some(3),
                 }),
             ),
             request(
@@ -547,6 +548,16 @@ fn slicer_and_pad_commands_change_the_live_project(cx: &mut TestAppContext) {
                     sample: loop_path.clone(),
                 }),
             ),
+            request(
+                8,
+                RequestPayload::Command(Command::LoadSlicerLoop {
+                    channel: slicer,
+                    sample: None,
+                    slicing: SliceSpec::Markers {
+                        starts_secs: vec![0.0, 0.25, 0.5],
+                    },
+                }),
+            ),
         ],
         cx,
     );
@@ -556,15 +567,20 @@ fn slicer_and_pad_commands_change_the_live_project(cx: &mut TestAppContext) {
     assert!(matches!(ok(&replies[2]), Response::NotesWritten { notes, .. } if notes.len() == 8));
     assert!(matches!(ok(&replies[3]), Response::Done));
     assert!(matches!(ok(&replies[4]), Response::Done));
+    assert!(
+        matches!(ok(&replies[5]), Response::LoopSliced { starts_secs, .. } if starts_secs == &[0.0, 0.25, 0.5])
+    );
     cx.update(|cx| {
         let project = AppState::global(cx).project.read(cx).project();
         let blob = |id| &project.channel(id).unwrap().processor().unwrap().state.blob;
-        assert_eq!(SlicerLoop::from_blob(blob(slicer)).unwrap().starts.len(), 8);
+        assert_eq!(SlicerLoop::from_blob(blob(slicer)).unwrap().starts.len(), 3);
         let kit = PadKit::from_blob(blob(pads)).unwrap();
         assert_eq!(kit.pad_name(3).as_deref(), Some("Break - 140 BPM.wav"));
         assert_eq!(sample_name(blob(grain)), "Break - 140 BPM.wav");
         let lane = project.pattern(pattern).unwrap().lane(slicer).unwrap();
         assert_eq!(lane.notes.len(), 8);
+        // Shuffled: the keys no longer climb with the notes.
+        assert!(!lane.notes.is_sorted_by_key(|note| note.key));
     });
 }
 

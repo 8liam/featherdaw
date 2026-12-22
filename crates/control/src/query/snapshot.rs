@@ -10,9 +10,11 @@ use studio_core::{
 };
 
 use studio_plugin::ProcessorConfig;
-use studio_plugin::builtin::{ATLAS_ID, AtlasPatch, AtlasState, PRISM_ID, PrismWavetables};
+use studio_plugin::builtin::{
+    ATLAS_ID, AtlasPatch, AtlasState, PRISM_ID, PrismWavetables, SLICER_ID, SlicerLoop,
+};
 
-use super::config::{STEP_OFF, STEP_ON};
+use super::config::{MICROS_PER_SEC, STEP_OFF, STEP_ON};
 use crate::command::{ControllerLinkSpec, LfoShapeSpec, LfoSpec, PointSpec};
 use crate::config::SIGNATURE_SEPARATOR;
 use crate::view::*;
@@ -65,6 +67,7 @@ pub(super) fn snapshot(project: &Project) -> Snapshot {
                 mute_locked: channel.mute_locked,
                 loop_steps: channel.loop_steps,
                 group: channel.group.clone(),
+                slices_secs: channel.processor().map_or_else(Vec::new, slices),
             })
             .collect(),
         patterns: project
@@ -159,6 +162,22 @@ fn source_of(project: &Project, kind: &ChannelKind) -> ChannelSource {
             children: children.clone(),
         },
     }
+}
+
+/// Slice starts of a Loop Slicer in seconds, rounded to a microsecond, which
+/// still names the same frame. Empty for any other processor.
+fn slices(config: &ProcessorConfig) -> Vec<f64> {
+    if config.processor.as_str() != SLICER_ID {
+        return Vec::new();
+    }
+    SlicerLoop::from_blob(&config.state.blob).map_or_else(Vec::new, |layout| {
+        let rate = f64::from(layout.sample_rate);
+        layout
+            .starts
+            .iter()
+            .map(|start| (*start as f64 / rate * MICROS_PER_SEC).round() / MICROS_PER_SEC)
+            .collect()
+    })
 }
 
 /// Layer patch labels of an Atlas, the wavetable file names of Prism's

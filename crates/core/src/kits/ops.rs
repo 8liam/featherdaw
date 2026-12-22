@@ -3,10 +3,12 @@
 use std::path::Path;
 
 use studio_plugin::ProcessorConfig;
-use studio_plugin::builtin::{PADS_ID, PadKit, SLICER_ID, SlicerLoop, slicer_base_key};
+use studio_plugin::builtin::{
+    PADS_ID, PadKit, SLICER_ID, SlicerLoop, move_slice_params, slice_sources, slicer_base_key,
+};
 
 use crate::config::MIDI_KEY_MAX;
-use crate::edit::Edit;
+use crate::edit::{Edit, SplitMix};
 use crate::error::EditError;
 use crate::ids::{ChannelId, PatternId};
 use crate::project::{Note, NoteExpression, ProcessorKey, Project};
@@ -48,6 +50,21 @@ pub fn load_slicer_loop(
     Ok(set_blob(channel, config, layout.blob().0))
 }
 
+/// Cuts the loop already on `channel` at other `starts`, in frames of the
+/// loop file. Per-slice settings follow their audio: see `slice_sources`.
+pub fn set_slice_starts(
+    project: &Project,
+    channel: ChannelId,
+    starts: &[u64],
+) -> Result<Edit, EditError> {
+    let mut config = instrument(project, channel, SLICER_ID)?.clone();
+    let old = SlicerLoop::from_blob(&config.state.blob).ok_or(EditError::NoSlices(channel))?;
+    let new = old.with_starts(starts);
+    let sources = slice_sources(&old.starts, &new.starts);
+    move_slice_params(&mut config.state, &sources);
+    Ok(set_blob(channel, config, new.blob().0))
+}
+
 /// Sets one sample of a Drum Pads pad on `channel`: every layer when `layer`
 /// is `None`, otherwise that velocity layer. Keeps the pad parameters.
 pub fn load_pad_sample(
@@ -66,11 +83,13 @@ pub fn load_pad_sample(
 /// Edits that replace the lane of `channel` in `pattern` with one note per
 /// slice, so the pattern replays the loop at the project tempo. Slice n
 /// plays on base key + n from its start until the next slice starts; slices
-/// past MIDI key 127 are left out.
+/// past MIDI key 127 are left out. With `shuffle` the slices come one after
+/// another in a random order, the same order for the same seed.
 pub fn dump_slices(
     project: &mut Project,
     pattern: PatternId,
     channel: ChannelId,
+    shuffle: Option<u64>,
 ) -> Result<Vec<Edit>, EditError> {
     let config = instrument(project, channel, SLICER_ID)?;
     let layout = SlicerLoop::from_blob(&config.state.blob).ok_or(EditError::NoSlices(channel))?;
@@ -84,17 +103,20 @@ pub fn dump_slices(
         .unwrap_or_default();
     let scale = frames_per_tick(layout.sample_rate, project.tempo);
     let tick = |frame: u64| (frame as f64 / scale).round() as u64;
-    let mut added = Vec::with_capacity(layout.starts.len());
-    for (index, start) in layout.starts.iter().enumerate() {
-        let Some(key) = u8::try_from(index)
-            .ok()
-            .and_then(|index| base.checked_add(index))
-            .filter(|key| *key <= MIDI_KEY_MAX)
-        else {
-            break;
-        };
-        let first = tick(*start);
-        let end = tick(layout.slice_end(index));
+    // Slices with their keys, in play order.
+    let mut order: Vec<(usize, u8)> = (0..layout.starts.len()).zip(base..=MIDI_KEY_MAX).collect();
+    if let Some(seed) = shuffle {
+        let mut random = SplitMix(seed);
+        for last in (1..order.len()).rev() {
+            order.swap(last, random.below(last + 1));
+        }
+    }
+    let mut at = layout.starts.first().copied().unwrap_or_default();
+    let mut added = Vec::with_capacity(order.len());
+    for (index, key) in order {
+        let first = tick(at);
+        at += layout.slice_end(index) - layout.starts[index];
+        let end = tick(at);
         added.push(Note {
             id: project.allocate_note_id(),
             start: Tick(first),

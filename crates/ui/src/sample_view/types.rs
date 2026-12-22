@@ -4,6 +4,8 @@ use std::sync::Arc;
 
 use gpui::{IntoElement, Pixels};
 
+use super::config::INSET;
+
 /// A sample's peak overview with the stretch that plays, a loop mark and a
 /// highlighted region.
 #[derive(IntoElement)]
@@ -14,6 +16,7 @@ pub struct SampleView {
     pub(crate) looped: bool,
     pub(crate) reversed: bool,
     pub(crate) region: Option<[f32; 2]>,
+    pub(crate) markers: Vec<f32>,
     pub(crate) width: Option<Pixels>,
     pub(crate) height: Option<Pixels>,
     /// Grow to the parent's height.
@@ -21,6 +24,9 @@ pub struct SampleView {
 }
 
 impl SampleView {
+    /// Pixels between the view's edge and the picture, on every side.
+    pub const INSET: f32 = INSET;
+
     /// An overview of `peaks`, levels 0 to 1 oldest first.
     pub fn new(peaks: Arc<[f32]>) -> Self {
         Self {
@@ -30,6 +36,7 @@ impl SampleView {
             looped: false,
             reversed: false,
             region: None,
+            markers: Vec::new(),
             width: None,
             height: None,
             fill: false,
@@ -58,6 +65,12 @@ impl SampleView {
     /// Highlights a stretch, as shares of the length.
     pub fn region(mut self, region: Option<[f32; 2]>) -> Self {
         self.region = region;
+        self
+    }
+
+    /// Draws a line at each share of the length, such as a slice start.
+    pub fn markers(mut self, markers: Vec<f32>) -> Self {
+        self.markers = markers;
         self
     }
 

@@ -228,7 +228,7 @@ fn quantize(
 }
 
 /// splitmix64: small, fast and good enough for musical jitter.
-struct SplitMix(u64);
+pub(crate) struct SplitMix(pub(crate) u64);
 
 impl SplitMix {
     const GAMMA: u64 = 0x9E37_79B9_7F4A_7C15;
@@ -242,6 +242,11 @@ impl SplitMix {
         z = (z ^ (z >> 30)).wrapping_mul(Self::MIX_A);
         z = (z ^ (z >> 27)).wrapping_mul(Self::MIX_B);
         z ^ (z >> 31)
+    }
+
+    /// Uniform in 0 up to but not including `limit`, which is above 0.
+    pub(crate) fn below(&mut self, limit: usize) -> usize {
+        ((u128::from(self.next()) * limit as u128) >> u64::BITS) as usize
     }
 
     /// Uniform in -1.0 to 1.0.

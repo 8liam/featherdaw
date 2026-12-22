@@ -552,7 +552,9 @@ const KITS: &[VariantSpec] = &[
         "load_slicer_loop",
         "Load an audio file into a Loop Slicer channel (add_instrument_channel with processor \
          openstudio.slicer) and cut it into slices: one per transient (slicing {mode: onsets}, the \
-         default) or equal parts ({mode: grid, slices: 1 to 64}). Slice n plays on the base key \
+         default), equal parts ({mode: grid, slices: 1 to 64}), every n beats ({mode: beats, beats}) \
+         or at your own markers ({mode: markers, starts_secs}). Omit sample to cut the loaded loop \
+         again; its markers are slices_secs in project_snapshot. Slice n plays on the base key \
          (parameter 0, default 60) + n. Returns each slice start in seconds.",
         Effect::Edit,
     ),
@@ -596,7 +598,8 @@ const KITS: &[VariantSpec] = &[
         "dump_slices",
         "dump_slices",
         "Replace a Loop Slicer channel's notes in a pattern with one note per slice, at the slice \
-         starts converted to ticks at the current tempo, so the pattern replays the loop.",
+         starts converted to ticks at the current tempo, so the pattern replays the loop. shuffle \
+         (a seed) plays the slices in a random order.",
         Effect::Edit,
     ),
     (

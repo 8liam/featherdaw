@@ -106,6 +106,7 @@ impl ProcessorFactory for PadsFactory {
             controller: Box::new(BlobController {
                 params,
                 blob: state.blob.clone(),
+                overview: None,
             }),
         })
     }
