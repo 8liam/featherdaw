@@ -83,6 +83,8 @@ impl Processor for AuProcessor {
                 }
                 EventKind::NoteOn(note) => self.note(note, true, event.offset),
                 EventKind::NoteOff(note) => self.note(note, false, event.offset),
+                // MIDI cannot bend one note of a channel.
+                EventKind::NoteExpression(_) => {}
                 EventKind::PitchBend { channel, value } => {
                     if self.notes {
                         let [lsb, msb] = pitch_bend_to_midi(value);

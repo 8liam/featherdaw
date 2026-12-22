@@ -88,6 +88,7 @@ fn note_expression_round_trips() {
             fine_pitch: -35.0,
             group: Some(2),
             accent: false,
+            curves: None,
         },
         ..plain_note()
     };

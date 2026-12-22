@@ -20,6 +20,8 @@ mod dustdeck;
 mod dynamics_kit;
 mod effect;
 mod eq;
+#[cfg(test)]
+mod expression_tests;
 mod factory;
 mod filament;
 mod filter;

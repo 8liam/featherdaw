@@ -6,11 +6,12 @@ use std::sync::Arc;
 
 use studio_core::{
     ACCENT_VELOCITY_BOOST, AudioClipParams, Bpm, ChannelId, ChannelKind, ClipNeighbors, ClipSource,
-    DEFAULT_ROOT_KEY, MAX_EFFECT_SLOTS, MAX_MIXER_SENDS, MixerTrackIndex, PlaylistTrackId,
-    ProcessorKey, Project, RenderAutomation, RenderAutomationTarget, RenderChannel, RenderClip,
-    RenderClipAudio, RenderClipKind, RenderEffect, RenderMixerTrack, RenderNote, RenderPattern,
-    RenderSend, RenderSong, RenderStereo, STEREO_SEPARATION_MAX, STEREO_SEPARATION_MIN,
-    STRETCH_UNITY_PPM, SampleBuffer, SampleId, SamplePool, TempoMap, Tick,
+    CurveKey, DEFAULT_ROOT_KEY, MAX_EFFECT_SLOTS, MAX_MIXER_SENDS, MixerTrackIndex,
+    PlaylistTrackId, ProcessorKey, Project, RenderAutomation, RenderAutomationTarget,
+    RenderChannel, RenderClip, RenderClipAudio, RenderClipKind, RenderCurve, RenderEffect,
+    RenderMixerTrack, RenderNote, RenderPattern, RenderSend, RenderSong, RenderStereo,
+    STEREO_SEPARATION_MAX, STEREO_SEPARATION_MIN, STRETCH_UNITY_PPM, SampleBuffer, SampleId,
+    SamplePool, TempoMap, Tick,
 };
 
 use studio_core::rack::{channel_steps, swung_start};
@@ -70,7 +71,8 @@ pub fn compile_song(project: &Project, pool: &SamplePool, slots: &ProcessorSlots
             }
         })
         .collect();
-    let patterns = project
+    let mut curves: Vec<RenderCurve> = Vec::new();
+    let mut patterns: Vec<RenderPattern> = project
         .patterns
         .iter()
         .map(|pattern| {
@@ -100,6 +102,17 @@ pub fn compile_song(project: &Project, pool: &SamplePool, slots: &ProcessorSlots
                     } else {
                         note.velocity
                     };
+                    let curve = note.expr.curves.as_ref().map(|shared| {
+                        curves.push(RenderCurve {
+                            key: CurveKey {
+                                pattern: pattern.id,
+                                channel: lane.channel,
+                                note: note.id,
+                            },
+                            curves: Arc::clone(shared),
+                        });
+                        curves.len() as u32 - 1
+                    });
                     for offset in offsets {
                         let start = note.start.saturating_add(offset);
                         for &channel in players {
@@ -120,6 +133,7 @@ pub fn compile_song(project: &Project, pool: &SamplePool, slots: &ProcessorSlots
                                 pan: note.pan,
                                 glide: note.expr.glide,
                                 fine_pitch: note.expr.fine_pitch,
+                                curve,
                             });
                         }
                     }
@@ -129,6 +143,7 @@ pub fn compile_song(project: &Project, pool: &SamplePool, slots: &ProcessorSlots
             RenderPattern { length, notes }
         })
         .collect();
+    sort_curves(&mut curves, &mut patterns);
     let mut buffers = ClipBuffers::default();
     let neighbors = ClipNeighbors::new(&project.playlist.clips);
     let mut clips: Vec<_> = project
@@ -200,6 +215,22 @@ pub fn compile_song(project: &Project, pool: &SamplePool, slots: &ProcessorSlots
         tempo_map,
         clip_buffers: buffers.buffers,
         controllers: compile_controllers(project, &channel_indices, slots),
+        curves,
+    }
+}
+
+/// Puts `curves` in key order, for lookups on the audio thread, and points
+/// the notes at their new places.
+fn sort_curves(curves: &mut [RenderCurve], patterns: &mut [RenderPattern]) {
+    let mut order: Vec<usize> = (0..curves.len()).collect();
+    order.sort_by_key(|&index| curves[index].key);
+    let mut places = vec![0; curves.len()];
+    for (place, &index) in order.iter().enumerate() {
+        places[index] = place as u32;
+    }
+    curves.sort_by_key(|curve| curve.key);
+    for note in patterns.iter_mut().flat_map(|pattern| &mut pattern.notes) {
+        note.curve = note.curve.map(|index| places[index as usize]);
     }
 }
 

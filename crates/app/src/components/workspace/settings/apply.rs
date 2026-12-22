@@ -2,7 +2,9 @@
 
 use gpui::component::{WindowExt as _, notification::Notification};
 use gpui::{App, Entity, WeakEntity, Window};
-use studio_core::{Bpm, Edit, ProjectInfo, TEMPO_MAX, TEMPO_MIN, TimeSignature};
+use studio_core::{
+    Bpm, Edit, MpeMode, MpeSettings, ProjectInfo, TEMPO_MAX, TEMPO_MIN, TimeSignature,
+};
 use studio_state::AppState;
 
 use super::config::*;
@@ -54,6 +56,25 @@ fn read_info(fields: &Fields, cx: &App) -> (String, ProjectInfo) {
     )
 }
 
+/// The MPE choices, with `current` for a field that shows none.
+fn read_mpe(fields: &Fields, current: MpeSettings, cx: &App) -> MpeSettings {
+    let project = &fields.project;
+    let number = |choice, current| {
+        selected_number(choice, cx)
+            .and_then(|number| u8::try_from(number).ok())
+            .unwrap_or(current)
+    };
+    let shown = project.mpe_mode.read(cx).selected_value();
+    MpeSettings {
+        mode: MpeMode::ALL
+            .into_iter()
+            .find(|mode| shown.is_some_and(|shown| shown == mpe_label(*mode)))
+            .unwrap_or(current.mode),
+        members: number(&project.mpe_members, current.members),
+        bend_range: number(&project.mpe_bend_range, current.bend_range),
+    }
+}
+
 /// Edits for the project and info tabs that differ from the project.
 fn project_edits(fields: &Fields, tempo: Bpm, cx: &App) -> (Vec<Edit>, Option<TimeSignature>) {
     let project = AppState::global(cx).project.read(cx).project();
@@ -64,6 +85,10 @@ fn project_edits(fields: &Fields, tempo: Bpm, cx: &App) -> (Vec<Edit>, Option<Ti
     let (author, info) = read_info(fields, cx);
     if author != project.meta.author || info != project.meta.info {
         edits.push(Edit::SetProjectInfo { author, info });
+    }
+    let mpe = read_mpe(fields, project.mpe, cx);
+    if mpe != project.mpe {
+        edits.push(Edit::SetMpe { mpe });
     }
     let signature = selected_number(&fields.project.numerator, cx)
         .zip(selected_number(&fields.project.denominator, cx))

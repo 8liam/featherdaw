@@ -61,12 +61,15 @@ impl ChordKind {
 }
 
 /// The chord built on `root`, root first. Tones above the top key are dropped.
-pub(crate) fn stamp(root: Note, kind: ChordKind) -> Vec<Note> {
+pub(crate) fn stamp(root: &Note, kind: ChordKind) -> Vec<Note> {
     kind.intervals()
         .iter()
         .filter_map(|interval| root.key.checked_add(*interval))
         .filter(|key| *key <= MAX_KEY)
-        .map(|key| Note { key, ..root })
+        .map(|key| Note {
+            key,
+            ..root.clone()
+        })
         .collect()
 }
 
@@ -89,7 +92,10 @@ mod tests {
     }
 
     fn keys(kind: ChordKind, key: u8) -> Vec<u8> {
-        stamp(root(key), kind).iter().map(|note| note.key).collect()
+        stamp(&root(key), kind)
+            .iter()
+            .map(|note| note.key)
+            .collect()
     }
 
     #[test]
@@ -108,7 +114,7 @@ mod tests {
 
     #[test]
     fn stamp_keeps_timing_and_drops_tones_above_range() {
-        let notes = stamp(root(120), ChordKind::Major7);
+        let notes = stamp(&root(120), ChordKind::Major7);
         assert_eq!(
             notes.iter().map(|n| n.key).collect::<Vec<_>>(),
             [120, 124, 127]

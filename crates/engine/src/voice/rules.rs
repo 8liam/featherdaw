@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use studio_core::{Glide, MAX_CHANNELS, RenderSong};
+use studio_core::{CurveKey, Glide, MAX_CHANNELS, RenderSong};
 use studio_plugin::NoteGlide;
 
 use super::arp::{ArpNote, Arpeggiator};
@@ -67,6 +67,8 @@ pub(crate) struct NotePlay {
     pub(crate) glide: Glide,
     /// Detune in cents. Sampler voices play it; instruments get the key.
     pub(crate) fine_pitch: f32,
+    /// Expression curves of a scheduled note. Only instruments follow them.
+    pub(crate) curve: Option<CurveKey>,
 }
 
 /// What starting a note drives.
@@ -196,7 +198,7 @@ impl Players<'_> {
                 },
                 (_, None) => NoteGlide::Off,
             };
-            self.processors.note_on(
+            let held = self.processors.note_on(
                 slot,
                 note.offset,
                 note.key,
@@ -206,6 +208,9 @@ impl Players<'_> {
                 glide,
                 note.fine_pitch,
             );
+            if held && let Some(key) = note.curve {
+                self.processors.attach_curve(key);
+            }
             return;
         }
         let Some(buffer) = &channel.sample else {
@@ -284,6 +289,7 @@ impl Players<'_> {
                 offset,
                 glide: Glide::Off,
                 fine_pitch: 0.0,
+                curve: None,
             });
         }
     }

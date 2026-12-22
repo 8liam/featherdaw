@@ -34,13 +34,13 @@ pub(super) fn transform(
             let range = tick_range(start, end)?;
             lane.iter()
                 .filter(|note| range.contains(&note.start))
-                .copied()
+                .cloned()
                 .collect()
         }
         NoteSelection::Ids { ids } => lane
             .iter()
             .filter(|note| ids.contains(&note.id))
-            .copied()
+            .cloned()
             .collect(),
     };
     let targets = filter_notes(&selected, &self::filter(filter)?);

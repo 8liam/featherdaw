@@ -456,7 +456,7 @@ impl Editor {
     /// The audio clip fade handle under `position`, if any.
     pub(in crate::shared) fn fade_hit(
         &self,
-        item: Item,
+        item: &Item,
         position: Point<Pixels>,
     ) -> Option<crate::playlist::fades::FadeEdge> {
         let Item::Clip { clip, .. } = item else {
@@ -468,25 +468,25 @@ impl Editor {
         let bounds = self
             .model
             .item_bounds(item, self.layout.get(), self.viewport);
-        crate::playlist::fades::hit(&clip, bounds, position)
+        crate::playlist::fades::hit(clip, bounds, position)
     }
 
     /// Whether `position` grabs the gain handle of the audio clip `item`.
-    pub(in crate::shared) fn gain_hit(&self, item: Item, position: Point<Pixels>) -> bool {
+    pub(in crate::shared) fn gain_hit(&self, item: &Item, position: Point<Pixels>) -> bool {
         let Item::Clip { clip, .. } = item else {
             return false;
         };
         let bounds = self
             .model
             .item_bounds(item, self.layout.get(), self.viewport);
-        self.kind == Kind::Playlist && crate::playlist::gain::hit(&clip, bounds, position)
+        self.kind == Kind::Playlist && crate::playlist::gain::hit(clip, bounds, position)
     }
 
     /// Whether `position` lands on the menu glyph in `item`'s top-left corner.
     /// The channel of the audio clip whose title bar is under `position`.
     pub(in crate::shared) fn title_bar_channel(
         &self,
-        item: Item,
+        item: &Item,
         position: Point<Pixels>,
     ) -> Option<studio_core::ChannelId> {
         let Item::Clip {
@@ -504,10 +504,10 @@ impl Editor {
             .model
             .item_bounds(item, self.layout.get(), self.viewport);
         (self.kind == Kind::Playlist && position.y < bounds.top() + px(CAPTION_HEIGHT))
-            .then_some(channel)
+            .then_some(*channel)
     }
 
-    pub(in crate::shared) fn clip_menu_hit(&self, item: Item, position: Point<Pixels>) -> bool {
+    pub(in crate::shared) fn clip_menu_hit(&self, item: &Item, position: Point<Pixels>) -> bool {
         if self.kind != Kind::Playlist {
             return false;
         }
@@ -561,13 +561,13 @@ impl Editor {
     /// The offset never goes below zero.
     pub(in crate::shared) fn slipped(
         &self,
-        item: Item,
+        item: &Item,
         origin: Point<Pixels>,
         position: Point<Pixels>,
         cx: &gpui::App,
     ) -> Item {
-        let Item::Clip { mut clip, row } = item else {
-            return item;
+        let Item::Clip { mut clip, row } = *item else {
+            return item.clone();
         };
         let grid = self.layout.get().grid();
         let from = self.viewport.at_x(f32::from(origin.x - grid.left()));
@@ -709,13 +709,16 @@ impl Editor {
                 &mut Window,
                 &mut Context<Editor>,
             )| {
-                let editor = editor.clone();
+                let (editor, item) = (editor.clone(), item.clone());
                 move |_: &gpui::ClickEvent, window: &mut Window, cx: &mut gpui::App| {
-                    let _ = editor.update(cx, |editor, cx| run(editor, item, at, window, cx));
+                    let _ =
+                        editor.update(cx, |editor, cx| run(editor, item.clone(), at, window, cx));
                 }
             };
             let source_editor = editor.clone();
+            let source_item = item.clone();
             let chop_editor = editor.clone();
+            let chop_clip = ClipId(item.id());
             let menu = if matches!(clip.source, ClipSource::Automation { .. }) {
                 menu
             } else {
@@ -733,13 +736,13 @@ impl Editor {
                 )
                 .submenu(SELECT_SOURCE, window, cx, move |menu, _, _| {
                     sources.iter().cloned().fold(menu, |menu, (source, name)| {
-                        let editor = source_editor.clone();
+                        let (editor, item) = (source_editor.clone(), source_item.clone());
                         menu.item(
                             PopupMenuItem::new(name)
                                 .checked(same_source(source, clip.source))
                                 .on_click(move |_, _, cx| {
                                     let _ = editor.update(cx, |editor, cx| {
-                                        editor.set_clip_source(item, source, cx)
+                                        editor.set_clip_source(item.clone(), source, cx)
                                     });
                                 }),
                         )
@@ -755,7 +758,7 @@ impl Editor {
                             });
                         },
                     ));
-                    audio_menu::submenus(menu, &editor, item, window, cx)
+                    audio_menu::submenus(menu, &editor, item.clone(), window, cx)
                 }
                 _ => menu,
             };
@@ -774,8 +777,7 @@ impl Editor {
                 CHOP_GRIDS.iter().fold(menu, |menu, (grid, name)| {
                     let (editor, grid) = (chop_editor.clone(), *grid);
                     menu.item(PopupMenuItem::new(*name).on_click(move |_, _, cx| {
-                        let _ = editor
-                            .update(cx, |editor, cx| editor.chop(ClipId(item.id()), grid, cx));
+                        let _ = editor.update(cx, |editor, cx| editor.chop(chop_clip, grid, cx));
                     }))
                 })
             })

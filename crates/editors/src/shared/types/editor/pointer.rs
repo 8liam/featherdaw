@@ -5,14 +5,15 @@ use gpui::{
     ScrollEvent, Window, px,
 };
 use studio_core::{
-    Clip, ClipId, ClipSource, Edit, EngineCommand, Note, NoteId, PatternId, PlaylistTrackField,
-    PlaylistTrackId, Snap, SnapRound, Tick,
+    Clip, ClipId, ClipSource, Edit, EngineCommand, ExpressionKind, Note, NoteId, PatternId,
+    PlaylistTrackField, PlaylistTrackId, Snap, SnapRound, Tick,
 };
 use studio_state::{AppState, EditTool};
 
 use super::{Editor, edits::apply_batch};
 use crate::piano_roll::chord::stamp;
 use crate::piano_roll::config::LANE_EDIT_LABEL;
+use crate::piano_roll::curve_lane;
 use crate::piano_roll::velocity_lane;
 use crate::playlist::config::GAIN;
 use crate::shared::resize::{ResizeEdge, edge_at};
@@ -214,6 +215,28 @@ impl Editor {
             return;
         }
         if self.velocity
+            && matches!(event.button, MouseButton::Left | MouseButton::Right)
+            && velocity_lane::bounds(layout).contains(&position)
+            && let Some(kind) = self.piano.lane.curve()
+        {
+            if let Some((note, span)) = self.curve_hit(kind, position) {
+                self.gesture = Some(Gesture {
+                    button: event.button,
+                    origin: position,
+                    last: position,
+                    mode: Mode::Curve {
+                        note,
+                        kind,
+                        erase: event.button == MouseButton::Right,
+                        span,
+                    },
+                });
+                self.update_gesture(position, event.modifiers, cx);
+            }
+            self.redraw(cx);
+            return;
+        }
+        if self.velocity
             && event.button == MouseButton::Left
             && velocity_lane::bounds(layout).contains(&position)
         {
@@ -249,15 +272,15 @@ impl Editor {
         }
         if event.button == MouseButton::Left
             && !event.modifiers.secondary(cx)
-            && let Some(item) = hit
+            && let Some(item) = &hit
             && self.clip_menu_hit(item, position)
         {
-            self.open_clip_menu(item, position, window, cx);
+            self.open_clip_menu(item.clone(), position, window, cx);
             return;
         }
         if event.button == MouseButton::Left
             && !event.modifiers.secondary(cx)
-            && let Some(item) = hit
+            && let Some(item) = &hit
             && let Some(edge) = self.fade_hit(item, position)
         {
             self.selection.clear();
@@ -266,19 +289,23 @@ impl Editor {
                 button: event.button,
                 origin: position,
                 last: position,
-                mode: Mode::Fade { item, edge },
+                mode: Mode::Fade {
+                    item: item.clone(),
+                    edge,
+                },
             });
             self.redraw(cx);
             return;
         }
         if event.button == MouseButton::Left
             && !event.modifiers.secondary(cx)
-            && let Some(item @ Item::Clip { clip, row }) = hit
+            && let Some(item) = &hit
+            && let Item::Clip { clip, row } = *item
             && self.gain_hit(item, position)
         {
             if event.click_count >= 2 {
                 let clip = crate::playlist::gain::reset(clip);
-                self.replace_changed(GAIN, item, vec![Item::Clip { clip, row }], cx);
+                self.replace_changed(GAIN, item.clone(), vec![Item::Clip { clip, row }], cx);
                 return;
             }
             self.selection.clear();
@@ -287,14 +314,14 @@ impl Editor {
                 button: event.button,
                 origin: position,
                 last: position,
-                mode: Mode::Gain(item),
+                mode: Mode::Gain(item.clone()),
             });
             self.redraw(cx);
             return;
         }
         if event.button == MouseButton::Left
             && event.click_count >= 2
-            && let Some(item) = hit
+            && let Some(item) = &hit
         {
             // FL: a pattern clip opens its pattern for editing; Alt picks
             // the other editor. An audio clip's title bar opens its
@@ -306,7 +333,7 @@ impl Editor {
                 });
                 return;
             }
-            match item {
+            match *item {
                 Item::Clip {
                     clip:
                         clip @ Clip {
@@ -318,7 +345,7 @@ impl Editor {
                     let at = self.pattern_tick(&clip, position, cx);
                     Self::edit_pattern(pattern, event.modifiers.alt, at, cx)
                 }
-                _ => self.open_properties(item, position, window, cx),
+                _ => self.open_properties(item.clone(), position, window, cx),
             }
             return;
         }
@@ -352,7 +379,7 @@ impl Editor {
             .flatten();
         let mode = match (control, tool, hit) {
             _ if let Some((item, edge)) = resize => {
-                self.grab(item);
+                self.grab(&item);
                 Mode::Resize {
                     anchor: item,
                     originals: self.selected(),
@@ -365,7 +392,7 @@ impl Editor {
                 } else {
                     Default::default()
                 },
-                hit: hit.map(Item::id),
+                hit: hit.map(|item| item.id()),
             },
             (false, EditTool::Select, hit) => Mode::Select {
                 base: if event.modifiers.shift {
@@ -373,7 +400,7 @@ impl Editor {
                 } else {
                     Default::default()
                 },
-                hit: hit.map(Item::id),
+                hit: hit.map(|item| item.id()),
             },
             (false, EditTool::Delete | EditTool::Mute | EditTool::Paint, _) => Mode::Brush {
                 tool,
@@ -392,7 +419,7 @@ impl Editor {
             }
             (false, EditTool::Zoom, _) => Mode::Zoom,
             (false, EditTool::Draw, Some(item)) => {
-                self.grab(item);
+                self.grab(&item);
                 Mode::Move {
                     anchor: item,
                     originals: self.selected(),
@@ -409,11 +436,11 @@ impl Editor {
                     return;
                 };
                 self.selection.clear();
-                let originals = match (anchor, self.piano.chord) {
+                let originals = match (&anchor, self.piano.chord) {
                     (Item::Note(root), Some(chord)) => {
                         stamp(root, chord).into_iter().map(Item::Note).collect()
                     }
-                    _ => vec![anchor],
+                    _ => vec![anchor.clone()],
                 };
                 Mode::Move {
                     anchor,
@@ -433,7 +460,7 @@ impl Editor {
     }
 
     /// Selects `item` for a drag, keeping a selection that already has it.
-    fn grab(&mut self, item: Item) {
+    fn grab(&mut self, item: &Item) {
         if let Item::Note(note) = item {
             self.last_length = note.length.max(Tick(1));
         }
@@ -462,13 +489,13 @@ impl Editor {
         }
         let layout = self.layout.get();
         let item = self.model.hit(position, layout, self.viewport)?;
-        if self.clip_menu_hit(item, position)
-            || self.fade_hit(item, position).is_some()
-            || self.gain_hit(item, position)
+        if self.clip_menu_hit(&item, position)
+            || self.fade_hit(&item, position).is_some()
+            || self.gain_hit(&item, position)
         {
             return None;
         }
-        let bounds = self.model.item_bounds(item, layout, self.viewport);
+        let bounds = self.model.item_bounds(&item, layout, self.viewport);
         Some((item, edge_at(bounds, position.x)?))
     }
 
@@ -621,13 +648,13 @@ impl Editor {
             .iter()
             .filter_map(|item| {
                 if let Item::Note(note) = item {
-                    Some(*note)
+                    Some(note.clone())
                 } else {
                     None
                 }
             })
             .min_by(|a, b| {
-                let score = |note: Note| {
+                let score = |note: &Note| {
                     let dx = self.viewport.x(note.start) - x;
                     let bar = velocity_lane::bar(
                         lane,
@@ -637,8 +664,30 @@ impl Editor {
                     let dy = f32::from(bar.top() - position.y).max(0.0);
                     dx.hypot(dy)
                 };
-                score(*a).total_cmp(&score(*b))
+                score(a).total_cmp(&score(b))
             })
+    }
+
+    /// The note whose `kind` curve a press at `position` edits, and the lane's
+    /// bend span. Selected notes win over the others.
+    fn curve_hit(&self, kind: ExpressionKind, position: Point<Pixels>) -> Option<(Note, f32)> {
+        let at = self.content_tick(position);
+        let height = velocity_lane::from_position(self.layout.get(), position);
+        let span = self.model.bend_span();
+        let near = self
+            .model
+            .spans
+            .candidates(&self.model.items, at..at.saturating_add(Tick(1)));
+        let near = &self.model.items[near];
+        let notes = |selected: bool| {
+            near.iter().filter_map(move |item| match item {
+                Item::Note(note) if !selected || self.selection.contains(&item.id()) => Some(note),
+                _ => None,
+            })
+        };
+        curve_lane::pick(notes(true), kind, at, height, span)
+            .or_else(|| curve_lane::pick(notes(false), kind, at, height, span))
+            .map(|note| (note.clone(), span))
     }
 
     pub(super) fn motion(&mut self, event: &MouseMoveEvent, cx: &mut Context<Self>) {
@@ -674,7 +723,10 @@ impl Editor {
             && let Some(Item::Note(note)) = self.model.hit(event.position, layout, self.viewport)
         {
             let target = self.piano.lane;
-            let updated = target.with_value(note, target.value(note) + y.signum() * VELOCITY_WHEEL);
+            let updated = target.with_value(
+                note.clone(),
+                target.value(&note) + y.signum() * VELOCITY_WHEEL,
+            );
             if updated != note {
                 self.apply_items(
                     LANE_EDIT_LABEL,

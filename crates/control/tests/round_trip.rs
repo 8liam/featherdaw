@@ -273,6 +273,14 @@ fn build(dir: &Path) -> Song {
             denominator: 4,
         },
     );
+    run(
+        &mut project,
+        Command::SetMpe {
+            mode: Some(MpeModeSpec::Lower),
+            members: Some(5),
+            bend_range: None,
+        },
+    );
     let (kick, lead) = channels(&mut project, &kick_wav);
     let drums = patterns(&mut project, kick, lead);
     let automation_track = arrange(&mut project, drums, &loop_wav);
@@ -905,6 +913,14 @@ fn a_bounced_pattern_nulls_against_the_pattern() {
     let kick_wav = write_wav(dir.path(), "kick.wav", 0.2, 60.0);
     let mut project = Project::new_default();
     run(&mut project, Command::SetTempo { bpm: 120.0 });
+    run(
+        &mut project,
+        Command::SetMpe {
+            mode: Some(MpeModeSpec::Lower),
+            members: Some(5),
+            bend_range: None,
+        },
+    );
     let (kick, lead) = channels(&mut project, &kick_wav);
     let pattern = patterns(&mut project, kick, lead);
     let tracks: Vec<PlaylistTrackId> = project.playlist.tracks.iter().map(|t| t.id).collect();

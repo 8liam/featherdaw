@@ -125,6 +125,7 @@ fn tool_names_are_unique_and_cover_the_design() {
         "set_build",
         "set_render",
         "set_swing",
+        "set_mpe",
         "clone_channel",
         "move_channel",
         "fill_steps",

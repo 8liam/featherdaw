@@ -7,7 +7,7 @@ use super::params::params;
 use super::voice::{EnvelopeTimes, FilterCoefficients, Voice, WAVES, Wave};
 use crate::builtin::dsp::{SmoothedParam, control_block};
 use crate::builtin::factory::BuiltinFactory;
-use crate::builtin::instrument::{bend_ratio, matches_note};
+use crate::builtin::instrument::{bend_ratio, matches_note, ratio};
 use crate::builtin::segments::{self, Segmented};
 use crate::config::CHANNELS;
 use crate::param::ParamId;
@@ -93,10 +93,14 @@ impl Synth {
 
     /// Recomputes the filter for `cutoff` hertz and the current resonance.
     fn update_filter(&mut self, cutoff: f32) {
-        let cutoff = f64::from(cutoff).min(self.sample_rate * MAX_CUTOFF_RATIO);
+        self.filter = self.filter_at(f64::from(cutoff));
+    }
+
+    fn filter_at(&self, cutoff: f64) -> FilterCoefficients {
+        let cutoff = cutoff.min(self.sample_rate * MAX_CUTOFF_RATIO);
         let damping = DAMPING_MIN_RESONANCE
             + (DAMPING_MAX_RESONANCE - DAMPING_MIN_RESONANCE) * self.settings.resonance;
-        self.filter = FilterCoefficients::new(cutoff, damping, self.sample_rate);
+        FilterCoefficients::new(cutoff, damping, self.sample_rate)
     }
 
     fn note_on(&mut self, note: NoteEvent) {
@@ -147,6 +151,13 @@ impl Segmented for Synth {
                     .for_each(|voice| voice.release(&times));
             }
             EventKind::Param { id, value } => self.set_param(id, value),
+            EventKind::NoteExpression(event) => {
+                for voice in &mut self.voices {
+                    if !voice.is_released() && voice.note.is_some_and(|note| event.is_for(&note)) {
+                        voice.expression.apply(&event);
+                    }
+                }
+            }
             EventKind::PitchBend { value, .. } => self.bend = bend_ratio(value),
         }
     }
@@ -159,14 +170,22 @@ impl Segmented for Synth {
         while start < left.len() {
             let ramping = self.cutoff.is_ramping();
             let len = control_block(left.len() - start, ramping);
+            let mut cutoff = self.cutoff.current();
             if ramping {
-                self.update_filter(self.cutoff.peek(len - 1));
+                cutoff = self.cutoff.peek(len - 1);
+                self.update_filter(cutoff);
                 self.cutoff.advance(len);
             }
             let chunk = &mut left[start..start + len];
             let filter = self.filter;
-            for voice in &mut self.voices {
-                voice.render(chunk, wave, &times, &filter, bend);
+            for index in 0..self.voices.len() {
+                let brightness = self.voices[index].expression.brightness();
+                let filter = if brightness == 0.0 {
+                    filter
+                } else {
+                    self.filter_at(f64::from(cutoff) * ratio(brightness))
+                };
+                self.voices[index].render(chunk, wave, &times, &filter, bend);
             }
             start += len;
         }
