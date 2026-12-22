@@ -1170,6 +1170,65 @@ fn playlist_arrangement_commands_round_trip_through_undo() {
 }
 
 #[test]
+fn loop_steps_groups_and_step_transforms_are_checked() {
+    let mut project = Project::new_default();
+    let pattern = project.patterns[0].id;
+    let first = project.channels[0].id;
+    let set = |project: &mut Project, setting| {
+        apply(
+            project,
+            Command::SetChannel {
+                channel: first,
+                setting,
+            },
+        )
+    };
+    set(&mut project, ChannelSetting::LoopSteps(Some(5))).unwrap();
+    assert_eq!(project.channel(first).unwrap().loop_steps, Some(5));
+    assert!(matches!(
+        set(&mut project, ChannelSetting::LoopSteps(Some(0))),
+        Err(ControlError::Invalid(Invalid::LoopSteps(0)))
+    ));
+    assert!(matches!(
+        set(
+            &mut project,
+            ChannelSetting::LoopSteps(Some(studio_core::MAX_LOOP_STEPS + 1))
+        ),
+        Err(ControlError::Invalid(Invalid::LoopSteps(_)))
+    ));
+    set(&mut project, ChannelSetting::Group(Some(" Drums ".into()))).unwrap();
+    assert_eq!(
+        project.channel(first).unwrap().group.as_deref(),
+        Some("Drums")
+    );
+    set(&mut project, ChannelSetting::Group(Some("  ".into()))).unwrap();
+    assert_eq!(project.channel(first).unwrap().group, None);
+    assert!(matches!(
+        set(&mut project, ChannelSetting::Group(Some("x".repeat(40)))),
+        Err(ControlError::Invalid(Invalid::ChannelGroup))
+    ));
+    let random = |density| Command::TransformSteps {
+        pattern,
+        channel: first,
+        transform: StepOpSpec::Randomize {
+            seed: 9,
+            density: Some(density),
+            velocity: None,
+        },
+        key: None,
+    };
+    let built = apply(&mut project, random(1.0)).unwrap();
+    let Response::StepsSet { added, .. } = built.response else {
+        panic!("unexpected {:?}", built.response);
+    };
+    assert_eq!(added.len(), 5, "randomize fills only the channel's loop");
+    assert!(matches!(
+        apply(&mut project, random(1.5)),
+        Err(ControlError::Invalid(Invalid::StepDensity(_)))
+    ));
+}
+
+#[test]
 fn rack_commands_clone_move_fill_route_and_swing() {
     let mut project = Project::new_default();
     let pattern = project.patterns[0].id;
@@ -1661,8 +1720,8 @@ fn slicer_loads_a_loop_and_dumps_notes_on_the_slices() {
         &mut project,
         Command::LoadSlicerLoop {
             channel,
-            sample: path.clone(),
-            slicing: SliceSpec::Onsets,
+            sample: Some(path.clone()),
+            slicing: SliceSpec::default(),
         },
     ) else {
         panic!("expected loop_sliced");
@@ -1683,9 +1742,14 @@ fn slicer_loads_a_loop_and_dumps_notes_on_the_slices() {
         .blob;
     assert_eq!(SlicerLoop::from_blob(blob).unwrap().starts.len(), 4);
 
-    let Response::NotesWritten { notes, removed } =
-        run(&mut project, Command::DumpSlices { pattern, channel })
-    else {
+    let Response::NotesWritten { notes, removed } = run(
+        &mut project,
+        Command::DumpSlices {
+            pattern,
+            channel,
+            shuffle: None,
+        },
+    ) else {
         panic!("expected notes_written");
     };
     assert_eq!((notes.len(), removed), (4, 0));
@@ -1700,7 +1764,7 @@ fn slicer_loads_a_loop_and_dumps_notes_on_the_slices() {
         &mut project,
         Command::LoadSlicerLoop {
             channel,
-            sample: path.clone(),
+            sample: Some(path.clone()),
             slicing: SliceSpec::Grid { slices: 8 },
         },
     );
@@ -1709,7 +1773,7 @@ fn slicer_loads_a_loop_and_dumps_notes_on_the_slices() {
         &mut project,
         Command::LoadSlicerLoop {
             channel,
-            sample: path.clone(),
+            sample: Some(path.clone()),
             slicing: SliceSpec::Grid { slices: 0 },
         },
     );
@@ -1723,12 +1787,113 @@ fn slicer_loads_a_loop_and_dumps_notes_on_the_slices() {
         Command::DumpSlices {
             pattern,
             channel: sampler,
+            shuffle: None,
         },
     );
     assert!(matches!(
         wrong,
         Err(ControlError::Edit(EditError::WrongInstrument(..)))
     ));
+}
+
+#[test]
+fn a_loaded_loop_is_cut_again_by_transients_beats_and_markers() {
+    use studio_plugin::ParamId;
+    use studio_plugin::builtin::SLICER_ID;
+    let dir = tempfile::tempdir().unwrap();
+    let path = write_click_loop(dir.path(), "clicks.wav");
+    let mut project = Project::new_default();
+    run(&mut project, Command::SetTempo { bpm: 120.0 });
+    let channel = add_kit_channel(&mut project, SLICER_ID);
+    let cut = |sample: Option<&std::path::PathBuf>, slicing: SliceSpec| Command::LoadSlicerLoop {
+        channel,
+        sample: sample.cloned(),
+        slicing,
+    };
+    assert!(matches!(
+        apply(&mut project, cut(None, SliceSpec::default())),
+        Err(ControlError::Edit(EditError::NoSlices(_)))
+    ));
+    let mut slice = |sample: Option<&std::path::PathBuf>, slicing: SliceSpec| match run(
+        &mut project,
+        cut(sample, slicing),
+    ) {
+        Response::LoopSliced {
+            starts_secs, bpm, ..
+        } => (starts_secs, bpm),
+        other => panic!("expected loop_sliced, got {other:?}"),
+    };
+    // Four clicks a quarter second apart; at least 0.4 s keeps two.
+    let apart = SliceSpec::Onsets {
+        sensitivity: Some(0.5),
+        min_length_ms: Some(400.0),
+    };
+    assert_eq!(slice(Some(&path), apart).0.len(), 2);
+    // Half a beat at 120 BPM is a quarter second. The one second loop is too
+    // short for its tempo to be detected, so the project's is used.
+    for bpm in [None, Some(120.0)] {
+        let beats = SliceSpec::Beats { beats: 0.5, bpm };
+        assert_eq!(
+            slice(None, beats),
+            (vec![0.0, 0.25, 0.5, 0.75], Some(120.0))
+        );
+    }
+    let owner = ProcessorOwner::Channel { channel };
+    run(
+        &mut project,
+        Command::SetProcessorParam {
+            owner,
+            param: 9,
+            value: Some(3.0),
+        },
+    );
+    // A marker added before slice 2 moves its pitch (id 9) to slice 3 (13).
+    let markers = SliceSpec::Markers {
+        starts_secs: vec![0.0, 0.1, 0.25, 0.5, 0.75],
+    };
+    let before = project.clone();
+    run(&mut project, cut(None, markers));
+    let state = &project.channel(channel).unwrap().processor().unwrap().state;
+    assert_eq!(state.param(ParamId(9)), None);
+    assert_eq!(state.param(ParamId(13)), Some(3.0));
+    let Response::Snapshot(snapshot) = snapshot(&project) else {
+        panic!("expected a snapshot");
+    };
+    let shown = snapshot.channels.iter().find(|shown| shown.id == channel);
+    assert_eq!(shown.unwrap().slices_secs, [0.0, 0.1, 0.25, 0.5, 0.75]);
+
+    project = before;
+    for (slicing, message) in [
+        (
+            SliceSpec::Markers {
+                starts_secs: vec![0.0, 9.0],
+            },
+            "slice start 9 s is outside the loop",
+        ),
+        (
+            SliceSpec::Markers {
+                starts_secs: Vec::new(),
+            },
+            "slice count 0",
+        ),
+        (
+            SliceSpec::Beats {
+                beats: 0.0,
+                bpm: None,
+            },
+            "slicing beats 0 is outside",
+        ),
+        (
+            SliceSpec::Onsets {
+                sensitivity: Some(f32::NAN),
+                min_length_ms: None,
+            },
+            "slicing sensitivity NaN is outside",
+        ),
+    ] {
+        let error = apply(&mut project, cut(None, slicing)).unwrap_err();
+        assert!(error.to_string().contains(message), "{error}");
+    }
 }
 
 #[test]
@@ -1947,6 +2112,7 @@ fn midi_file(dir: &std::path::Path) -> std::path::PathBuf {
                     color: None,
                     fine_pitch: None,
                     group: None,
+                    accent: false,
                 }],
                 mode: WriteMode::Add,
             },

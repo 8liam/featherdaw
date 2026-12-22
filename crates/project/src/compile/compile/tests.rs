@@ -1019,3 +1019,43 @@ fn send_and_slot_targets_resolve_to_engine_positions() {
         ]
     );
 }
+
+#[test]
+fn a_channel_loop_repeats_its_first_steps_across_the_pattern() {
+    let mut project = Project::new_default();
+    let channel = project.channels[0].id;
+    project.patterns[0].length = PatternLength::Steps(8);
+    project.patterns[0].lanes = vec![PatternLane {
+        channel,
+        notes: vec![note(1, 0, false), note(2, 24, false), note(3, 96, false)],
+    }];
+    let starts = |project: &Project| {
+        compile_song(project, &SamplePool::default(), &ProcessorSlots::default()).patterns[0]
+            .notes
+            .iter()
+            .map(|note| note.start.0)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(starts(&project), vec![0, 24, 96]);
+    // A 3-step loop plays steps 0 and 1 at 0, 3 and 6; step 4 is past it.
+    project.channels[0].loop_steps = Some(3);
+    assert_eq!(starts(&project), vec![0, 24, 72, 96, 144, 168]);
+    project.channels[0].loop_steps = Some(8);
+    assert_eq!(starts(&project), vec![0, 24, 96]);
+}
+
+#[test]
+fn an_accent_plays_louder() {
+    let mut project = Project::new_default();
+    let channel = project.channels[0].id;
+    let mut accented = note(1, 0, false);
+    accented.velocity = 0.5;
+    accented.expr.accent = true;
+    project.patterns[0].lanes = vec![PatternLane {
+        channel,
+        notes: vec![accented],
+    }];
+    let song = compile_song(&project, &SamplePool::default(), &ProcessorSlots::default());
+    let velocity = song.patterns[0].notes[0].velocity;
+    assert!((velocity - (0.5 + studio_core::ACCENT_VELOCITY_BOOST)).abs() < 1e-6);
+}

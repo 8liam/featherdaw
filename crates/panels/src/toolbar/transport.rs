@@ -5,12 +5,13 @@ use studio_ui::TooltipExt as _;
 
 use gpui::component::menu::{ContextMenuExt as _, PopupMenuItem};
 use gpui::{
-    App, Context, InteractiveElement as _, IntoElement, ParentElement as _, Render,
+    App, Context, InteractiveElement as _, IntoElement, ParentElement as _, Render, Role,
     StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 use studio_core::{
     LinkAction, LinkTarget, PlayMode, Tick, TimeSignature, TransportControl, tick_to_bar_beat,
 };
+use studio_ui::ControlExt as _;
 
 use crate::automation_menu::LINK_CONTROLLER;
 use studio_state::{
@@ -22,9 +23,10 @@ use studio_ui::{FlGlyph, FlIcon, Lcd, ToolButton, theme};
 use super::buttons::{action_button, record_button};
 use super::config::{
     BARS_LABEL, BUTTON_GAP, CPU_BAR_HEIGHT, CPU_GLYPH, CPU_GRAPH_HEIGHT, CPU_HINT, CPU_HISTORY,
-    CPU_REFRESH, CPU_WIDTH, DOUBLE_CLICK, PAUSE, PERCENT, PLAY, PLAY_MODE_GLYPH, PLAY_MODE_HINT,
-    PLAY_MODE_WIDTH, POSITION_CHARS, RECESS_CORNER, ROW_HEIGHT, SECONDS_PER_MINUTE, STOP,
-    TIME_LABEL, TIME_LABEL_TEXT, TIME_PANEL_HINT, TIME_PANEL_WIDTH, TIME_PRECISION,
+    CPU_REFRESH, CPU_WIDTH, DOUBLE_CLICK, PATTERN_MODE_VALUE, PAUSE, PERCENT, PLAY,
+    PLAY_MODE_GLYPH, PLAY_MODE_HINT, PLAY_MODE_WIDTH, POSITION_CHARS, RECESS_CORNER, ROW_HEIGHT,
+    SECONDS_PER_MINUTE, SONG_MODE_VALUE, STOP, TIME_LABEL, TIME_LABEL_TEXT, TIME_PANEL_HINT,
+    TIME_PANEL_WIDTH, TIME_PRECISION,
 };
 use super::types::{Cpu, Position, TimeMode};
 
@@ -103,6 +105,11 @@ fn play_mode(mode: PlayMode, cx: &App) -> impl IntoElement {
         .hover(move |s| s.bg(colors.hover))
         .active(move |s| s.bg(colors.active))
         .cursor_pointer()
+        .control(Role::Button, cx)
+        .aria_value(match mode {
+            PlayMode::Pattern => PATTERN_MODE_VALUE,
+            PlayMode::Song => SONG_MODE_VALUE,
+        })
         .child(half(FlIcon::PatternMode, mode == PlayMode::Pattern))
         .child(half(FlIcon::SongMode, mode == PlayMode::Song))
         .action_tip(PLAY_MODE_HINT, Some(std::rc::Rc::new(ToggleSongMode)))
@@ -158,6 +165,8 @@ impl Render for Position {
             .items_start()
             .gap(px(BUTTON_GAP))
             .cursor_pointer()
+            .control(Role::Button, cx)
+            .aria_value(text.clone())
             .child(Lcd::new("song-position", text.into()).min_chars(POSITION_CHARS))
             .child(
                 div()

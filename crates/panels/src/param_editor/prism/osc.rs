@@ -187,6 +187,7 @@ fn route_button(view: &View<'_>, filter: usize, source: &str, letter: &str) -> A
         letter,
         active,
         ROUTE_WIDTH,
+        view.theme,
     )
     .on_click(move |_, _, cx| {
         if let Some(next) = next {

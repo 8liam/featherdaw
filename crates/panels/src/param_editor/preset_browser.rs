@@ -3,20 +3,20 @@
 
 use std::path::{Path, PathBuf};
 
-use gpui::component::button::{Button, ButtonVariants as _};
+use gpui::component::button::ButtonVariants as _;
 use gpui::component::input::{Input, InputEvent, InputState};
 use gpui::component::{Selectable as _, Sizable as _};
 use gpui::{
-    AnyElement, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
-    ParentElement as _, StatefulInteractiveElement as _, Styled as _, Subscription, Window, div,
-    prelude::FluentBuilder as _, px,
+    AnyElement, App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
+    ParentElement as _, Role, StatefulInteractiveElement as _, Styled as _, Subscription, Window,
+    div, prelude::FluentBuilder as _, px,
 };
 use studio_project::{
     PresetEntry, PresetSource, delete_user_preset, list_presets, preset_key, rename_user_preset,
     set_favourite,
 };
 use studio_state::AppState;
-use studio_ui::{FlGlyph, FlIcon, ThemeColors, TooltipExt as _};
+use studio_ui::{ControlExt as _, FlGlyph, FlIcon, ThemeColors, TooltipExt as _};
 
 use super::config::*;
 use super::preset_filter::{PresetFilter, search_words, shows, tag_chips, typed_tags};
@@ -354,7 +354,7 @@ impl ParamEditor {
             .enumerate()
             .map(|(index, (label, filter))| {
                 let selected = browser.filter == filter;
-                Button::new((PRESET_CHIP_ID, index))
+                studio_ui::button((PRESET_CHIP_ID, index))
                     .xsmall()
                     .ghost()
                     .selected(selected)
@@ -389,6 +389,8 @@ impl ParamEditor {
                 .flex_shrink_0()
                 .cursor_pointer()
                 .tip(STAR_TOOLTIP)
+                .control(Role::Button, cx)
+                .aria_toggled(favourite.into())
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.toggle_favourite(&path, !favourite, cx);
                 }))
@@ -420,6 +422,9 @@ impl ParamEditor {
                     .min_w_0()
                     .truncate()
                     .cursor_pointer()
+                    .control(Role::Button, cx)
+                    .aria_label(entry.name.clone())
+                    .aria_selected(current)
                     .text_sm()
                     .text_color(if current { colors.accent } else { colors.text })
                     .on_click(cx.listener(move |this, _, _, cx| this.load_file(&path, cx)))
@@ -439,7 +444,7 @@ impl ParamEditor {
             let (rename_path, delete_path) = (path.clone(), path.clone());
             let name = entry.name.clone();
             let delete: AnyElement = if confirming {
-                Button::new((CONFIRM_DELETE_ID, index))
+                studio_ui::button((CONFIRM_DELETE_ID, index))
                     .xsmall()
                     .danger()
                     .label(CONFIRM_DELETE)
@@ -452,7 +457,7 @@ impl ParamEditor {
                     (PRESET_DELETE_ID, index),
                     FlIcon::Delete,
                     DELETE_TOOLTIP,
-                    colors,
+                    cx,
                 )
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.delete_preset(delete_path.clone(), cx);
@@ -468,7 +473,7 @@ impl ParamEditor {
                         (PRESET_RENAME_ID, index),
                         FlIcon::Pencil,
                         RENAME_TOOLTIP,
-                        colors,
+                        cx,
                     )
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.start_preset_rename(rename_path.clone(), name.clone(), window, cx);
@@ -501,14 +506,14 @@ fn save_row(form: &SaveForm, cx: &mut Context<ParamEditor>) -> AnyElement {
         .child(div().flex_1().child(Input::new(&form.name).xsmall()))
         .child(div().flex_1().child(Input::new(&form.tags).xsmall()))
         .child(
-            Button::new(SAVE_BUTTON_ID)
+            studio_ui::button(SAVE_BUTTON_ID)
                 .xsmall()
                 .primary()
                 .label(SAVE_BUTTON)
                 .on_click(cx.listener(|this, _, _, cx| this.commit_save(cx))),
         )
         .child(
-            Button::new(SAVE_CANCEL_ID)
+            studio_ui::button(SAVE_CANCEL_ID)
                 .xsmall()
                 .ghost()
                 .label(SAVE_CANCEL)
@@ -526,8 +531,9 @@ fn row_glyph(
     id: (&'static str, usize),
     icon: FlIcon,
     tooltip: &'static str,
-    colors: ThemeColors,
+    cx: &App,
 ) -> gpui::Stateful<gpui::Div> {
+    let colors = studio_ui::theme(cx).colors;
     div()
         .id(id)
         .flex_shrink_0()
@@ -539,6 +545,7 @@ fn row_glyph(
         .cursor_pointer()
         .hover(move |style| style.bg(colors.hover))
         .tip(tooltip)
+        .control(Role::Button, cx)
         .child(
             FlGlyph::new(icon)
                 .size(px(GLYPH_SIZE))

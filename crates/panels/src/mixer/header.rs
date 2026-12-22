@@ -1,11 +1,11 @@
 //! Mixer controls for the floating panel title bar.
 
-use gpui::component::button::{Button, ButtonVariants as _};
+use gpui::component::button::ButtonVariants as _;
 use gpui::component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
 use gpui::component::{Selectable as _, Sizable as _};
 use gpui::{
-    AnyView, App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, Styled as _, Subscription, WeakEntity, Window, div, px,
+    AnyView, App, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render,
+    Styled as _, Subscription, WeakEntity, Window, div, px,
 };
 use studio_ui::TooltipExt as _;
 use studio_ui::{FlGlyph, FlIcon, theme};
@@ -48,7 +48,7 @@ impl Render for MixerHeader {
             .upgrade()
             .is_some_and(|mixer| mixer.read(cx).inspector_visible);
         let toggle = self.mixer.clone();
-        let inspector_button = Button::new("mixer-inspector")
+        let inspector_button = studio_ui::button("mixer-inspector")
             .ghost()
             .xsmall()
             .size(px(HEADER_BUTTON_SIZE))
@@ -66,16 +66,15 @@ impl Render for MixerHeader {
             .on_click(move |_, _, cx| {
                 let _ = toggle.update(cx, |mixer, cx| mixer.toggle_inspector(cx));
             });
-        let menu_button = Button::new("mixer-menu")
+        let menu_button = studio_ui::button("mixer-menu")
             .ghost()
             .xsmall()
             .size(px(HEADER_BUTTON_SIZE))
+            .tip(MIXER_MENU)
             .child(
-                div().id("mixer-menu-glyph").tip(MIXER_MENU).child(
-                    FlGlyph::new(FlIcon::MenuTriangle)
-                        .size(px(HEADER_GLYPH_SIZE))
-                        .color(colors.text),
-                ),
+                FlGlyph::new(FlIcon::MenuTriangle)
+                    .size(px(HEADER_GLYPH_SIZE))
+                    .color(colors.text),
             )
             .dropdown_menu(move |menu, _, cx| {
                 let commands: [(&'static str, MixerCommand); 7] = [

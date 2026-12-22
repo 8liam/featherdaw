@@ -1,4 +1,4 @@
-#![allow(clippy::unwrap_used, reason = "test")]
+#![allow(clippy::unwrap_used, clippy::panic, reason = "test")]
 
 use std::path::Path;
 
@@ -42,13 +42,13 @@ fn dumped_notes_start_on_the_slice_starts() {
     let (mut project, channel) = with_instrument(SLICER_ID);
     let pattern = project.patterns[0].id;
     assert_eq!(
-        dump_slices(&mut project, pattern, channel),
+        dump_slices(&mut project, pattern, channel, None),
         Err(EditError::NoSlices(channel))
     );
     let edit = load_slicer_loop(&project, channel, &sliced()).unwrap();
     apply(&mut project, edit).unwrap();
     for _ in 0..2 {
-        for edit in dump_slices(&mut project, pattern, channel).unwrap() {
+        for edit in dump_slices(&mut project, pattern, channel, None).unwrap() {
             apply(&mut project, edit).unwrap();
         }
     }
@@ -86,7 +86,7 @@ fn dump_follows_the_base_key_and_checks_the_instrument() {
         config,
     };
     apply(&mut project, edit).unwrap();
-    let edits = dump_slices(&mut project, pattern, channel).unwrap();
+    let edits = dump_slices(&mut project, pattern, channel, None).unwrap();
     let notes = edits
         .iter()
         .find_map(|edit| match edit {
@@ -98,7 +98,7 @@ fn dump_follows_the_base_key_and_checks_the_instrument() {
 
     let sampler = project.channels[0].id;
     assert_eq!(
-        dump_slices(&mut project, pattern, sampler),
+        dump_slices(&mut project, pattern, sampler, None),
         Err(EditError::WrongInstrument(sampler, SLICER_ID))
     );
 }
@@ -121,4 +121,70 @@ fn pad_samples_keep_the_rest_of_the_kit() {
     assert_eq!(kit.pads[0], PadKit::default().pads[0]);
     assert!(load_pad_sample(&project, channel, 16, None, path).is_err());
     assert!(load_slicer_loop(&project, channel, &sliced()).is_err());
+}
+
+#[test]
+fn shuffled_slices_fill_the_loop_in_a_seeded_order() {
+    let (mut project, channel) = with_instrument(SLICER_ID);
+    let pattern = project.patterns[0].id;
+    let starts: Vec<u64> = vec![0, 6_000, 18_000, 24_000, 36_000, 42_000];
+    let layout = SlicerLoop::new(Path::new("/loops/break.wav"), RATE, 48_000, &starts);
+    let edit = load_slicer_loop(&project, channel, &layout).unwrap();
+    apply(&mut project, edit).unwrap();
+    let mut dump = |seed: Option<u64>| -> Vec<(u64, u64, u8)> {
+        let edits = dump_slices(&mut project, pattern, channel, seed).unwrap();
+        let Some(Edit::AddNotes { notes, .. }) = edits.last() else {
+            panic!("no notes: {edits:?}");
+        };
+        notes
+            .iter()
+            .map(|note| (note.start.0, note.length.0, note.key))
+            .collect()
+    };
+    let plain = dump(None);
+    let shuffled = dump(Some(7));
+    assert_eq!(shuffled, dump(Some(7)));
+    assert_ne!(shuffled, plain);
+    assert_ne!(shuffled, dump(Some(8)));
+    // Every slice plays once, back to back, at its own length.
+    let mut at = 0;
+    for (start, length, key) in &shuffled {
+        assert_eq!(*start, at);
+        at += length;
+        assert!(plain.iter().any(|note| note.1 == *length && note.2 == *key));
+    }
+    assert_eq!(at, 192);
+    let mut keys: Vec<u8> = shuffled.iter().map(|note| note.2).collect();
+    keys.sort_unstable();
+    assert_eq!(keys, [60, 61, 62, 63, 64, 65]);
+}
+
+#[test]
+fn moved_markers_keep_the_loop_and_the_slice_settings() {
+    let (mut project, channel) = with_instrument(SLICER_ID);
+    assert_eq!(
+        set_slice_starts(&project, channel, &[0]),
+        Err(EditError::NoSlices(channel))
+    );
+    let mut config = project
+        .channel(channel)
+        .unwrap()
+        .processor()
+        .unwrap()
+        .clone();
+    config.state.blob = sliced().blob();
+    // Slice 3 Pitch.
+    let pitch = |slice: u32| studio_plugin::ParamId(5 + 4 * (slice - 1));
+    config.state.set_param(pitch(3), Some(5.0));
+    let target = crate::project::ProcessorKey::Channel(channel);
+    apply(&mut project, Edit::SetProcessor { target, config }).unwrap();
+    // A new marker inside slice 2 moves slice 3 to 4.
+    let edit = set_slice_starts(&project, channel, &[30_000, 0, 20_000, 12_000]).unwrap();
+    apply(&mut project, edit).unwrap();
+    let state = &project.channel(channel).unwrap().processor().unwrap().state;
+    let layout = SlicerLoop::from_blob(&state.blob).unwrap();
+    assert_eq!(layout.path, sliced().path);
+    assert_eq!(layout.starts, [0, 12_000, 20_000, 30_000]);
+    assert_eq!(state.param(pitch(3)), None);
+    assert_eq!(state.param(pitch(4)), Some(5.0));
 }

@@ -398,6 +398,15 @@ pub enum Invalid {
     /// Swing outside its range or not finite.
     #[error("swing {0} is outside 0..={max}", max = studio_core::SWING_MAX)]
     Swing(f32),
+    /// Channel loop length outside 1 to `MAX_LOOP_STEPS`.
+    #[error("loop_steps {0} is outside 1..={max}", max = studio_core::MAX_LOOP_STEPS)]
+    LoopSteps(u32),
+    /// Channel group name too long or blank.
+    #[error("group names are 1 to {max} characters", max = studio_core::MAX_CHANNEL_GROUP_CHARS)]
+    ChannelGroup,
+    /// Random step density outside 0 to 1 or not finite.
+    #[error("density {0} is outside 0..=1")]
+    StepDensity(f32),
     /// Fill spacing of zero steps.
     #[error("fill spacing must be at least one step")]
     ZeroFillSpacing,
@@ -412,6 +421,21 @@ pub enum Invalid {
     /// Grid slice count outside 1 to 64.
     #[error("slice count {0} is outside 1..={max}", max = studio_plugin::builtin::MAX_SLICES)]
     SliceCount(u32),
+    /// A slicing setting outside its range or not finite.
+    #[error("slicing {name} {value} is outside {min}..={max}")]
+    SliceSetting {
+        /// Setting name.
+        name: &'static str,
+        /// Value sent.
+        value: f64,
+        /// Lowest allowed.
+        min: f64,
+        /// Highest allowed.
+        max: f64,
+    },
+    /// A slice marker outside the loop.
+    #[error("slice start {0} s is outside the loop, which is {1:.3} s long")]
+    SliceMarker(f64, f64),
     /// Rack position past the last channel.
     #[error("rack position {0} is past the last channel")]
     RackPosition(usize),

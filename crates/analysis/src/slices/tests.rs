@@ -1,5 +1,5 @@
 use super::config::MAX_SLICES;
-use super::{SliceMode, slice_points, transient_frames};
+use super::{BeatTempo, OnsetSlicing, SliceMode, slice_points, transient_frames};
 
 const RATE: u32 = 44_100;
 
@@ -27,7 +27,7 @@ fn clicks(times: &[f64], secs: f64) -> Vec<f32> {
 fn click_train_transients_land_within_five_ms() {
     // Uneven spacing, so a grid could not pass by luck.
     let times = [0.0, 0.25, 0.61, 0.9, 1.3, 1.37, 1.8, 2.2];
-    let found = transient_frames(&clicks(&times, 2.6), RATE).unwrap();
+    let found = transient_frames(&clicks(&times, 2.6), RATE, OnsetSlicing::default()).unwrap();
     assert_eq!(found.len(), times.len(), "found {found:?}");
     for (frame, time) in found.iter().zip(times) {
         let error_ms = (*frame as f64 / f64::from(RATE) - time).abs() * 1000.0;
@@ -49,8 +49,70 @@ fn grid_mode_cuts_equal_parts() {
 
 #[test]
 fn silence_still_gives_one_slice() {
-    let points = slice_points(&vec![0.0; 4410], RATE, SliceMode::Onsets).unwrap();
+    let points = slice_points(
+        &vec![0.0; 4410],
+        RATE,
+        SliceMode::Onsets(OnsetSlicing::default()),
+    )
+    .unwrap();
     assert_eq!(points.starts, vec![0]);
-    assert!(slice_points(&[], RATE, SliceMode::Onsets).is_err());
-    assert!(slice_points(&[0.0], 0, SliceMode::Onsets).is_err());
+    assert!(slice_points(&[], RATE, SliceMode::Onsets(OnsetSlicing::default())).is_err());
+    assert!(slice_points(&[0.0], 0, SliceMode::Onsets(OnsetSlicing::default())).is_err());
+}
+
+#[test]
+fn sensitivity_and_shortest_slice_thin_the_transients() {
+    // Loud hits every half second with quiet ones between them.
+    let mut samples = clicks(&[0.0, 0.5, 1.0, 1.5], 2.0);
+    for (at, quiet) in clicks(&[0.25, 0.75, 1.25, 1.75], 2.0).iter().enumerate() {
+        samples[at] += quiet * 0.05;
+    }
+    let count = |sensitivity: f32, min_length_secs: f64| {
+        let slicing = OnsetSlicing {
+            sensitivity,
+            min_length_secs,
+        };
+        transient_frames(&samples, RATE, slicing).unwrap().len()
+    };
+    assert_eq!(count(1.0, 0.0), 8);
+    assert_eq!(count(0.2, 0.0), 4);
+    // Half a second drops the quiet hits, 0.9 s every second loud one, and
+    // the hit at 1.5 s leaves too short an end.
+    assert_eq!(count(1.0, 0.49), 4);
+    assert_eq!(count(1.0, 0.9), 2);
+}
+
+#[test]
+fn beat_mode_steps_by_the_tempo_without_drifting() {
+    // 3 beats at 137 BPM, and a few frames more than that.
+    let beat = f64::from(RATE) * 60.0 / 137.0;
+    let samples = vec![0.1; (beat * 3.0) as usize + 5];
+    let mode = SliceMode::Beats {
+        beats: 0.25,
+        tempo: BeatTempo::Fixed(137.0),
+    };
+    let points = slice_points(&samples, RATE, mode).unwrap();
+    assert_eq!(points.bpm, Some(137.0));
+    assert_eq!(points.starts.len(), 12);
+    for (index, start) in points.starts.iter().enumerate() {
+        assert!((*start as f64 - index as f64 * beat / 4.0).abs() <= 0.5);
+    }
+}
+
+#[test]
+fn beat_mode_detects_the_tempo_and_falls_back_to_the_songs() {
+    let times: Vec<f64> = (0..16).map(|index| f64::from(index) * 0.5).collect();
+    let detect = SliceMode::Beats {
+        beats: 1.0,
+        tempo: BeatTempo::Detect {
+            song_bpm: 100.0,
+            beats_per_bar: 4.0,
+        },
+    };
+    let points = slice_points(&clicks(&times, 8.0), RATE, detect).unwrap();
+    assert!((points.bpm.unwrap() - 120.0).abs() < 0.5, "{points:?}");
+    assert_eq!(points.starts.len(), 16);
+    let silent = slice_points(&vec![0.0; RATE as usize * 6], RATE, detect).unwrap();
+    assert_eq!(silent.bpm, Some(100.0));
+    assert_eq!(silent.starts.len(), 10);
 }

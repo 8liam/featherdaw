@@ -48,6 +48,9 @@ pub enum Response {
         /// Start of each slice in seconds from the loop start. Slice n plays
         /// on the base key + n.
         starts_secs: Vec<f64>,
+        /// Tempo of the grid, for beat slicing.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        bpm: Option<f64>,
     },
     /// A pattern was created.
     PatternCreated {

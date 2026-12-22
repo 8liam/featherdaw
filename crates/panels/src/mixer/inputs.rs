@@ -3,16 +3,15 @@
 
 use gpui::component::{
     Sizable as _,
-    button::Button,
     menu::{DropdownMenu as _, PopupMenuItem},
 };
 use gpui::{
-    AnyElement, App, InteractiveElement as _, IntoElement, ParentElement as _,
+    AnyElement, App, InteractiveElement as _, IntoElement, ParentElement as _, Role,
     StatefulInteractiveElement as _, Styled as _, WeakEntity, div, prelude::FluentBuilder as _, px,
 };
 use studio_core::{MixerTrackIndex, Project};
 use studio_state::AppState;
-use studio_ui::{FlGlyph, FlIcon, ThemeColors, TooltipExt as _};
+use studio_ui::{ControlExt as _, FlGlyph, FlIcon, ThemeColors, TooltipExt as _};
 
 use super::config::*;
 use super::strip::{can_route, route};
@@ -124,6 +123,7 @@ fn input_row(
         .cursor_pointer()
         .hover(|row| row.bg(colors.panel_header))
         .tip(INPUT_HINT_SELECT)
+        .control_in(Role::Button, colors)
         .on_click(move |_, _, cx| {
             let _ = mixer.update(cx, |mixer, cx| mixer.select(source, cx));
         })
@@ -153,7 +153,7 @@ fn input_row(
 /// Lists every track that can route its output here; a checked one is
 /// routed here already, and picking it sends it back to master.
 fn route_here_button(index: MixerTrackIndex, colors: ThemeColors) -> impl IntoElement {
-    Button::new("route-here")
+    studio_ui::button("route-here")
         .xsmall()
         .w_full()
         .child(

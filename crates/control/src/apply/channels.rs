@@ -138,6 +138,8 @@ pub(super) fn set(
         ChannelSetting::Color(color) => ChannelField::Color(color),
         ChannelSetting::Icon(icon) => ChannelField::Icon(icon.into()),
         ChannelSetting::MuteLocked(locked) => ChannelField::MuteLocked(locked),
+        ChannelSetting::LoopSteps(steps) => ChannelField::LoopSteps(validate::loop_steps(steps)?),
+        ChannelSetting::Group(group) => ChannelField::Group(validate::channel_group(group)?),
         ChannelSetting::Volume(volume) => ChannelField::Volume(validate::channel_volume(volume)?),
         ChannelSetting::Pan(pan) => ChannelField::Pan(validate::pan(pan)?),
         ChannelSetting::Muted(muted) => ChannelField::Muted(muted),

@@ -6,11 +6,12 @@
 use std::collections::HashMap;
 
 use gpui::{
-    AnyElement, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
+    AnyElement, InteractiveElement as _, IntoElement, ParentElement as _, Role, SharedString,
     StatefulInteractiveElement as _, Styled as _, div, prelude::FluentBuilder as _, px,
 };
 use studio_core::ProcessorKey;
 use studio_plugin::{ParamDescriptor, ParamId, ParamKind, ProcessorConfig};
+use studio_ui::ControlExt as _;
 use studio_ui::{KnobSize, ThemeColors};
 
 use super::config::*;
@@ -123,7 +124,7 @@ pub(super) fn fader_cell(view: &View<'_>, name: &str, label: &str) -> AnyElement
         return missing(label, CELL_WIDTH);
     };
     let value = view.value_of(param);
-    let control = slider(view.key, param.clone(), value).into_any_element();
+    let control = slider(view.key, param.clone(), value, view.text(param)).into_any_element();
     cell(control, label, view.text(param), CELL_WIDTH)
 }
 
@@ -200,6 +201,7 @@ pub(super) fn switch(view: &View<'_>, name: &str, label: &str) -> AnyElement {
             (SEGMENT_ID, param.id.0 as usize * SEGMENT_STRIDE),
             view.key,
             param.id,
+            label.to_owned().into(),
             value,
             view.theme,
         ))
@@ -224,6 +226,7 @@ pub(super) fn segments(view: &View<'_>, name: &str, labels: Option<&[&str]>) -> 
             label,
             index == current,
             SEGMENT_WIDTH,
+            view.theme,
         )
         .on_click(move |_, _, cx| set(key, id, min + index as f64, cx))
     });
@@ -244,6 +247,7 @@ pub(super) fn button(
     label: &str,
     active: bool,
     width: f32,
+    colors: ThemeColors,
 ) -> gpui::Stateful<gpui::Div> {
     div()
         .id(id.into())
@@ -257,6 +261,9 @@ pub(super) fn button(
         .rounded(px(CORNER / 2.0))
         .text_xs()
         .cursor_pointer()
+        .control_in(Role::Button, colors)
+        .aria_label(label.to_owned())
+        .aria_toggled(active.into())
         .bg(if active {
             PALETTE.accent
         } else {

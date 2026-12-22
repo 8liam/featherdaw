@@ -695,6 +695,21 @@ pub enum Command {
         #[serde(default)]
         key: Option<u8>,
     },
+    /// Shift, reverse or randomize a channel's steps in a pattern, within
+    /// the steps the channel plays. Piano roll notes stay.
+    TransformSteps {
+        /// Pattern id.
+        #[schemars(with = "u32")]
+        pattern: PatternId,
+        /// Channel id.
+        #[schemars(with = "u32")]
+        channel: ChannelId,
+        /// What to do.
+        transform: StepOpSpec,
+        /// MIDI key of the steps, 0 to 127; default the lane's key.
+        #[serde(default)]
+        key: Option<u8>,
+    },
     /// Route a channel to the lowest mixer insert no channel feeds yet.
     AssignFreeMixerTrack {
         /// Channel id.
@@ -780,8 +795,9 @@ pub enum Command {
         /// Channel id of a Loop Slicer instrument channel.
         #[schemars(with = "u32")]
         channel: ChannelId,
-        /// Absolute path to an audio file, from search_samples or browse_library.
-        sample: PathBuf,
+        /// Absolute path to an audio file; omitted cuts the loaded loop again.
+        #[serde(default)]
+        sample: Option<PathBuf>,
         /// How to cut it; defaults to one slice per transient.
         #[serde(default)]
         slicing: SliceSpec,
@@ -818,6 +834,9 @@ pub enum Command {
         /// Channel id of a Loop Slicer instrument channel with a loop loaded.
         #[schemars(with = "u32")]
         channel: ChannelId,
+        /// Seed that shuffles the slice order; omitted keeps the loop's order.
+        #[serde(default)]
+        shuffle: Option<u64>,
     },
     /// Make another take of a loop recording the active one, as choosing a
     /// take after FL loop recording. Note takes swap the recorded channels'

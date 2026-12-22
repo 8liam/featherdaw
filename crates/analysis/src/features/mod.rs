@@ -20,7 +20,7 @@ pub use level::{
     duration_secs, integrated_loudness, integrated_loudness_channels, peak_dbfs, rms_dbfs,
 };
 pub use onset::onset_analysis;
-pub(crate) use onset::pick_peaks;
+pub(crate) use onset::{onset_times, pick_peaks};
 pub use pitch::{note_name, root_pitch};
 pub use spectral::spectral_summary;
 pub(crate) use spectrum::for_each_frame;

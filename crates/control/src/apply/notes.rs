@@ -134,6 +134,7 @@ fn expression(spec: &NoteSpec) -> Result<NoteExpression, Invalid> {
         color: spec.color.map_or(Ok(base.color), validate::note_color)?,
         fine_pitch: validate::fine_pitch(spec.fine_pitch.unwrap_or(base.fine_pitch))?,
         group: spec.group,
+        accent: spec.accent,
     })
 }
 

@@ -103,6 +103,10 @@ pub(crate) const CLOSE_PANEL: &str = "escape";
 pub(crate) const CLOSE_ALL: &str = "f12";
 /// Focus the next panel.
 pub(crate) const CYCLE: &str = "tab";
+/// Focus the next or the previous control. Plain Tab does so once a control
+/// has the focus.
+pub(crate) const NEXT_CONTROL: &str = "ctrl-tab";
+pub(crate) const PREVIOUS_CONTROL: &str = "ctrl-shift-tab";
 /// Command palette. FL has none; Ctrl+K is FL's channel rack graph editor,
 /// so the palette takes a key FL leaves free.
 pub(crate) const COMMAND_PALETTE: &str = studio_ui::primary_shortcut!("shift-p");

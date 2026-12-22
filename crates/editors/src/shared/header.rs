@@ -2,7 +2,7 @@
 
 use gpui::component::{
     Selectable as _, Sizable as _,
-    button::{Button, ButtonVariants as _},
+    button::ButtonVariants as _,
     menu::{DropdownMenu as _, PopupMenu, PopupMenuItem},
 };
 use gpui::{
@@ -14,6 +14,7 @@ use smallvec::smallvec;
 use studio_core::Glide;
 use studio_state::{AppState, EditTool};
 use studio_ui::TooltipExt as _;
+use studio_ui::focus_after_click;
 use studio_ui::{FlGlyph, FlIcon, ToolButton, ToolStyle, theme};
 
 use super::actions::Command;
@@ -89,7 +90,7 @@ fn glyph_menu(
     } else {
         colors.text_muted
     };
-    Button::new(id)
+    studio_ui::button(id)
         .ghost()
         .compact()
         .xsmall()
@@ -150,8 +151,8 @@ fn tool_buttons(state: &HeaderState) -> impl Iterator<Item = AnyElement> + '_ {
                 .style(ToolStyle::Flat)
                 .tip(label.into())
                 .shortcut(tool_action(state.kind, tool))
-                .on_click(move |_, window, cx| {
-                    focus.focus(window, cx);
+                .on_click(move |event, window, cx| {
+                    focus_after_click(event, &focus, window, cx);
                     Editor::set_tool(tool, cx);
                 })
                 .into_any_element()
@@ -176,7 +177,7 @@ fn piano_title(settings: Settings, cx: &App) -> SharedString {
 /// "Piano roll - <channel>" with a caret menu that picks the target channel.
 /// The mouse wheel over it steps through the channels, as in FL.
 fn channel_menu(editor: WeakEntity<Editor>, settings: Settings, cx: &App) -> AnyElement {
-    let button = Button::new(TITLE_BUTTON_ID)
+    let button = studio_ui::button(TITLE_BUTTON_ID)
         .ghost()
         .compact()
         .xsmall()
@@ -223,7 +224,7 @@ fn channel_menu(editor: WeakEntity<Editor>, settings: Settings, cx: &App) -> Any
 
 /// FL's event editor target selector: the lane's property with a menu of the others.
 fn lane_target_menu(view: PianoView, editor: WeakEntity<Editor>) -> AnyElement {
-    Button::new(LANE_TARGET_BUTTON_ID)
+    studio_ui::button(LANE_TARGET_BUTTON_ID)
         .ghost()
         .compact()
         .xsmall()
@@ -253,7 +254,7 @@ fn color_menu(view: PianoView, editor: WeakEntity<Editor>, cx: &App) -> AnyEleme
         muted: false,
         expr: view.new_expression(),
     };
-    Button::new(COLOR_BUTTON_ID)
+    studio_ui::button(COLOR_BUTTON_ID)
         .ghost()
         .compact()
         .xsmall()
@@ -489,7 +490,7 @@ fn playlist_items(state: &HeaderState, cx: &App) -> Vec<AnyElement> {
     );
     let editor = state.editor.clone();
     items.push(
-        Button::new(RULER_BUTTON_ID)
+        studio_ui::button(RULER_BUTTON_ID)
             .xsmall()
             .h(px(GLYPH_BUTTON_SIZE))
             .label(RULER_TIME_LABEL)
