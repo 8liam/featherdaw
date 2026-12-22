@@ -254,6 +254,18 @@ The vinyl half adds Crackle (clicks at Crackle density per second, panned at ran
 
 Every noise layer comes from one seeded generator that draws the same values every frame, so renders repeat sample for sample. The dry signal is read from the same line at the base delay and the effect reports 12 ms of latency. With every amount at zero and the tape at 15 ips it gives back the input unchanged, and Mix at 0 is the dry signal exactly. Six presets live under `Effects/Dust Deck/`: Light Tape, Worn Cassette, Dusty Vinyl, Broken VHS, Lofi Melody and Plugg Dust.
 
+## Descant
+
+`openstudio.descant` is a vocal harmonizer for a monophonic lead. The YIN detector of the pitch corrector and tuner follows the lead, and up to four voices sing with it. In Intervals mode each voice sits a scale degree away (Mode Scale, counted in the Key and Scale, so a third is three or four semitones as the key asks) or a fixed number of Semitones. In MIDI notes mode the voices sing the notes held on the instrument channels whose `note_target` is its mixer track. A voice keeps its note while it is held; with more notes than voices the newest win. Mute the channel to hear only the harmony.
+
+Correction pulls the lead towards its nearest scale note, and the interval voices move with it, so the chord stays in tune with itself. In MIDI notes mode the voices are always on their notes and Correction takes out the vibrato they copy from the lead. Glide is the time constant of pitch moves. Consonants and breaths keep the last shift.
+
+Each voice has Level, Pan, Detune (cents), Delay (0 to 100 ms), Keep Formants and Formant (semitones). Voices read the mono sum through the pitch shifter's taps. The taps fit their window to the detected period (`TapShifter::set_period`), so the two crossfade in phase and a held note keeps a steady level. A `FormantWarp` then restores or moves the spectral envelope, two voices to one stereo stage. Stages with nothing in them do not run.
+
+The latency is 20 ms plus one formant frame (2,048 frames at 48 kHz), about 63 ms, whatever the settings. The lead is delayed to match, and with Correction at 0 it is otherwise untouched.
+
+The controller reports `Readout::Harmony`. The editor draws it as five lanes, the lead and each voice, with a line through them at the lead's pitch.
+
 ## Tape
 
 `openstudio.tape` is a saturator first. Dust Deck ages the playback medium; Tape is for driving a bus or melody into warm compression. Drive (0 to 24 dB) pushes the signal into a tanh that Bias (-1 to 1) offsets, so one half of the wave saturates sooner and the curve adds even harmonics. The offset is taken back out and the result divided by the curve's slope at rest, so silence stays silent and quiet input gains exactly the Drive. Loud input flattens towards full scale. A DC blocker follows.

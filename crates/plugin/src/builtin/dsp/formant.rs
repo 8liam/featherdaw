@@ -177,6 +177,27 @@ impl FormantWarp {
         warp: f64,
         tilt: f32,
     ) -> [f32; CHANNELS] {
+        self.step(input, [warp; CHANNELS], tilt, false)
+    }
+
+    /// `tick` with a warp for each channel, for two unrelated mono signals.
+    /// Each keeps its level: a warp that leaves the harmonics under a quiet
+    /// part of the envelope would otherwise lose most of it.
+    pub(in crate::builtin) fn tick_each(
+        &mut self,
+        input: [f32; CHANNELS],
+        warps: [f64; CHANNELS],
+    ) -> [f32; CHANNELS] {
+        self.step(input, warps, 0.0, true)
+    }
+
+    fn step(
+        &mut self,
+        input: [f32; CHANNELS],
+        warps: [f64; CHANNELS],
+        tilt: f32,
+        keep_level: bool,
+    ) -> [f32; CHANNELS] {
         if self.size == 0 {
             return input;
         }
@@ -189,8 +210,8 @@ impl FormantWarp {
         self.rover += 1;
         if self.rover >= self.size {
             self.rover = start;
-            for index in 0..CHANNELS {
-                self.frame(index, warp, tilt);
+            for (index, warp) in warps.into_iter().enumerate() {
+                self.frame(index, warp, tilt, keep_level);
             }
         }
         out
@@ -198,7 +219,7 @@ impl FormantWarp {
 
     /// Transforms the queued input of one channel, warps it and adds it to
     /// the output.
-    fn frame(&mut self, index: usize, warp: f64, tilt: f32) {
+    fn frame(&mut self, index: usize, warp: f64, tilt: f32, keep_level: bool) {
         let (Some(forward), Some(inverse)) = (self.forward.clone(), self.inverse.clone()) else {
             return;
         };
@@ -216,7 +237,16 @@ impl FormantWarp {
             forward.process_with_scratch(&mut self.time, &mut self.bins, &mut self.forward_scratch);
         if (warp - 1.0).abs() > FORMANT_UNITY || f64::from(tilt.abs()) > FORMANT_UNITY {
             self.estimate_envelope(forward.as_ref(), inverse.as_ref());
+            let before = if keep_level { self.energy() } else { 0.0 };
             self.apply_warp(warp as f32, tilt);
+            let after = if keep_level { self.energy() } else { 0.0 };
+            if after > 0.0 {
+                let limit = FORMANT_MAX_LOG_GAIN.exp();
+                let gain = (before / after).sqrt().min(limit);
+                for bin in &mut self.bins {
+                    *bin *= gain;
+                }
+            }
         }
         let last = self.bins.len() - 1;
         self.bins[0].im = 0.0;
@@ -309,6 +339,10 @@ impl FormantWarp {
             return self.lifter;
         }
         ((period as f32 * FORMANT_ADAPTIVE_FRACTION) as usize).clamp(self.lifter, self.max_lifter)
+    }
+
+    fn energy(&self) -> f32 {
+        self.bins.iter().map(Complex::norm_sqr).sum()
     }
 
     /// Scales each bin by the envelope at `warp` times its frequency (bent

@@ -893,3 +893,70 @@ fn routed_notes_switch_reelcut_patterns() {
         "the note plays the silent pattern"
     );
 }
+
+#[test]
+fn descant_presets_and_voices_change_the_render() {
+    let sandbox = Sandbox::new();
+    let mut client = Client::spawn(&sandbox);
+    song(&mut client);
+    let dry = render(&mut client, &sandbox, "dry.wav");
+    let slot = add_effect(&mut client, "openstudio.descant");
+    let owner = json!({"owner": "effect", "slot": slot});
+    let mut last = dry;
+    for preset in ["Thirds Above", "Octave Stack", "Choir 4"] {
+        client.call(
+            "load_preset",
+            json!({"owner": owner, "preset": {"kind": "factory", "id": format!("Effects/Descant/{preset}")}}),
+        );
+        let wet = render(&mut client, &sandbox, "wet.wav");
+        let changed = difference(&last, &wet);
+        assert!(changed > 20.0, "{preset}: mean change {changed}");
+        last = wet;
+    }
+    let params = client.call("get_processor_params", json!({"owner": owner}));
+    for name in ["Voice 1 On", "Voice 2 On", "Voice 3 On", "Voice 4 On"] {
+        let id = param_id(&params, name).unwrap();
+        set_param(&mut client, slot, u32::try_from(id).unwrap(), 0.0);
+    }
+    let alone = render(&mut client, &sandbox, "alone.wav");
+    assert!(difference(&last, &alone) > 20.0, "the voices stayed on");
+}
+
+#[test]
+fn descant_sings_the_notes_a_muted_channel_sends_it() {
+    let sandbox = Sandbox::new();
+    let mut client = Client::spawn(&sandbox);
+    song(&mut client);
+    let slot = add_effect(&mut client, "openstudio.descant");
+    let owner = json!({"owner": "effect", "slot": slot});
+    let params = client.call("get_processor_params", json!({"owner": owner}));
+    let source = param_id(&params, "Source").unwrap();
+    set_param(&mut client, slot, u32::try_from(source).unwrap(), 1.0);
+    let keys = client.call(
+        "add_instrument_channel",
+        json!({"processor": "openstudio.synth", "mixer_track": 2}),
+    )["channel"]
+        .as_u64()
+        .unwrap();
+    for setting in [
+        json!({"setting": "note_target", "value": TRACK}),
+        json!({"setting": "muted", "value": true}),
+    ] {
+        client.call("set_channel", json!({"channel": keys, "setting": setting}));
+    }
+    // The song's pattern is the newest one.
+    let snapshot = client.call("project_snapshot", json!({}));
+    let pattern = snapshot["patterns"].as_array().unwrap().last().unwrap()["id"].clone();
+    let before = render(&mut client, &sandbox, "before.wav");
+    client.call(
+        "write_notes",
+        json!({
+            "pattern": pattern,
+            "channel": keys,
+            "notes": [{"start": 0, "length": 384, "key": 76}],
+        }),
+    );
+    let after = render(&mut client, &sandbox, "after.wav");
+    let changed = difference(&before, &after);
+    assert!(changed > 20.0, "mean change {changed}");
+}

@@ -3,7 +3,7 @@
 //! instead of loading as a silent clamp. `gen_presets` writes them to
 //! `assets/presets`.
 
-use crate::builtin::{ATLAS_ID, TRISQUASH_ID};
+use crate::builtin::{ATLAS_ID, DESCANT_ID, TRISQUASH_ID};
 use crate::builtin::{
     COMPRESSOR_ID, DELAY_ID, DISTORTION_ID, DRUMS_ID, EQ_ID, FM_ID, KICK_ID, REVERB_ID, SAMPLER_ID,
     SYNTH_ID, TRIOSC_ID,
@@ -1289,6 +1289,67 @@ const TABLE: &[FactoryPreset] = &[
         "Effects/Transient Shaper",
         "Room Bloom",
         &[("Attack", -2.0), ("Sustain", 9.0)],
+    ),
+    effect(
+        DESCANT_ID,
+        "Effects/Descant",
+        "Thirds Above",
+        &[("Correction", 0.4), ("Voice 1 Pan", 0.0)],
+    ),
+    effect(
+        DESCANT_ID,
+        "Effects/Descant",
+        "Octave Stack",
+        &[
+            ("Voice 1 Mode", 1.0),
+            ("Voice 1 Semitones", 12.0),
+            ("Voice 1 Level", -10.0),
+            ("Voice 1 Pan", 0.0),
+            ("Voice 2 On", 1.0),
+            ("Voice 2 Mode", 1.0),
+            ("Voice 2 Semitones", -12.0),
+            ("Voice 2 Level", -7.0),
+            ("Voice 2 Pan", 0.0),
+        ],
+    ),
+    effect(
+        DESCANT_ID,
+        "Effects/Descant",
+        "Choir 4",
+        &[
+            ("Correction", 0.5),
+            ("Glide", 40.0),
+            ("Voice 1 Level", -8.0),
+            ("Voice 1 Detune", 6.0),
+            ("Voice 1 Delay", 14.0),
+            ("Voice 2 On", 1.0),
+            ("Voice 2 Level", -9.0),
+            ("Voice 2 Formant", 0.5),
+            ("Voice 2 Detune", -7.0),
+            ("Voice 2 Delay", 23.0),
+            ("Voice 3 On", 1.0),
+            ("Voice 3 Level", -9.0),
+            ("Voice 3 Formant", -0.5),
+            ("Voice 3 Detune", 9.0),
+            ("Voice 3 Delay", 31.0),
+            ("Voice 4 On", 1.0),
+            ("Voice 4 Level", -10.0),
+            ("Voice 4 Formant", -1.0),
+            ("Voice 4 Detune", -5.0),
+            ("Voice 4 Delay", 19.0),
+        ],
+    ),
+    effect(
+        DESCANT_ID,
+        "Effects/Descant",
+        "Played Chords",
+        &[
+            ("Source", 1.0),
+            ("Correction", 0.3),
+            ("Voice 2 On", 1.0),
+            ("Voice 3 On", 1.0),
+            ("Voice 4 On", 1.0),
+        ],
     ),
     effect(
         PITCH_CORRECTOR_ID,

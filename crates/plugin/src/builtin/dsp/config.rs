@@ -60,7 +60,7 @@ pub(in crate::builtin) const NOTE_NAMES: [&str; 12] = [
 
 /// Length of a formant-warp transform frame, in seconds, before rounding up
 /// to a power of two.
-pub(super) const FORMANT_FRAME_SECONDS: f64 = 0.04;
+pub(in crate::builtin) const FORMANT_FRAME_SECONDS: f64 = 0.04;
 /// Frames of the formant warp that overlap at each point.
 pub(super) const FORMANT_OVERLAP: usize = 4;
 /// Highest quefrency kept as envelope, in seconds. Below the pitch period

@@ -472,3 +472,24 @@ pub(super) const MACRO_ACTIONS: [(&str, Option<usize>); 9] = [
     ("Map to macro 8", Some(7)),
     ("Free from its macro", None),
 ];
+
+// Harmonizer lanes.
+pub(super) const HARMONY_SELECTOR: &str = "harmony-lanes";
+pub(super) const LEAD: &str = "Lead";
+pub(super) const LANE_WIDTH: f32 = 560.0;
+pub(super) const LANE_HEIGHT: f32 = 10.0;
+/// Width of the pill at a lane's pitch, and of the octave and lead lines.
+pub(super) const LANE_PILL: f32 = 16.0;
+pub(super) const LANE_LINE: f32 = 1.0;
+pub(super) const LANE_NAME_WIDTH: f32 = 48.0;
+pub(super) const LANE_NOTE_WIDTH: f32 = 32.0;
+/// MIDI keys at the ends of a lane, C1 to C8, with a line every octave.
+pub(super) const LANE_LOW_KEY: u8 = 24;
+pub(super) const LANE_HIGH_KEY: u8 = 108;
+pub(super) const LANE_KEYS_PER_LINE: usize = 12;
+pub(super) const CENTS_PER_KEY: f32 = 100.0;
+
+/// Label of harmony voice `index`, from 0.
+pub(super) fn voice_label(index: usize) -> String {
+    format!("Voice {}", index + 1)
+}
