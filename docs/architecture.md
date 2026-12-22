@@ -1,8 +1,6 @@
 # FeatherDAW architecture
 
-FeatherDAW is a pattern-based music workstation for macOS, written in Rust on GPUI. Its layout and keyboard shortcuts follow FL Studio closely, so FL users can work without relearning. This document was the single source of truth for v1.
-
-Status: design approved for v1 scaffold. Last verified against upstream sources on 2026-12-07.
+FeatherDAW is a pattern-based music workstation for macOS, written in Rust on GPUI. Its layout and keyboard shortcuts follow FL Studio closely, so FL users can work without relearning. This is the v1 design. It was last checked against upstream sources on 2026-12-07, and the app has grown since: plugin hosting, recording, automation, `.flp` import and the Windows and Linux builds came later. Where this document and the code disagree, the code is right. The dependency graph and the code conventions still apply.
 
 ## Contents
 
@@ -14,9 +12,8 @@ Status: design approved for v1 scaffold. Last verified against upstream sources 
 6. Architecture
 7. Performance
 8. Code conventions
-9. Work breakdown
-10. Open risks
-11. Sources
+9. Open risks
+10. Sources
 
 ## 1. Environment
 
@@ -29,11 +26,11 @@ export FEATHERDAW_CONFIG_DIR=/path/to/scratch/config
 export FEATHERDAW_CACHE_DIR=/path/to/scratch/cache
 ```
 
-Agents working in parallel give each worktree its own `CARGO_TARGET_DIR` so they do not serialize on cargo's build-directory lock.
+If you build in several worktrees at once, give each its own `CARGO_TARGET_DIR` so they do not wait on cargo's build-directory lock.
 
 Never commit audio files larger than 100 KB; tests generate their audio with `hound`.
 
-Dependency source for every crate is on disk at `$CARGO_HOME/registry/src/index.crates.io-*/<crate>-<version>/`. Several pinned crates (gpui-pre 0.3.16, cpal 0.18, symphonia 0.6, rubato 5) changed their APIs after most models' training data. Read the source there before writing code against them.
+Dependency source for every crate is on disk at `$CARGO_HOME/registry/src/index.crates.io-*/<crate>-<version>/`. Several pinned crates (gpui-pre 0.3.16, cpal 0.18, symphonia 0.6, rubato 5) changed their APIs recently, so older examples may not compile. Read the source there before writing code against them.
 
 ## 2. Product scope
 
@@ -1061,7 +1058,7 @@ Debug overlay: owned by integration in `crates/app/src/components/debug_overlay/
 
 ## 8. Code conventions
 
-These adapt the user's TypeScript rules to Rust. Review enforces what lints cannot.
+Review enforces what lints cannot.
 
 ### Layout inside a crate
 
@@ -1102,7 +1099,7 @@ The `components/`, `lib/` and `utils/` split maps to crates: `studio-ui`, `studi
 - Newtypes for units: `Tick`, `Bpm`, ids. Do not pass raw `u64` ticks across crate boundaries.
 - Errors: each library crate has `error.rs` with a `thiserror` enum. Functions that can fail return `Result<T, CrateError>`. `anyhow` is allowed only in the `featherdaw` binary. Errors shown to users go through gpui-component notifications with text from `config.rs`.
 - No `unwrap`, `expect`, `panic!`, `todo!`, `unimplemented!`, `dbg!` outside tests. Enforced by workspace clippy lints set to deny; `clippy.toml` allows unwrap and expect in tests.
-- `unsafe_code` is denied workspace-wide. Nothing in the design needs it.
+- `unsafe_code` is denied workspace-wide. The plugin hosting crates (`host-au`, `host-clap`, `host-common`, `host-vst3`, `hosting`) allow it for the modules that call plugin code.
 - Small units: functions under about 50 lines, files under about 400 lines. Split when larger.
 - Public items get a one-line doc comment. Comments explain why, not what.
 - No dead code, no commented-out code. Scaffold stubs must be gone before integration finishes.
@@ -1130,59 +1127,19 @@ unused_dependencies = "warn"
 
 ### Git
 
-- Conventional commits, subject at most 72 characters, no emojis, no AI attribution or `Co-Authored-By` trailers.
-- Each slice works on its own branch from the scaffold commit (`slice/<name>`), in its own git worktree. Never push.
+[CONTRIBUTING.md](../CONTRIBUTING.md#pull-requests) covers commits and pull requests.
 
-## 9. Work breakdown
-
-Order: scaffold (one agent) then four slices in parallel then integration (one agent).
-
-| Task | Model | Branch |
-| --- | --- | --- |
-| Scaffold | Claude Sonnet 5.5 | `main` |
-| Slice A: audio engine and media | Claude Sonnet 5.5 | `slice/a-engine` |
-| Slice B: widgets, playlist, piano roll | OpenAI Codex | `slice/b-editors` |
-| Slice C: library, browser, channel rack | GLM-5.4 | `slice/c-browser` |
-| Slice D: project IO, undo, toolbar, mixer | GLM-5.3 | `slice/d-project` |
-| Integration | Claude Sonnet 5.5 or OpenAI Codex | `main` |
-
-### File ownership
-
-No two slices own the same file. Every module file exists after the scaffold, so slices never edit `lib.rs`, `mod.rs` declarations, any `Cargo.toml` or `Cargo.lock`.
-
-| Path | Owner after scaffold |
-| --- | --- |
-| `Cargo.toml`, `Cargo.lock`, `crates/*/Cargo.toml`, `rust-toolchain.toml` | Integration only |
-| `crates/core/**`, `crates/utils/**` | Frozen; integration applies requested changes |
-| `crates/*/src/lib.rs`, every `mod.rs` | Frozen; integration only |
-| `crates/engine/**` (except lib.rs, mod.rs), `crates/media/**` | A |
-| `crates/state/src/engine_bridge/*`, `crates/state/src/sample_store/*` (not `mod.rs`) | A |
-| `crates/ui/**`, `crates/editors/**` | B |
-| `crates/library/**`, `crates/state/src/library_store/*` (not `mod.rs`) | C |
-| `crates/panels/src/browser/**`, `crates/panels/src/channel_rack/**`, `crates/panels/examples/{browser,channel_rack}_demo.rs` | C |
-| `crates/project/**`, `crates/state/src/project_store/*`, `crates/state/src/workspace_state/*` (not `mod.rs`) | D |
-| `crates/panels/src/toolbar/**`, `crates/panels/src/mixer/**`, `crates/panels/src/hint_bar/**`, `crates/panels/examples/{toolbar,mixer}_demo.rs` | D |
-| `crates/app/**`, `crates/state/src/app_state/**`, `crates/state/src/{types,actions,error}.rs` | Integration |
-| `docs/**` | Architect; slices add only `docs/handoff/<slice>.md` |
-
-Each slice may add files inside folders it owns, but a new module needs a `mod` line in a frozen file. So the scaffold creates every module file listed in the briefs, and slices put extra code in those files or in submodules declared from files they own (for example `crates/engine/src/voice/mod.rs` is frozen, but `crates/engine/src/voice/sampler.rs` can declare `mod interpolate;` and own `voice/sampler/interpolate.rs`).
-
-Each slice wrote `docs/handoff/<slice>.md`: what is done, what is not, verification output, and any change it needs in frozen files. The slice briefs and handoff notes were removed from the repository after integration.
-
-## 10. Open risks
+## 9. Open risks
 
 - gpui-pre and gpui-kit are third-party snapshots published by one maintainer (`huacnlee`), weekly, with breaking changes possible in any release. Mitigation: exact pin, committed lock file, upgrades as separate changes. If the snapshots stop, fall back to a git dependency on `zed-industries/zed` at a pinned rev and drop gpui-component widgets we cannot replace.
-- GPUI has little documentation. Agents must read source in `$CARGO_HOME/registry/src`. The spike proved the core APIs listed in section 5; floating panel drag, raise, resize: these need custom code and are the least proven part of the layout.
+- GPUI has little documentation. Read the source in `$CARGO_HOME/registry/src`. The spike proved the core APIs listed in section 5; floating panel drag, raise, resize: these need custom code and are the least proven part of the layout.
 - `default-features = false` on gpui-kit is untested in the spike (the spike used defaults). The scaffold verifies it and may fall back.
 - cpal 0.18 on macOS 27: the spike opened a 48 kHz f32 stream with buffer range 15 to 4096 frames. Fixed 128-frame buffers are not yet proven under load; the soak test covers it.
 - Shift+digit bindings (`shift-0` to `shift-6`) parse in GPUI, but macOS may deliver them as `)` and the other shifted symbols on a US layout. Integration verifies on hardware.
 - Cmd+Space, Cmd+H and Cmd+M collide with macOS conventions. We follow FL; some users will want remapping, which is post-v1.
 - F-keys on laptops need fn. Users may think F5 to F9 do not work. Help and the hint bar mention it on first launch.
-- Four agents work in parallel against frozen interfaces. If an interface in `studio-core` or `studio-state` is wrong, slices route around it until integration. Integration may take longer than a slice.
-- GLM models on slices C and D have less GPUI exposure. Their briefs include verified code snippets and their slices avoid the hardest painting work.
-- Disk: each per-slice target directory for a GPUI build takes several GB.
 
-## 11. Sources
+## 10. Sources
 
 - Image-Line, FL Studio online manual, "Keyboard & Mouse Shortcuts": https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/basics_shortcuts.htm
 - Image-Line, "FL Studio User Interfaces" (PPQ 96 default, knob/slider modifiers, middle-drag): https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/basics_interface.htm

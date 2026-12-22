@@ -1,5 +1,7 @@
 # Agent rules for FeatherDAW
 
+Read [CONTRIBUTING.md](CONTRIBUTING.md) first. Its rules for code, assets, dependencies and pull requests apply to agents too. `main` only takes pull requests: never try to push to it.
+
 ## Keep the MCP server in step with the app
 
 The MCP server (`crates/mcp`, binary `featherdaw-mcp`) is a first-class way to use FeatherDAW. Maintain it alongside every new feature.

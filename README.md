@@ -13,7 +13,8 @@
     <a href="#features">Features</a> ·
     <a href="#control-it-from-an-ai-client-mcp">MCP</a> ·
     <a href="#keyboard-shortcuts">Shortcuts</a> ·
-    <a href="https://github.com/8liam/featherdaw/releases">Releases</a>
+    <a href="https://github.com/8liam/featherdaw/releases">Releases</a> ·
+    <a href="CONTRIBUTING.md">Contributing</a>
   </p>
 </div>
 
@@ -268,7 +269,9 @@ See [docs/development.md](docs/development.md) for requirements, build commands 
 
 ## Contributing
 
-Bug reports and pull requests are welcome. For anything larger than a fix, open an issue first so the approach can be agreed before you write code. Run the checks in [docs/development.md](docs/development.md#checks) before you open a pull request. A change to what users can do in a project also needs matching MCP support; [AGENTS.md](AGENTS.md) has the details.
+Bug reports, plugin test results and pull requests are welcome, above all from Windows and Linux. [CONTRIBUTING.md](CONTRIBUTING.md) covers setup, the code rules and how pull requests are reviewed. Look for [good first issues](https://github.com/8liam/featherdaw/labels/good%20first%20issue) if you want somewhere to start, and open an issue before you build anything larger than a fix.
+
+Ask questions in [Discussions](https://github.com/8liam/featherdaw/discussions). Report security holes privately, as described in [SECURITY.md](SECURITY.md).
 
 ## License
 

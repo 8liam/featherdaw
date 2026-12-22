@@ -4,7 +4,9 @@ CI runs on pushes to `main` and on pull requests. It checks formatting, then
 runs clippy with warnings denied and the whole test suite on Ubuntu 24.04,
 macOS 15 (arm64) and Windows Server 2025. A few tests that assert wall-clock
 CPU budgets are skipped there, because shared runners vary too much. They
-still run with a plain `cargo test`.
+still run with a plain `cargo test`. A pull request that only touches docs or
+the site skips the Rust jobs. The ruleset on `main` requires the "CI passed"
+job, which fails if any other job does.
 
 Releases are manual. Nothing is published by pushing a tag.
 
@@ -15,7 +17,11 @@ Releases are manual. Nothing is published by pushing a tag.
 3. The run refuses a version whose `v<version>` tag already exists. It builds
    macOS arm64, Windows x64 and Linux x64 archives with SHA-256 sidecars,
    checks the checksums, then creates the `v<version>` tag on the commit it
-   built and publishes a GitHub release with generated notes.
+   built and publishes a GitHub release with generated notes. The notes are
+   grouped by pull request label, as set in `.github/release.yml`.
+
+A published release is final. Its tag cannot be moved or deleted and its files
+cannot be replaced, so fix a bad release by bumping the version.
 
 Turn "publish" off to build the archives as Actions artifacts without making
 a release. `install.sh` and `install.ps1` pick the newest release that has a
