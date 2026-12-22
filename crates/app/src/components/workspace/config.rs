@@ -26,6 +26,15 @@ pub(super) const FLOATING: [PanelKind; 4] = [
     PanelKind::PianoRoll,
     PanelKind::ChannelRack,
 ];
+/// Every panel, those a floating panel can cover last.
+pub(super) const PANELS: [PanelKind; 6] = [
+    PanelKind::AudioEditor,
+    PanelKind::Mixer,
+    PanelKind::PianoRoll,
+    PanelKind::ChannelRack,
+    PanelKind::Playlist,
+    PanelKind::Browser,
+];
 /// Order Tab walks through.
 pub(super) const CYCLE: [PanelKind; 4] = [
     PanelKind::Playlist,

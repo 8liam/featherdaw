@@ -143,6 +143,62 @@ fn mastering_effects_change_a_render_as_promised() {
         multiband.rms_dbfs
     );
 
+    // Hold the tone in band 2 and pull its tail up toward the attack.
+    let lifted = through(
+        &mut client,
+        &sandbox,
+        "openstudio.multiband",
+        &[
+            ("Crossover 1", 60.0),
+            ("Band 2 Threshold", 0.0),
+            ("Band 2 Up Threshold", -12.0),
+            ("Band 2 Upward", 0.9),
+            ("Band 2 Attack", 1.0),
+            ("Band 2 Release", 20.0),
+        ],
+    );
+    assert!(
+        lifted.rms_dbfs > dry.rms_dbfs + 2.0,
+        "rms {} vs {}",
+        lifted.rms_dbfs,
+        dry.rms_dbfs
+    );
+    // Soloing the band an octave above the tone leaves only its skirt.
+    let soloed = through(
+        &mut client,
+        &sandbox,
+        "openstudio.multiband",
+        &[
+            ("Crossover 1", 60.0),
+            ("Crossover 2", 360.0),
+            ("Band 3 Solo", 1.0),
+        ],
+    );
+    assert!(
+        soloed.rms_dbfs < dry.rms_dbfs - 15.0,
+        "rms {} vs {}",
+        soloed.rms_dbfs,
+        dry.rms_dbfs
+    );
+    // Mix at zero is the dry sum, so only Output shows.
+    let blended = through(
+        &mut client,
+        &sandbox,
+        "openstudio.multiband",
+        &[
+            ("Band 2 Threshold", -40.0),
+            ("Band 2 Ratio", 20.0),
+            ("Mix", 0.0),
+            ("Output", -6.0),
+        ],
+    );
+    assert!(
+        (blended.rms_dbfs - dry.rms_dbfs + 6.0).abs() < 0.2,
+        "rms {} vs {}",
+        blended.rms_dbfs,
+        dry.rms_dbfs
+    );
+
     let maximized = through(
         &mut client,
         &sandbox,

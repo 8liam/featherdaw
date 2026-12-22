@@ -208,6 +208,8 @@ impl Render for Toolbar {
             .id("studio-toolbar")
             .debug_selector(|| "studio-toolbar".into())
             .key_context(KEY_CONTEXT)
+            .role(gpui::Role::Group)
+            .aria_label(PANEL_LABEL)
             .track_focus(&self.focus_handle)
             .w_full()
             .h(palette.sizes.toolbar_height)

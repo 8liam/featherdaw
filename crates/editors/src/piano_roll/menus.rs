@@ -430,7 +430,7 @@ pub(crate) fn glide_toggle(
         Glide::Portamento => (PORTA_BUTTON_ID, PORTA_LABEL, PORTA_TOOLTIP),
     };
     Some(
-        Button::new(id)
+        studio_ui::button(id)
             .xsmall()
             .label(label)
             .action_tip(

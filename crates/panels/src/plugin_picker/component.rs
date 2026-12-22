@@ -5,15 +5,15 @@ use std::borrow::Cow;
 use gpui::component::WindowExt as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _, Window,
-    div, px,
+    ParentElement as _, Render, Role, SharedString, StatefulInteractiveElement as _, Styled as _,
+    Window, div, px,
 };
 use studio_core::{
     Channel, ChannelId, Edit, EditLabel, EffectSlot, MAX_EFFECT_SLOTS, MixerTrackIndex,
 };
 use studio_plugin::{ProcessorConfig, ProcessorId, ProcessorKind};
 use studio_state::AppState;
-use studio_ui::{ThemeColors, theme};
+use studio_ui::{ControlExt as _, ThemeColors, theme};
 
 use super::config::*;
 use crate::plugin_menu::group;
@@ -142,6 +142,8 @@ impl PluginPicker {
                 .truncate()
                 .cursor_pointer()
                 .hover(|style| style.bg(colors.hover))
+                .control(Role::Button, cx)
+                .aria_label(name.clone())
                 .child(name)
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.error = pick(&id, cx).err();

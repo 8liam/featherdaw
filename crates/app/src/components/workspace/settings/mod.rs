@@ -14,7 +14,7 @@ use gpui::component::{
     button::{Button, ButtonVariants as _},
     dialog::DialogFooter,
     input::{InputState, TextareaState},
-    tab::{Tab, TabBar},
+    tab::TabBar,
 };
 use gpui::{AppContext as _, Context, ParentElement as _, Styled as _, Window, div, px};
 use studio_core::{TIME_SIGNATURE_NUMERATOR_MAX, TimeSignature};
@@ -53,7 +53,7 @@ impl Workspace {
             let strip = TabBar::new("settings-tabs")
                 .underline()
                 .selected_index(selected.index())
-                .children(SettingsTab::ALL.map(|tab| Tab::new().label(tab.label())))
+                .children(SettingsTab::ALL.map(|tab| studio_ui::tab(tab.label(), cx)))
                 .on_click({
                     let draft = draft.clone();
                     move |index, _, cx| {

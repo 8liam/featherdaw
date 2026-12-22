@@ -17,7 +17,7 @@ use studio_ui::{Lcd, LcdStyle, ToolButton};
 
 use super::config::{
     SECONDS_PER_MINUTE_F64, TAP, TAP_HINT_PREFIX, TAP_HISTORY, TAP_ITEM, TAP_MIN, TAP_TIMEOUT,
-    TEMPO_PRECISION, TEMPO_PRESET_SUFFIX, TEMPO_PRESETS,
+    TEMPO_FRACTION_LABEL, TEMPO_LABEL, TEMPO_PRECISION, TEMPO_PRESET_SUFFIX, TEMPO_PRESETS,
 };
 
 pub(crate) struct TempoDisplay {
@@ -153,10 +153,17 @@ impl TempoDisplay {
         cx.notify();
     }
 
-    fn digit_control(id: &'static str, text: String, scale: i64, cx: &Context<Self>) -> Lcd {
+    fn digit_control(
+        id: &'static str,
+        label: &'static str,
+        text: String,
+        scale: i64,
+        cx: &Context<Self>,
+    ) -> Lcd {
         let drag = cx.weak_entity();
         let step = drag.clone();
         Lcd::new(id, text.into())
+            .label(label)
             .style(LcdStyle::Pale)
             .min_chars(3)
             .on_drag(move |delta, _, cx| {
@@ -189,12 +196,14 @@ impl Render for TempoDisplay {
             .items_center()
             .child(Self::digit_control(
                 "tempo-whole",
+                TEMPO_LABEL,
                 format!("{whole}."),
                 TEMPO_PRECISION,
                 cx,
             ))
             .child(Self::digit_control(
                 "tempo-fraction",
+                TEMPO_FRACTION_LABEL,
                 format!("{fraction:03}"),
                 1,
                 cx,

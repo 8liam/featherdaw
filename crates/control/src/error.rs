@@ -389,12 +389,24 @@ pub enum Invalid {
     /// Clip gain outside its range or not finite.
     #[error("clip gain {0} dB is outside {min}..={max} dB", min = studio_core::CLIP_GAIN_MILLIBELS_MIN / 100, max = studio_core::CLIP_GAIN_MILLIBELS_MAX / 100)]
     ClipGain(f32),
+    /// Following the tempo without a known source tempo.
+    #[error("clip {0} has no source tempo to follow the song from; send source_bpm")]
+    NoSourceTempo(u64),
     /// A number that is NaN or infinite.
     #[error("value must be a finite number")]
     NonFinite,
     /// Swing outside its range or not finite.
     #[error("swing {0} is outside 0..={max}", max = studio_core::SWING_MAX)]
     Swing(f32),
+    /// Channel loop length outside 1 to `MAX_LOOP_STEPS`.
+    #[error("loop_steps {0} is outside 1..={max}", max = studio_core::MAX_LOOP_STEPS)]
+    LoopSteps(u32),
+    /// Channel group name too long or blank.
+    #[error("group names are 1 to {max} characters", max = studio_core::MAX_CHANNEL_GROUP_CHARS)]
+    ChannelGroup,
+    /// Random step density outside 0 to 1 or not finite.
+    #[error("density {0} is outside 0..=1")]
+    StepDensity(f32),
     /// Fill spacing of zero steps.
     #[error("fill spacing must be at least one step")]
     ZeroFillSpacing,
@@ -409,6 +421,21 @@ pub enum Invalid {
     /// Grid slice count outside 1 to 64.
     #[error("slice count {0} is outside 1..={max}", max = studio_plugin::builtin::MAX_SLICES)]
     SliceCount(u32),
+    /// A slicing setting outside its range or not finite.
+    #[error("slicing {name} {value} is outside {min}..={max}")]
+    SliceSetting {
+        /// Setting name.
+        name: &'static str,
+        /// Value sent.
+        value: f64,
+        /// Lowest allowed.
+        min: f64,
+        /// Highest allowed.
+        max: f64,
+    },
+    /// A slice marker outside the loop.
+    #[error("slice start {0} s is outside the loop, which is {1:.3} s long")]
+    SliceMarker(f64, f64),
     /// Rack position past the last channel.
     #[error("rack position {0} is past the last channel")]
     RackPosition(usize),

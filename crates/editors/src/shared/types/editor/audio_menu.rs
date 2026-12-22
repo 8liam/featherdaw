@@ -1,5 +1,8 @@
 //! The audio clip entries of the clip menu: fade curves, time stretch,
-//! pitch shift, varispeed, resampling, reverse and gain.
+//! pitch shift, varispeed, resampling, reverse, gain and the clip's own
+//! tempo.
+
+use std::sync::Arc;
 
 use gpui::component::menu::{PopupMenu, PopupMenuItem};
 use gpui::{Context, WeakEntity, Window};
@@ -23,7 +26,7 @@ pub(super) fn submenus(
     window: &mut Window,
     cx: &mut Context<PopupMenu>,
 ) -> PopupMenu {
-    let curves = editor.clone();
+    let tempos = editor.clone();
     let stretches = editor.clone();
     let gains = editor.clone();
     let audio = match item {
@@ -42,15 +45,53 @@ pub(super) fn submenus(
             open_in_audio_editor(item, cx);
         }),
     )
-    .submenu(FADE_CURVE_SUBMENU, window, cx, move |menu, _, _| {
-        FADE_CURVES.into_iter().fold(menu, |menu, (curve, label)| {
-            let editor = curves.clone();
-            menu.item(PopupMenuItem::new(label).on_click(move |_, _, cx| {
+    .submenu(
+        FADE_IN_CURVE_SUBMENU,
+        window,
+        cx,
+        curve_items(editor, item, audio.fade_in_curve, |audio| {
+            &mut audio.fade_in_curve
+        }),
+    )
+    .submenu(
+        FADE_OUT_CURVE_SUBMENU,
+        window,
+        cx,
+        curve_items(editor, item, audio.fade_out_curve, |audio| {
+            &mut audio.fade_out_curve
+        }),
+    )
+    .submenu(TEMPO_SUBMENU, window, cx, move |menu, _, _| {
+        let source = audio.source_bpm();
+        let current = source.map_or(UNKNOWN_TEMPO.to_owned(), |bpm| format!("{:.2} BPM", bpm.0));
+        let on = |action: TempoAction| {
+            let editor = tempos.clone();
+            move |_: &gpui::ClickEvent, window: &mut Window, cx: &mut gpui::App| {
                 let _ = editor.update(cx, |editor, cx| {
-                    editor.edit_audio(item, FADE, cx, |_, audio, _| set_curve(audio, curve));
+                    editor.change_tempo(item, action, window, cx);
                 });
-            }))
-        })
+            }
+        };
+        let menu = menu
+            .item(PopupMenuItem::new(current).disabled(true))
+            .item(
+                PopupMenuItem::new(FOLLOW_TEMPO_ITEM)
+                    .checked(audio.follows_tempo())
+                    .on_click(on(TempoAction::Follow(!audio.follows_tempo()))),
+            )
+            .separator()
+            .item(PopupMenuItem::new(DETECT_TEMPO_ITEM).on_click(on(TempoAction::Detect)))
+            .item(PopupMenuItem::new(PROJECT_TEMPO_ITEM).on_click(on(TempoAction::Project)))
+            .item(PopupMenuItem::new(TYPE_TEMPO_ITEM).on_click(on(TempoAction::Type)));
+        TEMPO_FACTORS
+            .into_iter()
+            .fold(menu, |menu, (label, factor)| {
+                menu.item(
+                    PopupMenuItem::new(label)
+                        .disabled(source.is_none())
+                        .on_click(on(TempoAction::Scale(factor))),
+                )
+            })
     })
     .submenu(STRETCH_SUBMENU, window, cx, move |menu, _, _| {
         let entry = |label: &'static str, change: AudioChange| {
@@ -95,6 +136,45 @@ pub(super) fn submenus(
             })
             .item(entry(RESET_GAIN_ITEM, None))
     })
+}
+
+/// The entries of one fade curve submenu; `field` is the curve it sets.
+fn curve_items(
+    editor: &WeakEntity<Editor>,
+    item: Item,
+    current: FadeCurve,
+    field: fn(&mut AudioClipParams) -> &mut FadeCurve,
+) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
+    let editor = editor.clone();
+    move |menu, _, _| {
+        FADE_CURVES.into_iter().fold(menu, |menu, (curve, label)| {
+            let editor = editor.clone();
+            menu.item(
+                PopupMenuItem::new(label)
+                    .checked(curve == current)
+                    .on_click(move |_, _, cx| {
+                        let _ = editor.update(cx, |editor, cx| {
+                            editor.edit_audio(item, FADE, cx, |_, audio, _| *field(audio) = curve);
+                        });
+                    }),
+            )
+        })
+    }
+}
+
+/// One entry of the clip tempo submenu.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum TempoAction {
+    /// Follows the project tempo, or plays at the original speed.
+    Follow(bool),
+    /// Reads the tempo from the audio.
+    Detect,
+    /// Declares the project tempo as the clip's.
+    Project,
+    /// Opens the properties to type a tempo.
+    Type,
+    /// Multiplies the declared tempo.
+    Scale(f64),
 }
 
 /// Opens the file the audio clip `item` plays in the audio editor.
@@ -149,24 +229,19 @@ fn set_gain(audio: &mut AudioClipParams, step: Option<i16>) {
     });
 }
 
+/// The tempo detected from the beat of `buffer`, when it has one.
+fn beat_tempo(buffer: &SampleBuffer, tempo: Bpm, signature: TimeSignature) -> Option<Bpm> {
+    let beats_per_bar = ticks_per_bar(signature).0 as f64 / f64::from(studio_core::PPQ);
+    studio_analysis::loop_tempo(buffer, beats_per_bar, tempo.0 as f32).map(Bpm)
+}
+
 /// The tempo `buffer` was recorded at: detected from its beat when it has
 /// one, else the tempo at which it spans a whole number of bars.
 fn source_tempo(buffer: &SampleBuffer, tempo: Bpm, signature: TimeSignature) -> Option<Bpm> {
-    if buffer.sample_rate == 0 {
-        return None;
-    }
-    let beats_per_bar = ticks_per_bar(signature).0 as f64 / f64::from(studio_core::PPQ);
-    studio_analysis::loop_tempo(buffer, beats_per_bar, tempo.0 as f32)
-        .map(Bpm)
-        .or_else(|| {
-            let seconds = buffer.frames as f64 / f64::from(buffer.sample_rate);
-            whole_bar_tempo(seconds, tempo, signature)
-        })
-}
-
-fn set_curve(audio: &mut AudioClipParams, curve: FadeCurve) {
-    audio.fade_in_curve = curve;
-    audio.fade_out_curve = curve;
+    beat_tempo(buffer, tempo, signature).or_else(|| {
+        let seconds = buffer.frames as f64 / f64::from(buffer.sample_rate);
+        whole_bar_tempo(seconds, tempo, signature)
+    })
 }
 
 /// The tempo a sample of `seconds` was recorded at if it spans a whole
@@ -184,12 +259,12 @@ fn whole_bar_tempo(seconds: f64, tempo: Bpm, signature: TimeSignature) -> Option
 
 /// Sets the stretch and scales the clip so it keeps the same audio.
 fn restretch(clip: &mut Clip, audio: &mut AudioClipParams, stretch: ClipStretch, tempo: Bpm) {
-    rescaled(clip, audio, tempo, |audio| audio.stretch = stretch);
+    rescaled(clip, audio, tempo, |audio| audio.set_stretch(stretch));
 }
 
 /// Applies `change` and scales the clip by the change in time ratio, so it
 /// keeps the same audio.
-fn rescaled(
+pub(in crate::shared) fn rescaled(
     clip: &mut Clip,
     audio: &mut AudioClipParams,
     tempo: Bpm,
@@ -230,27 +305,127 @@ impl Editor {
         );
     }
 
-    fn change_audio(&mut self, item: Item, change: AudioChange, cx: &mut Context<Self>) {
-        let source = match item {
-            Item::Clip {
-                clip:
-                    Clip {
-                        source: ClipSource::Audio { channel, .. },
-                        ..
-                    },
-                ..
-            } => {
-                let state = AppState::global(cx);
-                let project = state.project.read(cx).project();
-                match project.channel(channel).map(|channel| &channel.kind) {
-                    Some(&ChannelKind::AudioClip { sample }) if change == AudioChange::FitTempo => {
-                        state.samples.read(cx).buffer(sample)
-                    }
-                    _ => None,
-                }
-            }
-            _ => None,
+    /// The loaded sample the audio clip `item` plays.
+    fn clip_buffer(item: Item, cx: &gpui::App) -> Option<Arc<SampleBuffer>> {
+        let Item::Clip {
+            clip:
+                Clip {
+                    source: ClipSource::Audio { channel, .. },
+                    ..
+                },
+            ..
+        } = item
+        else {
+            return None;
         };
+        let state = AppState::global(cx);
+        match state.project.read(cx).project().channel(channel)?.kind {
+            ChannelKind::AudioClip { sample } => state
+                .samples
+                .read(cx)
+                .buffer(sample)
+                .filter(|buffer| buffer.sample_rate > 0),
+            _ => None,
+        }
+    }
+
+    fn change_tempo(
+        &mut self,
+        item: Item,
+        action: TempoAction,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let known = matches!(
+            item,
+            Item::Clip { clip: Clip { source: ClipSource::Audio { audio, .. }, .. }, .. }
+                if audio.source_bpm().is_some()
+        );
+        match action {
+            TempoAction::Follow(follow) if known || !follow => {
+                self.edit_audio(item, CLIP_TEMPO, cx, |clip, audio, project| {
+                    rescaled(clip, audio, project, |audio| {
+                        audio.set_follow_tempo(follow);
+                    });
+                });
+            }
+            TempoAction::Follow(_) => self.detect_tempo(item, true, window, cx),
+            TempoAction::Detect => self.detect_tempo(item, false, window, cx),
+            TempoAction::Project => self.declare_tempo(item, |_, project| project, cx),
+            TempoAction::Scale(factor) => {
+                self.declare_tempo(item, |source, _| Bpm(source.0 * factor), cx);
+            }
+            TempoAction::Type => self.open_item_properties(item, window, cx),
+        }
+    }
+
+    /// Declares the tempo `tempo` makes from the clip's own (the project's
+    /// when unknown) and the project's.
+    fn declare_tempo(
+        &mut self,
+        item: Item,
+        tempo: impl FnOnce(Bpm, Bpm) -> Bpm,
+        cx: &mut Context<Self>,
+    ) {
+        self.edit_audio(item, CLIP_TEMPO, cx, |clip, audio, project| {
+            let bpm = tempo(audio.source_bpm().unwrap_or(project), project);
+            rescaled(clip, audio, project, |audio| audio.set_source_bpm(bpm));
+        });
+    }
+
+    /// Reads the tempo of the clip's sample off the UI thread, then declares
+    /// it, and follows the project tempo with `follow`. When the sample has
+    /// no clear tempo the properties open to type one.
+    fn detect_tempo(
+        &mut self,
+        item: Item,
+        follow: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(buffer) = Self::clip_buffer(item, cx) else {
+            self.open_item_properties(item, window, cx);
+            return;
+        };
+        let project = AppState::global(cx).project.read(cx).project();
+        let (tempo, signature) = (project.tempo, project.time_signature);
+        let detection = cx
+            .background_executor()
+            .spawn(async move { beat_tempo(&buffer, tempo, signature) });
+        cx.spawn_in(window, async move |editor, cx| {
+            let found = detection.await;
+            let _ = editor.update_in(cx, |editor, window, cx| {
+                // The clip may have changed or gone while the detector ran.
+                let Some(item) = editor
+                    .model
+                    .items
+                    .iter()
+                    .copied()
+                    .find(|other| other.id() == item.id())
+                else {
+                    return;
+                };
+                let Some(bpm) = found else {
+                    editor.open_item_properties(item, window, cx);
+                    return;
+                };
+                editor.edit_audio(item, CLIP_TEMPO, cx, |clip, audio, project| {
+                    rescaled(clip, audio, project, |audio| {
+                        audio.set_source_bpm(bpm);
+                        if follow {
+                            audio.set_follow_tempo(true);
+                        }
+                    });
+                });
+            });
+        })
+        .detach();
+    }
+
+    fn change_audio(&mut self, item: Item, change: AudioChange, cx: &mut Context<Self>) {
+        let source = (change == AudioChange::FitTempo)
+            .then(|| Self::clip_buffer(item, cx))
+            .flatten();
         let project = AppState::global(cx).project.read(cx).project();
         let source_bpm =
             source.and_then(|buffer| source_tempo(&buffer, project.tempo, project.time_signature));
@@ -272,7 +447,7 @@ impl Editor {
             }
             AudioChange::Reset => rescaled(clip, audio, tempo, |audio| {
                 audio.pitch_cents = 0;
-                audio.stretch = ClipStretch::Off;
+                audio.set_stretch(ClipStretch::Off);
             }),
             AudioChange::Varispeed => rescaled(clip, audio, tempo, |audio| {
                 audio.varispeed = !audio.varispeed;
@@ -290,7 +465,134 @@ impl Editor {
 
 #[cfg(test)]
 mod tests {
+    use gpui::TestAppContext;
+    use studio_core::{PlaylistTrackId, SampleId};
+
+    use super::super::tests::init;
     use super::*;
+    use crate::shared::types::Kind;
+
+    /// Adds a one second audio clip to the project's first track.
+    fn add_clip(cx: &mut gpui::App) -> Clip {
+        AppState::global(cx)
+            .project
+            .clone()
+            .update(cx, |store, cx| {
+                let track: PlaylistTrackId = store.project().playlist.tracks[0].id;
+                let edits = store.audio_clip_edits(
+                    SampleId(9_001),
+                    std::path::Path::new("/nowhere/loop.wav"),
+                    track,
+                    Tick::ZERO,
+                    48_000,
+                    48_000,
+                );
+                for edit in edits {
+                    store.apply(edit, cx).unwrap();
+                }
+                *store.project().playlist.clips.last().unwrap()
+            })
+    }
+
+    #[gpui::test]
+    fn a_clip_follows_the_project_tempo_and_back(cx: &mut TestAppContext) {
+        let project = init(cx);
+        let (editor, cx) = cx.add_window_view(|window, cx| Editor::new(Kind::Playlist, window, cx));
+        let clip = cx.update(|_, cx| add_clip(cx));
+        let mut run = |action: TempoAction| {
+            cx.update(|window, cx| {
+                let clip = *project.read(cx).project().clip(clip.id).unwrap();
+                editor.update(cx, |editor, cx| {
+                    editor.change_tempo(Item::Clip { clip, row: 0 }, action, window, cx);
+                });
+                let clip = *project.read(cx).project().clip(clip.id).unwrap();
+                let ClipSource::Audio { audio, .. } = clip.source else {
+                    unreachable!("still an audio clip");
+                };
+                (clip.length, audio)
+            })
+        };
+        let (length, audio) = run(TempoAction::Project);
+        assert_eq!(length, clip.length, "declaring a tempo stretches nothing");
+        assert!(audio.source_bpm().is_some());
+        run(TempoAction::Scale(2.0));
+        let (length, audio) = run(TempoAction::Follow(true));
+        assert!(audio.follows_tempo());
+        assert_eq!(length, Tick(clip.length.0 * 2));
+        let (length, audio) = run(TempoAction::Follow(false));
+        assert!(!audio.follows_tempo());
+        assert_eq!(length, clip.length);
+    }
+
+    #[gpui::test]
+    fn gain_drags_and_alt_slips_edit_the_clip(cx: &mut TestAppContext) {
+        use gpui::{Modifiers, MouseButton, point, px};
+
+        let project = init(cx);
+        let (editor, cx) = cx.add_window_view(|window, cx| Editor::new(Kind::Playlist, window, cx));
+        let clip = cx.update(|_, cx| {
+            // Out of the way of the demo song's clips.
+            project.update(cx, |store, cx| {
+                let clips = store
+                    .project()
+                    .playlist
+                    .clips
+                    .iter()
+                    .map(|clip| clip.id)
+                    .collect();
+                store
+                    .apply(studio_core::Edit::RemoveClips { ids: clips }, cx)
+                    .unwrap();
+            });
+            let clip = add_clip(cx);
+            editor.update(cx, |editor, cx| {
+                editor.viewport.scale = 1.0;
+                cx.notify();
+            });
+            clip
+        });
+        cx.run_until_parked();
+        let bounds = cx.update(|_, cx| {
+            let editor = editor.read(cx);
+            let item = editor.model.items[0];
+            editor
+                .model
+                .item_bounds(item, editor.layout.get(), editor.viewport)
+        });
+        let audio = |cx: &mut gpui::VisualTestContext| {
+            cx.update(|_, cx| match project.read(cx).project().clip(clip.id) {
+                Some(Clip {
+                    source:
+                        ClipSource::Audio {
+                            audio,
+                            offset_frames,
+                            ..
+                        },
+                    ..
+                }) => (*audio, *offset_frames),
+                _ => unreachable!("still an audio clip"),
+            })
+        };
+        let drag =
+            |from: gpui::Point<gpui::Pixels>, by, modifiers, cx: &mut gpui::VisualTestContext| {
+                cx.simulate_mouse_down(from, MouseButton::Left, modifiers);
+                cx.simulate_mouse_move(from + by, MouseButton::Left, modifiers);
+                cx.simulate_mouse_up(from + by, MouseButton::Left, modifiers);
+            };
+        let handle = point(
+            bounds.center().x,
+            bounds.top() + px(CAPTION_HEIGHT + GAIN_HANDLE_INSET + 1.0),
+        );
+        drag(handle, point(px(0.0), px(15.0)), Modifiers::default(), cx);
+        assert_eq!(audio(cx).0.gain_millibels, -300);
+
+        let body = point(bounds.center().x + px(20.0), bounds.bottom() - px(4.0));
+        drag(body, point(px(-20.0), px(0.0)), Modifiers::alt(), cx);
+        let (_, offset) = audio(cx);
+        assert!(offset > 0, "the content slid left");
+        let start = cx.update(|_, cx| project.read(cx).project().clip(clip.id).unwrap().start);
+        assert_eq!(start, clip.start, "the clip stays");
+    }
 
     #[test]
     fn a_loop_fits_the_nearest_whole_number_of_bars() {

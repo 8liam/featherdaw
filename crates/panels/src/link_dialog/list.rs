@@ -3,7 +3,6 @@
 
 use gpui::component::Sizable as _;
 use gpui::component::WindowExt as _;
-use gpui::component::button::Button;
 use gpui::{
     App, AppContext as _, Context, IntoElement, ParentElement as _, Render, Styled as _,
     Subscription, Window, div, px,
@@ -45,14 +44,14 @@ impl LinkList {
 
 fn link_row(index: usize, link: ControllerLink, global: bool, cx: &App) -> impl IntoElement {
     let muted = theme(cx).colors.text_muted;
-    let edit = Button::new(("link-edit", index))
+    let edit = studio_ui::button(("link-edit", index))
         .xsmall()
         .label(EDIT)
         .on_click(move |_, window, cx| {
             window.close_dialog(cx);
             open_edit(link, global, window, cx);
         });
-    let remove = Button::new(("link-remove", index))
+    let remove = studio_ui::button(("link-remove", index))
         .xsmall()
         .label(REMOVE)
         .on_click(move |_, _, cx| {

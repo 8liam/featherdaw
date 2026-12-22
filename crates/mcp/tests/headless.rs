@@ -223,6 +223,100 @@ fn builds_and_renders_a_drum_and_bass_song() {
         json!({"pattern": pattern, "channel": kick_copy, "every": 4, "offset": 4}),
     );
     assert!(late.unwrap_err().contains("invalid_argument"));
+    // Step transforms, channel loops, filter groups and accents.
+    let lane_starts = |client: &mut Client, channel: u64| -> Vec<u64> {
+        let detail = client.call("get_pattern", json!({"pattern": pattern}));
+        detail["lanes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|lane| lane["channel"] == channel)
+            .map_or_else(Vec::new, |lane| {
+                lane["notes"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|note| note["start"].as_u64().unwrap() / STEP_TICKS)
+                    .collect()
+            })
+    };
+    client.call(
+        "clear_notes",
+        json!({"pattern": pattern, "channel": kick_copy}),
+    );
+    client.call(
+        "fill_steps",
+        json!({"pattern": pattern, "channel": kick_copy, "every": 4}),
+    );
+    client.call(
+        "transform_steps",
+        json!({"pattern": pattern, "channel": kick_copy, "transform": {"kind": "shift", "by": 1}}),
+    );
+    let shifted = lane_starts(&mut client, kick_copy);
+    assert_eq!(&shifted[..2], &[1, 5]);
+    client.call(
+        "transform_steps",
+        json!({"pattern": pattern, "channel": kick_copy, "transform": {"kind": "reverse"}}),
+    );
+    let reversed = lane_starts(&mut client, kick_copy);
+    assert_eq!(reversed.last().copied(), Some(steps - 2));
+    let random = json!({"pattern": pattern, "channel": kick_copy,
+        "transform": {"kind": "randomize", "seed": 7, "density": 0.5}});
+    client.call("transform_steps", random.clone());
+    let first_draw = lane_starts(&mut client, kick_copy);
+    client.call("transform_steps", random);
+    assert_eq!(
+        lane_starts(&mut client, kick_copy),
+        first_draw,
+        "a seed repeats"
+    );
+    let dense = client.try_call(
+        "transform_steps",
+        json!({"pattern": pattern, "channel": kick_copy,
+               "transform": {"kind": "randomize", "seed": 1, "density": 2.0}}),
+    );
+    assert!(dense.unwrap_err().contains("density"));
+    client.call(
+        "set_channel",
+        json!({"channel": kick_copy, "setting": {"setting": "loop_steps", "value": 3}}),
+    );
+    client.call(
+        "set_channel",
+        json!({"channel": kick_copy, "setting": {"setting": "group", "value": "Drums"}}),
+    );
+    let snapshot = client.call("project_snapshot", json!({}));
+    let summary = snapshot["channels"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|channel| channel["id"] == kick_copy)
+        .unwrap()
+        .clone();
+    assert_eq!(summary["loop_steps"], 3, "{summary}");
+    assert_eq!(summary["group"], "Drums", "{summary}");
+    client.call(
+        "transform_steps",
+        json!({"pattern": pattern, "channel": kick_copy, "transform": {"kind": "reverse"}}),
+    );
+    let looped = client.try_call(
+        "set_channel",
+        json!({"channel": kick_copy, "setting": {"setting": "loop_steps", "value": 0}}),
+    );
+    assert!(looped.unwrap_err().contains("loop_steps"));
+    client.call(
+        "write_notes",
+        json!({"pattern": pattern, "channel": kick_copy, "mode": "replace_lane",
+               "notes": [{"start": 0, "length": STEP_TICKS, "key": 60, "accent": true}]}),
+    );
+    let detail = client.call("get_pattern", json!({"pattern": pattern}));
+    let accented = detail["lanes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|lane| lane["channel"] == kick_copy)
+        .unwrap()["notes"][0]["accent"]
+        .clone();
+    assert_eq!(accented, true, "{detail}");
     let routed = client.call("assign_free_mixer_track", json!({"channel": kick_copy}));
     assert!(routed["track"].as_u64().unwrap() >= 1);
     client.call("delete_channel", json!({"channel": kick_copy}));
@@ -2051,6 +2145,33 @@ fn slicer_and_drum_pads_load_samples_and_dump_slices() {
         assert_eq!(note["start"], index as u64 * 48, "{note}");
         assert_eq!(note["key"], 60 + index as u64);
     }
+    // Half beats at 120 BPM: a quarter second each.
+    let beats = client.call(
+        "load_slicer_loop",
+        json!({"channel": slicer, "slicing": {"mode": "beats", "beats": 0.5, "bpm": 120}}),
+    );
+    assert_eq!(beats["starts_secs"][1], 0.25, "{beats}");
+    assert_eq!(beats["bpm"], 120.0, "{beats}");
+    let markers = client.call(
+        "load_slicer_loop",
+        json!({"channel": slicer,
+               "slicing": {"mode": "markers", "starts_secs": [0.0, 0.3, 0.5, 1.0, 1.5]}}),
+    );
+    assert_eq!(
+        markers["state"]["slices_secs"],
+        json!([0.0, 0.3, 0.5, 1.0, 1.5]),
+        "{markers}"
+    );
+    let shuffled = client.call(
+        "dump_slices",
+        json!({"pattern": pattern, "channel": slicer, "shuffle": 5}),
+    );
+    assert_eq!(shuffled["notes"].as_array().unwrap().len(), 5, "{shuffled}");
+    let outside_loop = client.try_call(
+        "load_slicer_loop",
+        json!({"channel": slicer, "slicing": {"mode": "markers", "starts_secs": [5.0]}}),
+    );
+    assert!(outside_loop.unwrap_err().contains("outside the loop"));
 
     let pads = client.call(
         "add_instrument_channel",
@@ -2894,6 +3015,67 @@ fn audio_clips_fade_crossfade_stretch_and_pitch_headless() {
         )
         .unwrap_err();
     assert!(not_audio.contains("is not an audio clip"), "{not_audio}");
+}
+
+#[test]
+fn audio_clip_gain_and_tempo_follow_headless() {
+    let sandbox = Sandbox::new();
+    let tone = sandbox.write_tone("Loop.wav", 220.0, 2.0, 0.5);
+    sandbox.write_library_config();
+    let mut client = Client::spawn(&sandbox);
+    client.call("set_tempo", json!({"bpm": 120.0}));
+    let snapshot = client.call("project_snapshot", json!({}));
+    let track = snapshot["tracks"][0]["id"].as_u64().unwrap();
+    let clip = client.call(
+        "place_audio_clip",
+        json!({"track": track, "sample": tone, "start": 0}),
+    )["clip"]
+        .as_u64()
+        .unwrap();
+
+    let peak = |client: &mut Client, name: &str| {
+        let rendered = client.call("render_wav", json!({"path": sandbox.path(name)}));
+        rendered["measured"]["peak_dbfs"].as_f64().unwrap()
+    };
+    let plain = peak(&mut client, "plain.wav");
+    let quiet = client.call(
+        "set_audio_clip_gain",
+        json!({"clip": clip, "gain_db": -12.0}),
+    );
+    assert_eq!(quiet["state"]["audio"]["gain_db"], -12.0, "{quiet}");
+    let change = peak(&mut client, "quiet.wav") - plain;
+    assert!((change + 12.0).abs() < 0.2, "{change} dB");
+    let unknown = client
+        .try_call(
+            "set_audio_clip_stretch",
+            json!({"clip": clip, "follow_tempo": true}),
+        )
+        .unwrap_err();
+    assert!(unknown.contains("no source tempo"), "{unknown}");
+    let declared = client.call(
+        "set_audio_clip_stretch",
+        json!({"clip": clip, "source_bpm": 60.0}),
+    );
+    assert_eq!(declared["clip"]["length"], 384, "{declared}");
+    assert_eq!(declared["clip"]["audio"]["source_bpm"], 60.0);
+    assert_eq!(declared["clip"]["audio"]["stretch"]["mode"], "off");
+    let on = client.call(
+        "set_audio_clip_stretch",
+        json!({"clip": clip, "follow_tempo": true}),
+    );
+    assert_eq!(on["clip"]["length"], 192, "{on}");
+    assert_eq!(on["clip"]["audio"]["stretch"]["mode"], "tempo");
+    // A following clip keeps its length in beats when the tempo changes.
+    client.call("set_tempo", json!({"bpm": 90.0}));
+    let snapshot = client.call("project_snapshot", json!({}));
+    assert_eq!(snapshot["clips"][0]["length"], 192, "{snapshot}");
+    client.call("set_tempo", json!({"bpm": 120.0}));
+    let off = client.call(
+        "set_audio_clip_stretch",
+        json!({"clip": clip, "follow_tempo": false}),
+    );
+    assert_eq!(off["clip"]["length"], 384, "{off}");
+    assert_eq!(off["clip"]["audio"]["source_bpm"], 60.0);
 }
 
 /// RMS of the left channel between two frames.

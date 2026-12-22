@@ -73,6 +73,9 @@ pub struct NoteView {
     /// Note group, absent when ungrouped.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub group: Option<u32>,
+    /// Accent; left out when off.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub accent: bool,
 }
 
 /// One mixer track with effect parameter values.

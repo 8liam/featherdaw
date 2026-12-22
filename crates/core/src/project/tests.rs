@@ -87,6 +87,7 @@ fn note_expression_round_trips() {
             color: NoteColor::new(3),
             fine_pitch: -35.0,
             group: Some(2),
+            accent: false,
         },
         ..plain_note()
     };

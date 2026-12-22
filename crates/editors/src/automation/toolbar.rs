@@ -3,7 +3,7 @@
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
+    AnyElement, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _, Role,
     SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, div,
 };
 use studio_core::{
@@ -11,7 +11,7 @@ use studio_core::{
     fill_lfo,
 };
 use studio_state::{AppState, automation_source, open_link_dialog};
-use studio_ui::{ThemeColors, theme};
+use studio_ui::{ControlExt as _, ThemeColors, theme};
 
 use super::config::*;
 use super::model;
@@ -27,8 +27,11 @@ fn chip(
     active: bool,
     colors: ThemeColors,
 ) -> Stateful<gpui::Div> {
+    let label = label.into();
     div()
         .id(id)
+        .control_in(Role::Button, colors)
+        .aria_label(label.clone())
         .px_2()
         .py_1()
         .rounded_sm()
@@ -36,7 +39,7 @@ fn chip(
         .text_xs()
         .bg(if active { colors.accent } else { colors.panel })
         .when(active, |this| this.text_color(colors.border))
-        .child(label.into())
+        .child(label)
 }
 
 /// How a hardware link reads in the link view: "CC 7 ch 2".
@@ -133,6 +136,7 @@ impl AutomationEditor {
             let option = *option;
             let active = !shapes.is_empty() && shapes.iter().all(|shape| *shape == option);
             chip((SHAPE_ID, index), *label, active, colors)
+                .aria_toggled(active.into())
                 .on_click(cx.listener(move |editor, _, _, cx| editor.set_shape(option, cx)))
         });
         div()
@@ -160,12 +164,12 @@ impl AutomationEditor {
             .items_center()
             .gap_2()
             .child(
-                chip((TOOL_ID, SNAP_TOOL), SNAP_LABEL, self.snap, colors).on_click(cx.listener(
-                    |editor, _, _, cx| {
+                chip((TOOL_ID, SNAP_TOOL), SNAP_LABEL, self.snap, colors)
+                    .aria_toggled(self.snap.into())
+                    .on_click(cx.listener(|editor, _, _, cx| {
                         editor.snap = !editor.snap;
                         cx.notify();
-                    },
-                )),
+                    })),
             )
             .child(
                 chip((TOOL_ID, COPY_TOOL), COPY_LABEL, false, colors)

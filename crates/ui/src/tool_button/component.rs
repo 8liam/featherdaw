@@ -4,13 +4,14 @@ use crate::TooltipExt as _;
 use gpui::component::Icon;
 use gpui::{
     AnyElement, App, Hsla, InteractiveElement as _, IntoElement, ParentElement as _, Pixels,
-    RenderOnce, StatefulInteractiveElement as _, Styled as _, Window, div, px,
+    RenderOnce, Role, StatefulInteractiveElement as _, Styled as _, Toggled, Window, div, px,
 };
 
 use super::{
     config::*,
     types::{ToolButton, ToolGlyph, ToolStyle},
 };
+use crate::control::{ControlExt as _, focus_line};
 use crate::fl_icon::FlGlyph;
 use crate::theme::theme;
 
@@ -84,7 +85,16 @@ impl RenderOnce for ToolButton {
             element = element.action_tip(text, self.action);
         }
         if let Some(click) = self.on_click.filter(|_| !self.disabled) {
-            element = element.on_click(move |event, window, cx| click(event, window, cx));
+            element = element
+                .control(Role::Button, cx)
+                .on_click(move |event, window, cx| click(event, window, cx));
+            if solid {
+                // The accent line would vanish on the accent face.
+                element = element.focus_visible(|style| focus_line(style, color));
+            }
+        }
+        if self.active {
+            element = element.aria_toggled(Toggled::True);
         }
         element
     }

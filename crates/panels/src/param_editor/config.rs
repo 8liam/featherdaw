@@ -106,6 +106,12 @@ pub(super) const NAME_LINE: f32 = 16.0;
 /// Most lines a parameter name may wrap to.
 pub(super) const NAME_LINES: usize = 2;
 pub(super) const PARAM_ID: &str = "param";
+/// Closest two crossover handles can be dragged, in shares of the plot. A
+/// little over the ratio of 1.25 band splitters keep between crossovers.
+pub(super) const SPLIT_SPACING: f32 = 0.033;
+/// Height of the crossover handles on the plot.
+pub(super) const SPLIT_HANDLE_Y: f32 = 0.5;
+pub(super) const SPLIT_HANDLES_ID: &str = "param-splits";
 /// Element id of a curve's draggable points.
 pub(super) const POINT_HANDLES_ID: &str = "param-points";
 /// Undo label of a dragged curve point.
@@ -166,6 +172,45 @@ pub(super) const LOAD_LOOP: &str = "Load loop";
 pub(super) const LOAD_LOOP_TOOLTIP: &str = "Load loop";
 pub(super) const DUMP_SLICES: &str = "Dump to piano roll";
 pub(super) const DUMP_SLICES_TOOLTIP: &str = "Dump slices";
+pub(super) const SHUFFLE_SLICES: &str = "Dump shuffled";
+pub(super) const SHUFFLE_SLICES_TOOLTIP: &str =
+    "Dump the slices in a random order, a new one each click";
+pub(super) const CUT_LOOP: &str = "Slice";
+pub(super) const CUT_LOOP_TOOLTIP: &str = "Cut the loop into slices again";
+pub(super) const CUT_TRANSIENTS: &str = "At transients";
+/// Beat lengths the slice menu offers.
+pub(super) const CUT_BEATS: [(&str, f64); 5] = [
+    ("Every 1/4 beat", 0.25),
+    ("Every 1/2 beat", 0.5),
+    ("Every beat", 1.0),
+    ("Every 2 beats", 2.0),
+    ("Every 4 beats", 4.0),
+];
+/// Equal parts the slice menu offers.
+pub(super) const CUT_PARTS: [(&str, u32); 4] = [
+    ("4 equal parts", 4),
+    ("8 equal parts", 8),
+    ("16 equal parts", 16),
+    ("32 equal parts", 32),
+];
+pub(super) const PLACE_SLICE: &str = "To playlist";
+pub(super) const PLACE_SLICE_TOOLTIP: &str =
+    "Place the selected slice at the playhead as an audio clip";
+pub(super) const SENSITIVITY: &str = "Sensitivity";
+pub(super) const SENSITIVITY_ID: &str = "slicer-sensitivity";
+pub(super) const SHORTEST: &str = "Min length";
+pub(super) const SHORTEST_ID: &str = "slicer-shortest";
+/// Longest minimum slice length the knob reaches, in seconds.
+pub(super) const SHORTEST_MAX_SECS: f64 = 1.0;
+pub(super) const SLICER_WAVE_ID: &str = "slicer-wave";
+pub(super) const SLICER_WAVE_HEIGHT: f32 = 110.0;
+/// Pixels either side of a marker that grab it.
+pub(super) const MARKER_GRAB: f32 = 5.0;
+/// Slices on each tab of the slicer's layout, after the main tab.
+pub(super) const SLICES_PER_TAB: usize = 16;
+pub(super) const MARKER_HINT: &str = "Drag a marker to move it, double-click to add one, \
+     Alt-click to remove one. Click a slice for its settings.";
+pub(super) const MARKERS_FULL: &str = "A loop holds at most 64 slices";
 pub(super) const NO_LOOP: &str = "No loop loaded";
 pub(super) const SLICES_SUFFIX: &str = "slices";
 pub(super) const SLICER_ROW_ID: &str = "slicer-file";

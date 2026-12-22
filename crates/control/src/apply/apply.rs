@@ -262,6 +262,8 @@ fn build(
             reverse,
             varispeed,
             stretch_mode,
+            source_bpm,
+            follow_tempo,
         } => playlist::set_stretch(
             project,
             clip,
@@ -273,6 +275,8 @@ fn build(
                 reverse,
                 varispeed,
                 stretch_mode,
+                source_bpm,
+                follow_tempo,
             },
         ),
         Command::SetAudioClipGain { clip, gain_db } => playlist::set_gain(project, clip, gain_db),
@@ -396,6 +400,12 @@ fn build(
             velocity,
             key,
         } => rack::fill(project, pattern, channel, every, offset, velocity, key),
+        Command::TransformSteps {
+            pattern,
+            channel,
+            transform,
+            key,
+        } => rack::transform(project, pattern, channel, transform, key),
         Command::AssignFreeMixerTrack { channel } => rack::assign_free_track(project, channel),
         Command::ImportMidi {
             path,
@@ -450,7 +460,7 @@ fn build(
             channel,
             sample,
             slicing,
-        } => kits::load_loop(project, channel, &sample, slicing),
+        } => kits::load_loop(project, channel, sample.as_deref(), &slicing),
         Command::LoadDrumPad {
             channel,
             pad,
@@ -464,7 +474,11 @@ fn build(
             amount,
             seed,
         } => presets::randomize(project, owner, amount, seed),
-        Command::DumpSlices { pattern, channel } => kits::dump(project, pattern, channel),
+        Command::DumpSlices {
+            pattern,
+            channel,
+            shuffle,
+        } => kits::dump(project, pattern, channel, shuffle),
         Command::SelectTake { group, take } => Ok(Built::done(vec![Edit::SelectTake {
             group: studio_core::TakeGroupId(group),
             take,
@@ -543,6 +557,7 @@ fn label_of(command: &Command) -> &'static str {
         Command::CloneChannel { .. } => labels::CLONE_CHANNEL,
         Command::MoveChannel { .. } => labels::MOVE_CHANNEL,
         Command::FillSteps { .. } => labels::FILL_STEPS,
+        Command::TransformSteps { .. } => labels::TRANSFORM_STEPS,
         Command::AssignFreeMixerTrack { .. } => labels::ASSIGN_FREE_MIXER_TRACK,
         Command::ImportMidi { .. } => labels::IMPORT_MIDI,
         Command::LinkController { .. } => labels::LINK_CONTROLLER,

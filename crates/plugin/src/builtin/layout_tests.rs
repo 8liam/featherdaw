@@ -173,6 +173,7 @@ fn instrument_pictures_stay_in_range_at_defaults_and_extremes() {
                     Display::Curve(draw)
                     | Display::Points { draw, .. }
                     | Display::Analyzer(draw)
+                    | Display::Crossovers { draw, .. }
                     | Display::Wave(draw)
                     | Display::Graph { draw, .. } => {
                         assert!(in_unit(&draw(&value)), "{id} curve");
@@ -335,7 +336,9 @@ fn effect_pictures_stay_in_the_unit_square_at_the_extremes() {
             for display in displays(&layout) {
                 let draw = match display {
                     Display::Curve(draw) | Display::Analyzer(draw) | Display::Wave(draw) => draw,
-                    Display::Graph { draw, .. } | Display::Points { draw, .. } => draw,
+                    Display::Graph { draw, .. }
+                    | Display::Points { draw, .. }
+                    | Display::Crossovers { draw, .. } => draw,
                     Display::Editable(curve) => {
                         let points = (curve.read)(&[], &value);
                         assert!(points.len() >= 2, "{id}");

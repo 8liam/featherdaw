@@ -167,15 +167,17 @@ fn listener(bounds: Rc<Cell<Bounds<Pixels>>>, tip: Tip) -> impl Fn(&bool, &mut W
 
 impl TooltipExt for Stateful<Div> {
     fn action_tip(self, name: impl Into<SharedString>, action: Option<Rc<dyn Action>>) -> Self {
+        let name = name.into();
         let bounds = Rc::new(Cell::default());
         let hover = listener(
             bounds.clone(),
             Tip {
-                name: name.into(),
+                name: name.clone(),
                 action,
             },
         );
-        self.on_prepaint(move |b, _, _| bounds.set(b))
+        self.aria_label(name)
+            .on_prepaint(move |b, _, _| bounds.set(b))
             .on_hover(hover)
     }
 }

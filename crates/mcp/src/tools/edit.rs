@@ -70,8 +70,9 @@ const BUILD: &[VariantSpec] = &[
          sixteenth), gate: 0.05-1, repeat: 1-16, chord: off|major|minor|major7|minor7|power}; \
          fields left out keep their value), note_target (instrument channels only: a mixer track \
          whose note-reading effects, such as a pitch corrector with target midi, also get the \
-         channel's notes; null stops; mute the channel to hear only the corrected voice) or \
-         layer_children (layer channels only). \
+         channel's notes; null stops; mute the channel to hear only the corrected voice), \
+         layer_children (layer channels only), loop_steps (1-512 steps looped in every pattern, \
+         for polyrhythms; null follows the pattern) or group (rack filter group; null unsorted). \
          project_snapshot lists each Atlas layer's patch, each Prism oscillator's wavetable and each channel's voice rules.",
         Effect::Edit,
     ),
@@ -263,8 +264,9 @@ const BUILD: &[VariantSpec] = &[
          a loop recorded at source_bpm to the song tempo. semitones (-12 to 12) and cents (-100 \
          to 100) shift the pitch without changing the length, unless varispeed is true (tape \
          style: +12 plays twice as fast). stretch_mode resample makes a longer clip also lower. \
-         reverse plays the sample backwards. The clip length follows the stretch unless resize \
-         is false. Omitted fields keep their value.",
+         reverse plays the sample backwards. source_bpm declares the clip's own tempo; \
+         follow_tempo switches following the song tempo from it. The clip length follows the \
+         stretch unless resize is false. Omitted fields keep their value.",
         Effect::Edit,
     ),
     (
@@ -529,6 +531,13 @@ const RACK: &[VariantSpec] = &[
         Effect::Edit,
     ),
     (
+        "transform_steps",
+        "transform_steps",
+        "Shift, reverse or randomize (seeded) a channel's steps in a pattern, within its loop_steps \
+         or the pattern. Piano roll notes stay.",
+        Effect::Edit,
+    ),
+    (
         "assign_free_mixer_track",
         "assign_free_mixer_track",
         "Route a channel to the lowest mixer insert no channel feeds yet. Returns the insert.",
@@ -544,7 +553,9 @@ const KITS: &[VariantSpec] = &[
         "load_slicer_loop",
         "Load an audio file into a Loop Slicer channel (add_instrument_channel with processor \
          openstudio.slicer) and cut it into slices: one per transient (slicing {mode: onsets}, the \
-         default) or equal parts ({mode: grid, slices: 1 to 64}). Slice n plays on the base key \
+         default), equal parts ({mode: grid, slices: 1 to 64}), every n beats ({mode: beats, beats}) \
+         or at your own markers ({mode: markers, starts_secs}). Omit sample to cut the loaded loop \
+         again; its markers are slices_secs in project_snapshot. Slice n plays on the base key \
          (parameter 0, default 60) + n. Returns each slice start in seconds.",
         Effect::Edit,
     ),
@@ -588,7 +599,8 @@ const KITS: &[VariantSpec] = &[
         "dump_slices",
         "dump_slices",
         "Replace a Loop Slicer channel's notes in a pattern with one note per slice, at the slice \
-         starts converted to ticks at the current tempo, so the pattern replays the loop.",
+         starts converted to ticks at the current tempo, so the pattern replays the loop. shuffle \
+         (a seed) plays the slices in a random order.",
         Effect::Edit,
     ),
     (

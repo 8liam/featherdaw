@@ -7,7 +7,7 @@
 
 use super::config::*;
 use crate::builtin::dsp::{SmoothedParam, db_to_lin, lin_to_db, time_coef};
-use crate::builtin::dynamics_kit::{BandSplitter, MAX_BANDS, MAX_CROSSOVERS};
+use crate::builtin::dynamics_kit::{BandSplitter, MAX_BANDS, MAX_CROSSOVERS, limit_lift};
 use crate::builtin::effect::{
     DEFAULT_SAMPLE_RATE, Effect, EffectProcessor, db_param, hz_param, metered_effect_factory,
     number_param, percent_param,
@@ -117,9 +117,7 @@ impl Band {
         if level >= up_threshold {
             return 0.0;
         }
-        let lift = ((up_threshold - level) * (1.0 - 1.0 / self.up_ratio)).min(MAX_UP_DB);
-        let fade = ((level - (UP_FLOOR_DB - UP_FADE_DB)) / UP_FADE_DB).clamp(0.0, 1.0);
-        lift * fade
+        limit_lift((up_threshold - level) * (1.0 - 1.0 / self.up_ratio), level)
     }
 
     /// Sets parameter `param`; returns false for an unknown one.

@@ -4,7 +4,7 @@ use std::collections::hash_map::RandomState;
 use std::hash::{BuildHasher as _, Hasher as _};
 
 use gpui::component::menu::{PopupMenu, PopupMenuItem};
-use gpui::{App, Context, WeakEntity, Window};
+use gpui::{App, Context, SharedString, WeakEntity, Window};
 use studio_core::{ChannelField, ChannelIcon, ChannelId, Edit, Rgb};
 use studio_state::AppState;
 
@@ -50,6 +50,47 @@ impl ChannelRack {
             .collect::<Vec<_>>();
         if !edits.is_empty() {
             apply(batch(SET_COLOR, edits), cx);
+        }
+    }
+
+    /// Sets the loop length of the selection after targeting `id`; `None`
+    /// follows the pattern.
+    pub(super) fn loop_on(&mut self, id: ChannelId, steps: Option<u32>, cx: &mut Context<Self>) {
+        self.target_channel(id, cx);
+        self.set_selection(SET_LOOP, || ChannelField::LoopSteps(steps), cx);
+    }
+
+    /// Puts the selection in filter group `group` after targeting `id`;
+    /// `None` is unsorted.
+    pub(super) fn group_on(
+        &mut self,
+        id: ChannelId,
+        group: Option<SharedString>,
+        cx: &mut Context<Self>,
+    ) {
+        self.target_channel(id, cx);
+        let group = group.map(|group| group.to_string());
+        self.set_selection(SET_GROUP, || ChannelField::Group(group.clone()), cx);
+    }
+
+    /// Sets `field` on every selected channel as one undo step.
+    fn set_selection(
+        &mut self,
+        label: &'static str,
+        field: impl Fn() -> ChannelField,
+        cx: &mut Context<Self>,
+    ) {
+        let edits = self
+            .selection
+            .1
+            .iter()
+            .map(|channel| Edit::SetChannel {
+                id: *channel,
+                field: field(),
+            })
+            .collect::<Vec<_>>();
+        if !edits.is_empty() {
+            apply(batch(label, edits), cx);
         }
     }
 
@@ -211,6 +252,66 @@ pub(super) fn channel_menu(
             }))
         });
     let menu = [
+        (MENU_REVERSE, RackCommand::Reverse),
+        (MENU_RANDOMIZE, RackCommand::Randomize),
+    ]
+    .into_iter()
+    .fold(menu, |menu, item| targeted_item(menu, &rack, id, item));
+    let (current_loop, current_group, groups) = {
+        let project = AppState::global(cx).project.read(cx).project();
+        let channel = project.channel(id);
+        (
+            channel.and_then(|channel| channel.loop_steps),
+            channel.and_then(|channel| channel.group.clone()),
+            group_choices(project),
+        )
+    };
+    let loops = rack.clone();
+    let menu = menu.submenu(MENU_LOOP, window, cx, move |menu, _, _| {
+        let pattern = loops.clone();
+        let menu = menu.item(
+            PopupMenuItem::new(MENU_LOOP_PATTERN)
+                .checked(current_loop.is_none())
+                .on_click(move |_, _, cx| {
+                    let _ = pattern.update(cx, |rack, cx| rack.loop_on(id, None, cx));
+                }),
+        );
+        LOOP_CHOICES.into_iter().fold(menu, |menu, steps| {
+            let rack = loops.clone();
+            menu.item(
+                PopupMenuItem::new(steps.to_string())
+                    .checked(current_loop == Some(steps))
+                    .on_click(move |_, _, cx| {
+                        let _ = rack.update(cx, |rack, cx| rack.loop_on(id, Some(steps), cx));
+                    }),
+            )
+        })
+    });
+    let grouping = rack.clone();
+    let menu = menu.submenu(MENU_GROUP, window, cx, move |menu, _, _| {
+        let none = grouping.clone();
+        let menu = menu.item(
+            PopupMenuItem::new(MENU_GROUP_NONE)
+                .checked(current_group.is_none())
+                .on_click(move |_, _, cx| {
+                    let _ = none.update(cx, |rack, cx| rack.group_on(id, None, cx));
+                }),
+        );
+        groups.iter().cloned().fold(menu, |menu, group| {
+            let rack = grouping.clone();
+            let checked = current_group.as_deref() == Some(group.as_ref());
+            let label = group.clone();
+            menu.item(
+                PopupMenuItem::new(label)
+                    .checked(checked)
+                    .on_click(move |_, _, cx| {
+                        let group = group.clone();
+                        let _ = rack.update(cx, |rack, cx| rack.group_on(id, Some(group), cx));
+                    }),
+            )
+        })
+    });
+    let menu = [
         (MENU_CUT, RackCommand::Cut),
         (MENU_COPY, RackCommand::Copy),
         (MENU_PASTE, RackCommand::Paste),
@@ -220,6 +321,25 @@ pub(super) fn channel_menu(
         targeted_item(menu, &rack, id, item)
     });
     crate::controllers::channel_items(menu, id, window, cx)
+}
+
+/// Filter groups to offer: the default names, then any other group a
+/// channel uses, in rack order.
+pub(super) fn group_choices(project: &studio_core::Project) -> Vec<SharedString> {
+    let mut groups = GROUP_CHOICES
+        .into_iter()
+        .map(SharedString::new_static)
+        .collect::<Vec<_>>();
+    for group in project
+        .channels
+        .iter()
+        .filter_map(|channel| channel.group.as_deref())
+    {
+        if !groups.iter().any(|known| known.as_ref() == group) {
+            groups.push(SharedString::from(group.to_owned()));
+        }
+    }
+    groups
 }
 
 /// "Fill each N steps", plus "from step M" (counted from 1) when offset.

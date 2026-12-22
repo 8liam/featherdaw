@@ -207,6 +207,24 @@ FL Studio's own Mac build sets the precedent: the manual remaps quick quantize f
 | Cycle windows | Tab | Tab | `tab` |
 | Help (shortcut list dialog) | F1 | F1 | `f1` |
 
+### Controls (context `Control`, `Slider` for values)
+
+FL Studio has no keyboard focus on buttons and knobs, so these keys are additions. Tab on a panel still cycles windows as in FL; it moves between controls only once a control has the focus.
+
+| Action | FeatherDAW binding |
+| --- | --- |
+| Next / previous control, from anywhere | `ctrl-tab`, `ctrl-shift-tab` |
+| Next / previous control, from a control | `tab`, `shift-tab` |
+| Press the control | `enter`, `space` |
+| Back to the panel | `escape` |
+| Open the control's context menu | `shift-f10` |
+| Change a knob, fader or number field | arrows |
+| Change it in small steps | `shift` + arrows |
+| Change it in large steps | `pageup`, `pagedown` |
+| Set the default value | `home` |
+
+A list whose items the arrow keys pick (rack channels, mixer tracks, browser rows) keeps Tab on the picked item. `studio_ui::ControlExt::control` turns a hand-drawn element into a control, `studio_ui::button` makes a component button one, and `crates/app/src/keymap/tests.rs` fails when one key gets two actions in the same place.
+
 ### Channel rack (context `ChannelRack`)
 
 | Action | FL (Windows) | FL (macOS, manual) | FeatherDAW binding |
@@ -223,6 +241,9 @@ FL Studio's own Mac build sets the precedent: the manual remaps quick quantize f
 | Paste steps | Ctrl+V | Cmd+V | `cmd-v` |
 | Shift steps left/right | Shift+Ctrl+Left/Right | Shift+Cmd+Left/Right | `cmd-shift-left`, `cmd-shift-right` |
 | Focus playlist | Ctrl+Enter | Cmd+return | `cmd-enter` |
+| Move the step cursor of the selected channel | none | none | `left`, `right` |
+| Turn the step under the cursor on or off | none | none | `enter` (while the cursor shows) |
+| Hide the step cursor | none | none | `escape` (while the cursor shows) |
 
 ### Playlist (context `Playlist`)
 
@@ -294,6 +315,7 @@ The Notes menu (wrench) holds every note tool with its settings: quantize streng
 | Link selected channels to selected track | Ctrl+L | Cmd+L | `cmd-l` |
 | Move selected track left/right | Alt+Left/Right | Opt+Left/Right | `alt-left`, `alt-right` |
 | Select all tracks | Ctrl+A | Cmd+A | `cmd-a` |
+| Select the track to the left/right | none checked | none checked | `left`, `right` |
 
 ### Browser (context `Browser`)
 

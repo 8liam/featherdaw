@@ -6,8 +6,9 @@ use std::rc::Rc;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     App, AppContext as _, Bounds, ContentMask, Context, Entity, FocusHandle,
-    InteractiveElement as _, IntoElement, ParentElement as _, Render, StyleRefinement, Styled as _,
-    Subscription, WeakEntity, Window, canvas, div, point, px, size,
+    InteractiveElement as _, IntoElement, ParentElement as _, Render,
+    StatefulInteractiveElement as _, StyleRefinement, Styled as _, Subscription, WeakEntity,
+    Window, canvas, div, point, px, size,
 };
 use studio_core::time::ticks_per_step;
 use studio_core::{EngineCommand, PlayMode, Tick};
@@ -24,7 +25,7 @@ use crate::playlist::preview::PreviewCache;
 use crate::playlist::ruler::RulerMode;
 use crate::{piano_roll, playlist};
 mod arrangement;
-mod audio_menu;
+pub(super) mod audio_menu;
 mod controls;
 pub(crate) mod edits;
 mod envelope;
@@ -307,6 +308,10 @@ impl Render for Editor {
             Kind::Playlist => playlist::actions::editor_context(self.settings.typing_piano),
             Kind::PianoRoll => piano_roll::actions::editor_context(self.settings.typing_piano),
         };
+        let title = match self.kind {
+            Kind::Playlist => PLAYLIST_TITLE,
+            Kind::PianoRoll => PIANO_TITLE,
+        };
         let element = div()
             .size_full()
             .min_h_0()
@@ -341,12 +346,16 @@ impl Render for Editor {
                     .child(self.render_timeline(window, cx)),
             )
             .children(self.render_menu());
-        match self.kind {
+        let element = match self.kind {
             Kind::Playlist => {
                 playlist::clip_properties::listen(playlist::actions::listen(element, cx), cx)
             }
             Kind::PianoRoll => piano_roll::actions::listen(element, cx),
-        }
+        };
+        element
+            .id("editor")
+            .role(gpui::Role::Group)
+            .aria_label(title)
     }
 }
 

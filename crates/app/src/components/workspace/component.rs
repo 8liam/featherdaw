@@ -53,6 +53,7 @@ impl Workspace {
             mixer: cx.new(|cx| Mixer::new(window, cx)),
             audio_editor: cx.new(|cx| AudioEditor::new(window, cx)),
             floating: Vec::new(),
+            playlist_frame: cx.focus_handle(),
             stack: FLOATING.to_vec(),
             restore: None,
             split: cx.new(|_| ResizableState::default()),
@@ -140,9 +141,7 @@ impl Workspace {
                 studio_ui::follow_appearance(window.appearance(), cx);
             }),
             // A closed or removed view must not leave the keymap without a target.
-            cx.on_focus_lost(window, |this, window, cx| {
-                window.focus(&this.focus_handle, cx);
-            }),
+            cx.on_focus_lost(window, Self::recover_focus),
         ]);
         self.intercept_typing(window, cx);
         self.guard_close(window, cx);
@@ -256,6 +255,12 @@ impl Render for Workspace {
         let root = div()
             .key_context(KEY_CONTEXT)
             .track_focus(&self.focus_handle)
+            // The mouse works on panels, so their keys come back with it.
+            .capture_any_mouse_down(cx.listener(|this, _, window, cx| {
+                if studio_ui::control_focused(window) {
+                    this.leave_control(window, cx);
+                }
+            }))
             .relative()
             .size_full()
             .flex()

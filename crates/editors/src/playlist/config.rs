@@ -115,6 +115,8 @@ pub(super) const MAX_ENVELOPE_SAMPLES: usize = 8192;
 pub(super) const MAX_WAVE_COLUMNS: usize = 8192;
 /// Waveform lanes drawn: left and right.
 pub(super) const MAX_WAVE_LANES: usize = 2;
+/// Silence as a share of the lane height.
+pub(super) const LANE_CENTER: f32 = 0.5;
 /// Thinnest waveform mark, in pixels.
 pub(super) const WAVE_MIN_MARK: f32 = 1.0;
 
@@ -251,7 +253,24 @@ pub(crate) const FADE_SHADE_ALPHA: f32 = 0.28;
 pub(crate) const FADE_STEP: f32 = 2.0;
 pub(crate) const FADE: &str = "Fade";
 pub(crate) const STRETCH: &str = "Stretch clip";
-pub(crate) const FADE_CURVE_SUBMENU: &str = "Fade curve";
+/// Width of the gain handle in the middle of an audio clip.
+pub(crate) const GAIN_HANDLE_WIDTH: f32 = 14.0;
+pub(crate) const GAIN_HANDLE_HEIGHT: f32 = 3.0;
+/// Gap between the caption strip and the gain handle.
+pub(crate) const GAIN_HANDLE_INSET: f32 = 2.0;
+/// Extra reach around the gain handle that still grabs it.
+pub(crate) const GAIN_HANDLE_SLOP: f32 = 2.0;
+/// Narrowest clip, in pixels, that shows the gain handle.
+pub(crate) const GAIN_HANDLE_MIN_CLIP: f32 = 64.0;
+/// Gain change per pixel dragged, in millibels.
+pub(crate) const GAIN_PER_PIXEL: f32 = 20.0;
+/// Gain drags move in steps of this many millibels.
+pub(crate) const GAIN_DRAG_STEP: f32 = 10.0;
+/// Narrowest clip part, in pixels, that shows the gain readout.
+pub(crate) const GAIN_LABEL_MIN_CLIP: f32 = 56.0;
+pub(crate) const GAIN_LABEL_HEIGHT: f32 = 14.0;
+pub(crate) const FADE_IN_CURVE_SUBMENU: &str = "Fade in curve";
+pub(crate) const FADE_OUT_CURVE_SUBMENU: &str = "Fade out curve";
 /// Opens the clip's file in the audio editor.
 pub(crate) const EDIT_AUDIO_ITEM: &str = "Edit audio...";
 pub(crate) const FADE_CURVES: [(studio_core::FadeCurve, &str); 5] = [
@@ -273,6 +292,19 @@ pub(crate) const PITCH_STEPS: [(&str, i16); 4] = [
     ("Pitch -10 cents", -10),
 ];
 pub(crate) const FIT_TO_TEMPO_ITEM: &str = "Fit length to tempo grid";
+pub(crate) const TEMPO_SUBMENU: &str = "Clip tempo";
+/// Stretches the clip from its own tempo to the project's.
+pub(crate) const FOLLOW_TEMPO_ITEM: &str = "Follow project tempo";
+pub(crate) const DETECT_TEMPO_ITEM: &str = "Detect tempo";
+pub(crate) const PROJECT_TEMPO_ITEM: &str = "Recorded at project tempo";
+/// Clip menu entries that fix a tempo read an octave off.
+pub(crate) const TEMPO_FACTORS: [(&str, f64); 2] = [("Double tempo", 2.0), ("Halve tempo", 0.5)];
+pub(crate) const TYPE_TEMPO_ITEM: &str = "Set tempo...";
+pub(crate) const UNKNOWN_TEMPO: &str = "Tempo not set";
+pub(crate) const CLIP_TEMPO: &str = "Change clip tempo";
+/// Clip fields of the audio properties popover.
+pub(crate) const GAIN_FIELD: &str = "Clip gain (dB)";
+pub(crate) const TEMPO_FIELD: &str = "Clip tempo (BPM, empty if unknown)";
 pub(crate) const RESET_STRETCH_ITEM: &str = "Reset stretch and pitch";
 /// Plays the clip's sample backwards.
 pub(crate) const REVERSE_ITEM: &str = "Reverse";

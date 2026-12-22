@@ -16,12 +16,24 @@ use super::config::*;
 use super::types::UnsavedChoice;
 use crate::{commands, keymap, menus};
 
-/// Lists every key binding, grouped by area, as the keymap has them.
+/// Lists every key binding, grouped by area, as the keymap has them, with a
+/// search field above.
 pub(crate) fn help(window: &mut Window, cx: &mut App) -> DialogId {
     let groups = commands::shortcut_groups(&menus::bar(&[]), &keymap::key_bindings());
-    window.open_dialog(cx, move |dialog, _, cx| {
+    let search = cx.new(|cx| InputState::new(window, cx).placeholder(HELP_SEARCH));
+    let field = search.clone();
+    let id = window.open_dialog(cx, move |dialog, _, cx| {
         let colors = theme(cx).colors;
-        let sections = groups.iter().map(|group| {
+        let query = field.read(cx).value();
+        let shown = commands::matching_shortcuts(&groups, &query);
+        let notes = query
+            .trim()
+            .is_empty()
+            .then(|| HELP_NOTES.iter().chain(&HELP_PLATFORM_NOTES))
+            .into_iter()
+            .flatten();
+        let empty = shown.is_empty().then_some(HELP_NO_MATCH);
+        let sections = shown.into_iter().map(|group| {
             div()
                 .flex()
                 .flex_col()
@@ -43,16 +55,27 @@ pub(crate) fn help(window: &mut Window, cx: &mut App) -> DialogId {
                         .child(div().text_color(colors.text_muted).child(row.label.clone()))
                 }))
         });
-        dialog.title(HELP_TITLE).w(px(HELP_WIDTH)).child(
-            div()
-                .id("shortcut-list")
-                .h(px(HELP_HEIGHT))
-                .overflow_y_scroll()
-                .text_sm()
-                .children(HELP_NOTES.map(|note| div().text_color(colors.text_muted).child(note)))
-                .children(sections),
-        )
-    })
+        dialog
+            .title(HELP_TITLE)
+            .w(px(HELP_WIDTH))
+            .child(Input::new(&field))
+            .child(
+                div()
+                    .id("shortcut-list")
+                    .h(px(HELP_HEIGHT))
+                    .overflow_y_scroll()
+                    .text_sm()
+                    .children(
+                        notes
+                            .chain(empty.as_ref())
+                            .map(|note| div().text_color(colors.text_muted).child(*note)),
+                    )
+                    .children(sections),
+            )
+    });
+    let focus = search.focus_handle(cx);
+    window.focus(&focus, cx);
+    id
 }
 
 /// Asks for a new name. `apply` runs with a name that is not empty.

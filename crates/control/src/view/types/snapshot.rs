@@ -248,6 +248,17 @@ pub struct ChannelSummary {
     /// Mute lock.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub mute_locked: bool,
+    /// Steps it loops over in every pattern; left out when it follows the
+    /// pattern.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub loop_steps: Option<u32>,
+    /// Rack filter group; left out when unsorted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<String>,
+    /// Loop Slicer: start of each slice in seconds; left out for any other
+    /// channel.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub slices_secs: Vec<f64>,
 }
 
 /// What a channel plays.
@@ -392,6 +403,9 @@ pub struct AudioClipView {
     /// How the stretch is made.
     #[serde(default)]
     pub stretch_mode: StretchModeSpec,
+    /// Tempo the sample was recorded at, when known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_bpm: Option<f64>,
 }
 
 /// What a clip plays.

@@ -8,12 +8,16 @@ publish.workspace = true
 
 [features]
 # Lets tests send settings and the library list to a throwaway directory.
-test-support = []
+test-support = ["dep:tempfile"]
 
 [dependencies]
 dirs.workspace = true
+tempfile = { workspace = true, optional = true }
 thiserror.workspace = true
 tracing.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
 
 [lints]
 workspace = true

@@ -6,17 +6,21 @@ use studio_ui::TooltipExt as _;
 
 use gpui::{
     App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement, MouseButton,
-    ParentElement as _, Render, StatefulInteractiveElement as _, StyleRefinement, Styled as _,
-    Window, div, prelude::FluentBuilder as _, px,
+    ParentElement as _, Render, Role, StatefulInteractiveElement as _, StyleRefinement,
+    Styled as _, Window, div, prelude::FluentBuilder as _, px,
 };
 use studio_core::config::{CHANNEL_VOLUME_MAX, DEFAULT_CHANNEL_VOLUME, MAX_MIXER_TRACKS};
+use studio_core::rack::channel_steps;
 use studio_core::{
     AutomationTarget, Channel, ChannelAutomation, ChannelField, ChannelId, ChannelKind,
     ChannelParam, Edit, EngineCommand, MixerTrackIndex,
 };
 use studio_plugin::{ProcessorConfig, ProcessorState};
 use studio_state::{AppState, DraggedSample, EngineBridge, EngineEvent};
-use studio_ui::{FlGlyph, FlIcon, Knob, Lcd, LcdSize, format_db, format_pan, theme};
+use studio_ui::{
+    ControlExt as _, FlGlyph, FlIcon, Knob, Lcd, LcdSize, focus_after_click, format_db, format_pan,
+    theme,
+};
 
 use super::channel_menu::channel_menu;
 use super::config::*;
@@ -47,15 +51,18 @@ pub(crate) struct RowKnobs {
     kind: ChannelKind,
     pan: f32,
     volume: f32,
+    /// On a selected row, whose controls Tab reaches.
+    selected: bool,
 }
 
 impl RowKnobs {
-    pub(super) fn of(channel: &Channel) -> Self {
+    pub(super) fn of(channel: &Channel, selected: bool) -> Self {
         Self {
             id: channel.id,
             kind: channel.kind.clone(),
             pan: (pan(channel.pan) + 1.0) / 2.0,
             volume: volume(channel.volume) / CHANNEL_VOLUME_MAX,
+            selected,
         }
     }
 }
@@ -67,8 +74,11 @@ impl Render for RowKnobs {
             .flex()
             .items_center()
             .gap(px(GAP))
-            .child(knob(self.id, &self.kind, ChannelParam::Pan, self.pan))
-            .child(knob(self.id, &self.kind, ChannelParam::Volume, self.volume))
+            .child(knob(self.id, &self.kind, ChannelParam::Pan, self.pan).tab_stop(self.selected))
+            .child(
+                knob(self.id, &self.kind, ChannelParam::Volume, self.volume)
+                    .tab_stop(self.selected),
+            )
     }
 }
 
@@ -88,11 +98,12 @@ impl ChannelRack {
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let id = channel.id;
+        let selected = self.selection.1.contains(&id);
         let rack = cx.weak_entity();
         let views = self.views.entry(id).or_insert_with(|| RowViews {
             led: cx.new(|cx| ActivityLed::new(index, engine, cx)),
             grid: cx.new(|_| StepGrid::new(rack, id)),
-            knobs: cx.new(|_| RowKnobs::of(&channel)),
+            knobs: cx.new(|_| RowKnobs::of(&channel, selected)),
         });
         if views.led.read(cx).index != index {
             views.led.update(cx, |led, cx| {
@@ -107,24 +118,31 @@ impl ChannelRack {
             .as_ref()
             .filter(|gesture| gesture.channel == id)
             .map(|gesture| (gesture.steps.clone(), gesture.paint));
+        let cursor = self
+            .step_cursor
+            .filter(|_| self.selection.1.first() == Some(&id));
         let led = views.led.clone();
         let grid = views.grid.clone();
         let knobs = views.knobs.clone();
-        let shown = RowKnobs::of(&channel);
+        let shown = RowKnobs::of(&channel, selected);
         if *knobs.read(cx) != shown {
             knobs.update(cx, |knobs, cx| {
                 *knobs = shown;
                 cx.notify();
             });
         }
-        if grid.read(cx).needs_update(revision, steps, &preview) {
+        let counts = (steps, channel_steps(&channel, steps));
+        if grid
+            .read(cx)
+            .needs_update(revision, counts, &preview, cursor)
+        {
             grid.update(cx, |grid, cx| {
                 let project = AppState::global(cx).project.read(cx).project();
                 let notes = project
                     .pattern(pattern)
                     .and_then(|pattern| pattern.lane(id))
                     .map_or(&[][..], |lane| lane.notes.as_slice());
-                grid.sync(revision, steps, notes, preview);
+                grid.sync(revision, counts, notes, preview, cursor);
                 cx.notify();
             });
         }
@@ -137,7 +155,7 @@ impl ChannelRack {
             .h(palette.sizes.step_height)
             .style()
             .clone();
-        let selected = self.selection.1.contains(&id);
+        let row_name = channel.name.clone();
         let mut name_color = studio_ui::Theme::project_color(channel.color);
         name_color.l = name_color.l.max(NAME_LIGHTNESS);
         let name_ink = colors.ink_on(name_color);
@@ -173,9 +191,11 @@ impl ChannelRack {
             })
             .cursor_pointer()
             .tip(mute_hint)
+            .control_when(selected, Role::Switch, colors)
+            .aria_toggled((!channel.muted).into())
             .on_click(
                 cx.listener(move |this, event: &gpui::ClickEvent, window, cx| {
-                    window.focus(&this.focus_handle, cx);
+                    focus_after_click(event, &this.focus_handle, window, cx);
                     // FL: Ctrl+click or Alt+click solos, Shift+click locks.
                     let modifiers = event.modifiers();
                     if modifiers.secondary(cx) || modifiers.alt {
@@ -204,6 +224,7 @@ impl ChannelRack {
                 MIXER_TRACK, channel.mixer_track.0
             ))
             .min_chars(2)
+            .tab_stop(selected)
             .size(LcdSize::Compact)
             .on_drag(move |delta, _, cx| change_route(id, delta, cx))
             .on_step(move |delta, _, cx| change_route(id, delta, cx));
@@ -233,6 +254,7 @@ impl ChannelRack {
             )
         } else {
             let initial_name = channel.name.clone();
+            let spoken_name = channel.name.clone();
             let rack = cx.entity().downgrade();
             name.child(
                 div()
@@ -262,6 +284,9 @@ impl ChannelRack {
                             .child(channel.name),
                     )
                     .tip(NAME_HINT)
+                    .control_when(selected, Role::Button, colors)
+                    .aria_label(spoken_name)
+                    .aria_description(NAME_HINT)
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |this, event: &gpui::MouseDownEvent, window, cx| {
@@ -274,7 +299,7 @@ impl ChannelRack {
                     )
                     .on_click(
                         cx.listener(move |this, event: &gpui::ClickEvent, window, cx| {
-                            window.focus(&this.focus_handle, cx);
+                            focus_after_click(event, &this.focus_handle, window, cx);
                             // Ctrl+click previews on mouse down instead.
                             if event.modifiers().secondary(cx) {
                                 return;
@@ -320,9 +345,12 @@ impl ChannelRack {
                     .child(select_led(id, selected, led, colors, cx)),
             );
 
-        div()
+        let row = div()
             .id(("rack-channel", id.0 as usize))
-            .flex()
+            .role(Role::Group)
+            .aria_label(row_name);
+        let row = if selected { self.reveal.item(row) } else { row };
+        row.flex()
             .items_start()
             .gap(px(GAP))
             .px(px(PADDING))
@@ -494,6 +522,8 @@ pub(super) fn row_channel(channel: &Channel) -> Channel {
         voice: channel.voice,
         icon: channel.icon,
         mute_locked: channel.mute_locked,
+        loop_steps: channel.loop_steps,
+        group: channel.group.clone(),
     }
 }
 
@@ -532,9 +562,11 @@ fn select_led(
         })
         .cursor_pointer()
         .tip(SELECT_HINT)
+        .control_when(selected, Role::CheckBox, colors)
+        .aria_toggled(selected.into())
         .on_click(
             cx.listener(move |this, event: &gpui::ClickEvent, window, cx| {
-                window.focus(&this.focus_handle, cx);
+                focus_after_click(event, &this.focus_handle, window, cx);
                 if event.click_count() >= 2 {
                     this.select_all(cx);
                 } else {

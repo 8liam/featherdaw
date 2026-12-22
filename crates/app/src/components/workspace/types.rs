@@ -76,6 +76,8 @@ pub(crate) struct Workspace {
     pub(super) mixer: Entity<Mixer>,
     pub(super) audio_editor: Entity<AudioEditor>,
     pub(super) floating: Vec<Floating>,
+    /// Holds the playlist and its title bar.
+    pub(super) playlist_frame: FocusHandle,
     /// Floating panels, back to front.
     pub(super) stack: Vec<PanelKind>,
     /// Panels to bring back when the playlist leaves full size.

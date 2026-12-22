@@ -683,7 +683,7 @@ fn cached_row_knobs_follow_volume_and_pan_edits(cx: &mut TestAppContext) {
     let (rack, cx) = rack_window(cx);
     let (id, before) = cx.update(|_, cx| {
         let channel = &AppState::global(cx).project.read(cx).project().channels[0];
-        (channel.id, RowKnobs::of(channel))
+        (channel.id, RowKnobs::of(channel, true))
     });
     let shown =
         |cx: &mut gpui::VisualTestContext| cx.update(|_, cx| rack.read(cx).shown_knobs(id, cx));
@@ -694,8 +694,154 @@ fn cached_row_knobs_follow_volume_and_pan_edits(cx: &mut TestAppContext) {
         }
     });
     cx.run_until_parked();
-    let after = cx
-        .update(|_, cx| RowKnobs::of(&AppState::global(cx).project.read(cx).project().channels[0]));
+    let after = cx.update(|_, cx| {
+        RowKnobs::of(
+            &AppState::global(cx).project.read(cx).project().channels[0],
+            true,
+        )
+    });
     assert_ne!(after, before);
     assert_eq!(shown(cx), Some(after));
+}
+
+#[gpui::test]
+fn reverse_randomize_loop_and_toggle_lanes_edit_the_selected_steps(cx: &mut TestAppContext) {
+    let (rack, cx) = rack_window(cx);
+    let first = cx.update(|_, cx| {
+        let app = AppState::global(cx);
+        let first = app.project.read(cx).project().channels[0].id;
+        let pattern = app.project.read(cx).project().patterns[0].id;
+        app.workspace.clone().update(cx, |state, cx| {
+            state.set_current_pattern(pattern, cx);
+            state.set_selected_channels([first].into_iter().collect(), cx);
+        });
+        first
+    });
+    cx.run_until_parked();
+    let step = studio_core::time::ticks_per_step().0;
+    let starts = |cx: &mut gpui::VisualTestContext| {
+        first_lane(cx)
+            .iter()
+            .map(|note| note.start.0 / step)
+            .collect::<Vec<_>>()
+    };
+    rack.update(cx, |rack, cx| rack.fill_selected(4, 0, cx));
+    rack.update(cx, |rack, cx| {
+        rack.transform_selected(studio_core::rack::StepTransform::Reverse, cx)
+    });
+    assert_eq!(starts(cx), [3, 7, 11, 15]);
+
+    // A 5-step loop: randomize only draws inside it, and undo restores.
+    rack.update(cx, |rack, cx| rack.loop_on(first, Some(5), cx));
+    let looped = cx.update(|_, cx| {
+        AppState::global(cx)
+            .project
+            .read(cx)
+            .project()
+            .channel(first)
+            .and_then(|channel| channel.loop_steps)
+    });
+    assert_eq!(looped, Some(5));
+    let full = studio_core::rack::StepTransform::Randomize {
+        seed: 5,
+        density: 1.0,
+        velocity: STEP_VELOCITY,
+    };
+    rack.update(cx, |rack, cx| rack.transform_selected(full, cx));
+    assert_eq!(starts(cx), [0, 1, 2, 3, 4, 7, 11, 15]);
+    cx.update(|_, cx| {
+        AppState::global(cx)
+            .project
+            .clone()
+            .update(cx, |store, cx| store.undo(cx));
+    });
+    assert_eq!(starts(cx), [3, 7, 11, 15]);
+
+    // The accent lane switches a step's accent on with a click near the top.
+    rack.update(cx, |rack, cx| {
+        rack.graph.visible = true;
+        rack.set_graph_target(super::super::types::GraphTarget::Accent, cx)
+    });
+    cx.run_until_parked();
+    let graph = cx.debug_bounds("rack-graph").unwrap();
+    let width = graph.size.width / DEFAULT_PATTERN_STEPS as f32;
+    let high = point(
+        graph.origin.x + width * 3.5,
+        graph.origin.y + graph.size.height * 0.1,
+    );
+    let modifiers = Modifiers::default();
+    cx.simulate_mouse_move(high, None, modifiers);
+    cx.simulate_mouse_down(high, MouseButton::Left, modifiers);
+    cx.simulate_mouse_up(high, MouseButton::Left, modifiers);
+    let notes = first_lane(cx);
+    assert!(notes[0].expr.accent);
+    assert!(!notes[1].expr.accent);
+    rack.update(cx, |rack, cx| {
+        rack.set_graph_target(super::super::types::GraphTarget::Slide, cx)
+    });
+    cx.run_until_parked();
+    cx.simulate_mouse_down(high, MouseButton::Left, modifiers);
+    cx.simulate_mouse_up(high, MouseButton::Left, modifiers);
+    assert_eq!(first_lane(cx)[0].expr.glide, studio_core::Glide::Slide);
+}
+
+#[gpui::test]
+fn filter_groups_hide_other_channels(cx: &mut TestAppContext) {
+    let (rack, cx) = rack_window(cx);
+    let (first, count) = cx.update(|_, cx| {
+        let project = AppState::global(cx).project.read(cx).project();
+        (project.channels[0].id, project.channels.len())
+    });
+    assert!(count > 1);
+    rack.update(cx, |rack, cx| {
+        rack.group_on(first, Some("Drums".into()), cx);
+        rack.set_filter(
+            Some(super::super::types::RackFilter::Group("Drums".into())),
+            cx,
+        );
+    });
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("rack-grid-0").is_some());
+    assert!(cx.debug_bounds("rack-grid-1").is_none());
+    rack.update(cx, |rack, cx| {
+        rack.set_filter(Some(super::super::types::RackFilter::Unsorted), cx)
+    });
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("rack-grid-0").is_none());
+    assert!(cx.debug_bounds("rack-grid-1").is_some());
+    rack.update(cx, |rack, cx| rack.set_filter(None, cx));
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("rack-grid-0").is_some());
+}
+
+#[gpui::test]
+fn shift_right_click_on_a_step_opens_the_piano_roll_there(cx: &mut TestAppContext) {
+    let (_rack, cx) = rack_window(cx);
+    let reveals = Rc::new(std::cell::RefCell::new(Vec::new()));
+    let seen = reveals.clone();
+    let _watch = cx.update(|_, cx| {
+        let workspace = AppState::global(cx).workspace.clone();
+        cx.subscribe(
+            &workspace,
+            move |_, event: &studio_state::WorkspaceEvent, _| {
+                if let studio_state::WorkspaceEvent::RevealPianoRoll { at, .. } = *event {
+                    seen.borrow_mut().push(at);
+                }
+            },
+        )
+    });
+    let grid = cx.debug_bounds("rack-grid-0").unwrap();
+    let width = grid.size.width / DEFAULT_PATTERN_STEPS as f32;
+    let at = point(grid.origin.x + width * 5.5, grid.center().y);
+    let shift = Modifiers {
+        shift: true,
+        ..Modifiers::default()
+    };
+    let before = first_lane(cx).len();
+    cx.simulate_mouse_move(at, None, shift);
+    cx.simulate_mouse_down(at, MouseButton::Right, shift);
+    cx.simulate_mouse_up(at, MouseButton::Right, shift);
+    assert_eq!(first_lane(cx).len(), before, "no step is erased");
+    let step = studio_core::time::ticks_per_step().0;
+    assert_eq!(reveals.borrow().as_slice(), [Tick(5 * step)]);
 }
