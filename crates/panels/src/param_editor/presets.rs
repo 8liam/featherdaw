@@ -16,8 +16,8 @@ use gpui::{
 use studio_core::ProcessorKey;
 use studio_library::presets as preset_paths;
 use studio_plugin::builtin::{
-    ATLAS_BUILTIN_PATCHES, ATLAS_ID, ATLAS_PATCH_EXTENSIONS, AtlasPatch, AtlasState, GRAIN_ID,
-    PRISM_ID, SAMPLER_ID, WAVETABLE_ID, sample_file, sample_name, wavetable_name,
+    ATLAS_BUILTIN_PATCHES, ATLAS_ID, ATLAS_PATCH_EXTENSIONS, AtlasPatch, AtlasState, FILAMENT_ID,
+    GRAIN_ID, PRISM_ID, SAMPLER_ID, WAVETABLE_ID, sample_file, sample_name, wavetable_name,
 };
 use studio_plugin::{ProcessorConfig, RandomAmount};
 use studio_project::{list_presets, load_preset};
@@ -221,7 +221,7 @@ impl ParamEditor {
         }
     }
 
-    /// The Sampler's sample, with a load button, or nothing for other
+    /// The file the Sampler, Grain Cloud or Filament plays, with a load button, or nothing for other
     /// processors. A sample dragged from the browser onto the row loads too.
     pub(super) fn sampler_row(
         &self,
@@ -234,6 +234,14 @@ impl ParamEditor {
                 LOAD_SAMPLE,
                 LOAD_SAMPLE_TOOLTIP,
                 sample_name(&config.state.blob),
+            ),
+            FILAMENT_ID => (
+                LOAD_RESYNTHESIS,
+                LOAD_RESYNTHESIS_TOOLTIP,
+                sample_file(&config.state.blob).map_or_else(
+                    || NO_RESYNTHESIS.to_owned(),
+                    |_| sample_name(&config.state.blob),
+                ),
             ),
             _ => return None,
         };

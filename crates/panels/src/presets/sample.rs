@@ -1,4 +1,4 @@
-//! Pointing the Sampler at a sample file, or the oscillators of Prism and
+//! Pointing the Sampler, Grain Cloud or Filament at a file, or the oscillators of Prism and
 //! Wavetable at wavetable files.
 
 use std::borrow::Cow;
@@ -9,7 +9,8 @@ use studio_core::{Edit, EditLabel, ProcessorKey};
 use studio_library::config::AUDIO_EXTENSIONS;
 use studio_plugin::ProcessorConfig;
 use studio_plugin::builtin::{
-    GRAIN_ID, SAMPLER_ID, imports_wavetables, sample_blob, set_wavetable,
+    FILAMENT_ID, GRAIN_ID, SAMPLER_ID, check_resynthesis, imports_wavetables, is_picture,
+    sample_blob, set_resynthesis, set_wavetable,
 };
 use studio_state::{AppState, ProjectStore};
 
@@ -19,14 +20,22 @@ use super::config::*;
 /// `key` to `path`, keeping its parameters,
 /// as one undo step. A file inside the packs folder is saved as a `pack:/`
 /// reference. The file is decoded when the engine rebuilds the processor,
-/// on the UI thread, never on the audio thread.
+/// on the UI thread, never on the audio thread. Filament also takes a
+/// picture, and starts playing the file.
 pub fn load_sample(key: ProcessorKey, path: &Path, cx: &mut App) -> Result<(), String> {
-    check_audio(path)?;
     let project = AppState::global(cx).project.clone();
     project.update(cx, |store, cx| {
         let mut config = store.project().processor(key).cloned().ok_or(REMOVED)?;
+        let resynthesis = config.processor.as_str() == FILAMENT_ID;
+        if !(resynthesis && is_picture(path)) {
+            check_audio(path)?;
+        }
         match config.processor.as_str() {
             SAMPLER_ID | GRAIN_ID => config.state.blob = sample_blob(path),
+            FILAMENT_ID => {
+                check_resynthesis(path).map_err(|error| error.to_string())?;
+                set_resynthesis(&mut config.state, path);
+            }
             processor if imports_wavetables(processor) => {
                 set_wavetable(processor, &mut config.state, None, Some(reference(path)))
                     .map_err(|error| error.to_string())?;

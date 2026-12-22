@@ -838,12 +838,14 @@ pub enum Command {
         layer: Option<u8>,
     },
     /// Set the sample a Grain Cloud channel (processor openstudio.grain)
-    /// sprays grains from, keeping its parameters.
+    /// sprays grains from or a Filament channel (openstudio.filament)
+    /// resynthesizes, keeping its parameters.
     LoadGrainSample {
-        /// Channel id of a Grain Cloud instrument channel.
+        /// Channel id of a Grain Cloud or Filament instrument channel.
         #[schemars(with = "u32")]
         channel: ChannelId,
         /// Absolute path to an audio file, from search_samples or browse_library.
+        /// Filament also takes a .png, read as a spectrum.
         sample: PathBuf,
     },
     /// Replace a Loop Slicer channel's notes in a pattern with one note per

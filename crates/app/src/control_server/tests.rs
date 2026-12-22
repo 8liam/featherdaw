@@ -474,7 +474,9 @@ fn rack_commands_change_the_live_project(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn slicer_and_pad_commands_change_the_live_project(cx: &mut TestAppContext) {
-    use studio_plugin::builtin::{GRAIN_ID, PADS_ID, PadKit, SLICER_ID, SlicerLoop, sample_name};
+    use studio_plugin::builtin::{
+        FILAMENT_ID, GRAIN_ID, PADS_ID, PadKit, SLICER_ID, SlicerLoop, sample_name,
+    };
     init(cx);
     let (_dir, server, queue) = start();
     let pattern = cx.update(|cx| AppState::global(cx).project.read(cx).project().patterns[0].id);
@@ -502,7 +504,13 @@ fn slicer_and_pad_commands_change_the_live_project(cx: &mut TestAppContext) {
     let replies = exchange(
         &server,
         &queue,
-        vec![hello, add(2, SLICER_ID), add(3, PADS_ID), add(4, GRAIN_ID)],
+        vec![
+            hello,
+            add(2, SLICER_ID),
+            add(3, PADS_ID),
+            add(4, GRAIN_ID),
+            add(5, FILAMENT_ID),
+        ],
         cx,
     );
     let (
@@ -511,11 +519,19 @@ fn slicer_and_pad_commands_change_the_live_project(cx: &mut TestAppContext) {
         },
         Response::ChannelAdded { channel: pads, .. },
         Response::ChannelAdded { channel: grain, .. },
-    ) = (ok(&replies[1]), ok(&replies[2]), ok(&replies[3]))
+        Response::ChannelAdded {
+            channel: filament, ..
+        },
+    ) = (
+        ok(&replies[1]),
+        ok(&replies[2]),
+        ok(&replies[3]),
+        ok(&replies[4]),
+    )
     else {
-        panic!("expected three channels, got {replies:?}");
+        panic!("expected four channels, got {replies:?}");
     };
-    let (slicer, pads, grain) = (*slicer, *pads, *grain);
+    let (slicer, pads, grain, filament) = (*slicer, *pads, *grain, *filament);
     let replies = exchange(
         &server,
         &queue,
@@ -568,6 +584,13 @@ fn slicer_and_pad_commands_change_the_live_project(cx: &mut TestAppContext) {
                     },
                 }),
             ),
+            request(
+                9,
+                RequestPayload::Command(Command::LoadGrainSample {
+                    channel: filament,
+                    sample: loop_path.clone(),
+                }),
+            ),
         ],
         cx,
     );
@@ -580,6 +603,7 @@ fn slicer_and_pad_commands_change_the_live_project(cx: &mut TestAppContext) {
     assert!(
         matches!(ok(&replies[5]), Response::LoopSliced { starts_secs, .. } if starts_secs == &[0.0, 0.25, 0.5])
     );
+    assert!(matches!(ok(&replies[6]), Response::Done));
     cx.update(|cx| {
         let project = AppState::global(cx).project.read(cx).project();
         let blob = |id| &project.channel(id).unwrap().processor().unwrap().state.blob;
@@ -587,6 +611,7 @@ fn slicer_and_pad_commands_change_the_live_project(cx: &mut TestAppContext) {
         let kit = PadKit::from_blob(blob(pads)).unwrap();
         assert_eq!(kit.pad_name(3).as_deref(), Some("Break - 140 BPM.wav"));
         assert_eq!(sample_name(blob(grain)), "Break - 140 BPM.wav");
+        assert_eq!(sample_name(blob(filament)), "Break - 140 BPM.wav");
         let lane = project.pattern(pattern).unwrap().lane(slicer).unwrap();
         assert_eq!(lane.notes.len(), 8);
         // Shuffled: the keys no longer climb with the notes.

@@ -11,8 +11,8 @@ use std::path::{Path, PathBuf};
 
 use studio_core::{Channel, ChannelKind, EffectSlot, Project, SampleRef};
 use studio_plugin::builtin::{
-    ATLAS_ID, AtlasPatch, AtlasState, CONVOLVER_ID, ImpulseSettings, PRISM_ID, PrismWavetables,
-    SAMPLER_ID, WAVETABLE_ID,
+    ATLAS_ID, AtlasPatch, AtlasState, CONVOLVER_ID, FILAMENT_ID, ImpulseSettings, PRISM_ID,
+    PrismWavetables, SAMPLER_ID, WAVETABLE_ID,
 };
 use studio_plugin::{ProcessorConfig, ProcessorId, StateBlob};
 use zip::ZipArchive;
@@ -80,6 +80,17 @@ fn project(root: &Path) -> (Project, PathBuf) {
         processor(
             SAMPLER_ID,
             StateBlob(kick.to_string_lossy().into_owned().into_bytes()),
+        ),
+    ));
+    let picture = root.join("lib/ridge.png");
+    write(&picture, b"ridge");
+    let filament = project.allocate_channel_id();
+    project.channels.push(Channel::instrument(
+        filament,
+        "Filament",
+        processor(
+            FILAMENT_ID,
+            StateBlob(picture.to_string_lossy().into_owned().into_bytes()),
         ),
     ));
     let mut atlas = AtlasState::default();
@@ -155,6 +166,7 @@ fn package_bundles_files_and_reopens_from_its_own_folder() {
             "patches/piano/shared/pad.wav",
             "samples/kick (2).wav",
             "samples/kick.wav",
+            "samples/ridge.png",
             "song.osp",
         ]
     );
@@ -164,7 +176,7 @@ fn package_bundles_files_and_reopens_from_its_own_folder() {
     // its old path.
     let packaged = packaged_project(&zip, "song.osp");
     let paths = refs(&packaged);
-    assert_eq!(paths.len(), 6, "{paths:?}");
+    assert_eq!(paths.len(), 7, "{paths:?}");
     for path in &paths {
         assert!(path.is_relative() || *path == missing, "{}", path.display());
     }

@@ -579,7 +579,9 @@ const KITS: &[VariantSpec] = &[
         "Set the sample a Grain Cloud channel (add_instrument_channel with processor \
          openstudio.grain) sprays grains from. Its parameters stay: Root Key (MIDI) is the key that \
          plays the sample at its own pitch; grain size, density, position, spread, spray, pitch, \
-         reverse and window are parameters (get_processor_params).",
+         reverse and window are parameters (get_processor_params). On a Filament channel \
+         (openstudio.filament) it is the audio, or .png picture, to resynthesize: Source becomes \
+         File; Scan Speed, Freeze, Formant Keep and Noise Balance shape it.",
         Effect::Edit,
     ),
     (

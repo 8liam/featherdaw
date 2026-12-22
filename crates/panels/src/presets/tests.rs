@@ -1,7 +1,7 @@
 use gpui::TestAppContext;
 use studio_core::{Channel, ChannelId, Edit, ProcessorKey};
 use studio_library::packs;
-use studio_plugin::builtin::{DELAY_ID, SAMPLER_ID, SYNTH_ID, sample_name};
+use studio_plugin::builtin::{DELAY_ID, FILAMENT_ID, SAMPLER_ID, SYNTH_ID, sample_name};
 use studio_plugin::{Preset, ProcessorConfig, ProcessorId, StateBlob};
 use studio_project::{PresetSource, list_presets, load_preset};
 use studio_state::AppState;
@@ -164,6 +164,15 @@ fn load_sample_keeps_the_settings_and_undoes(cx: &mut TestAppContext) {
     assert_eq!(saved, Some(loaded.state.blob.clone()));
     undo(cx);
     assert_eq!(config(key, cx), with_preset);
+
+    let filament = ProcessorKey::Channel(add_instrument(FILAMENT_ID, cx));
+    cx.update(|cx| load_sample(filament, &kick, cx)).unwrap();
+    let loaded = config(filament, cx);
+    assert_eq!(sample_name(&loaded.state.blob), "Kick - Deep.wav");
+    assert_eq!(loaded.state.params.len(), 1, "only Source changed");
+    let gone = packs::root().unwrap().join("gone.png");
+    assert!(cx.update(|cx| load_sample(filament, &gone, cx)).is_err());
+    assert_eq!(config(filament, cx), loaded);
 
     let text = packs::root().unwrap().join("LICENSE.txt");
     let error = cx.update(|cx| load_sample(key, &text, cx)).unwrap_err();
