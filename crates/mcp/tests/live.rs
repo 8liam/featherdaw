@@ -22,12 +22,13 @@ use serde_json::json;
 use studio_control::config::MAX_BATCH_COMMANDS;
 use studio_control::protocol_config::{PROTOCOL_VERSION, SOCKET_FILE_NAME};
 use studio_control::{
-    CrashedPluginView, EngineHealth, GhostNotesView, Library, LiveCommand, PanelSpec, PlayModeSpec,
-    PluginsView, ProcessorOwner, PunchModeSpec, PunchSpec, RecordFilterView, RequestPayload,
-    Response, ResponseEnvelope, Session, SessionStatus, SpectrumBandView, ThemeSpec, ThemeView,
-    UiView, decode_request, encode_line,
+    CrashedPluginView, EngineHealth, GainMeterView, GhostNotesView, LaunchAction,
+    LaunchQuantizeSpec, LaunchedTrackView, LaunchesView, Library, LiveCommand, PanelSpec,
+    PlayModeSpec, PluginsView, ProcessorOwner, PunchModeSpec, PunchSpec, RecordFilterView,
+    RequestPayload, Response, ResponseEnvelope, Session, SessionStatus, SpectrumBandView,
+    ThemeSpec, ThemeView, UiView, decode_request, encode_line,
 };
-use studio_core::{ChannelId, PatternId, Tick};
+use studio_core::{ChannelId, ClipId, PatternId, Tick};
 use studio_plugin::Registry;
 
 /// Requests the fake app saw, by kind.
@@ -64,6 +65,7 @@ struct FakeUi {
     audio_file: Option<std::path::PathBuf>,
     pitch_file: Option<std::path::PathBuf>,
     theme: Option<ThemeSpec>,
+    launched: Vec<LaunchedTrackView>,
     ghosts: GhostNotesView,
     plugins: PluginsView,
 }
@@ -106,6 +108,10 @@ impl FakeUi {
                     reduction_db: 4.0,
                     correlation: 0.9,
                     width: 0.1,
+                    gains: vec![GainMeterView {
+                        label: "Duck".to_owned(),
+                        db: -4.0,
+                    }],
                 };
             }
             LiveCommand::OpenAudioEditor { path } => {
@@ -154,6 +160,31 @@ impl FakeUi {
                     notes: 3,
                 };
             }
+            LiveCommand::Launch {
+                action: LaunchAction::Press,
+                track: Some(track),
+                scene,
+                quantize,
+            } => {
+                assert_eq!(quantize, Some(LaunchQuantizeSpec::Beat));
+                self.launched = vec![LaunchedTrackView {
+                    track,
+                    scene,
+                    queued: None,
+                }];
+            }
+            LiveCommand::Launch {
+                action: LaunchAction::Stop,
+                ..
+            } => self.launched.clear(),
+            LiveCommand::Launch {
+                action: LaunchAction::EndRecord,
+                ..
+            } => {
+                return Response::ClipsPlaced {
+                    clips: vec![ClipId(77)],
+                };
+            }
             LiveCommand::SetSandboxDefault { on } => self.plugins.sandbox_default = on,
             LiveCommand::ReloadPlugin { owner } => {
                 self.plugins
@@ -188,6 +219,10 @@ impl FakeUi {
                     audio_editor_file: self.audio_file.clone(),
                     pitch_editor_file: self.pitch_file.clone(),
                     engine: Some(fake_health()),
+                    performance: Some(LaunchesView {
+                        recording: false,
+                        tracks: self.launched.clone(),
+                    }),
                     theme: ThemeView {
                         choice: theme,
                         shown: match theme {
@@ -423,6 +458,9 @@ fn live_mode_talks_to_the_app_and_falls_back_when_it_quits() {
     let ui = client.call("describe_ui", json!({}));
     assert_eq!(ui["ghost_notes"]["show"], false, "{ui}");
     assert_eq!(ui["ghost_notes"]["hidden_channels"][0], channel);
+    let first_track = client.call("project_snapshot", json!({}))["tracks"][0]["id"]
+        .as_u64()
+        .unwrap();
     let marker = client.call("add_time_marker", json!({"at": 384, "name": "Drop"}))["marker"]
         .as_u64()
         .unwrap();
@@ -434,6 +472,29 @@ fn live_mode_talks_to_the_app_and_falls_back_when_it_quits() {
     assert_eq!(markers[0]["signature"], "6/8", "{markers}");
     client.call("set_loop_region", json!({"start": 0, "end": 384}));
     client.call("clear_loop_region", json!({}));
+    let on = client.call("set_performance_mode", json!({"enabled": true}));
+    assert_eq!(on["state"]["performance"]["enabled"], true, "{on}");
+    let grid = client.call(
+        "set_launch_slot",
+        json!({"track": first_track, "scene": 2, "mode": "gate",
+               "content": {"type": "pattern", "pattern": pattern}}),
+    );
+    assert_eq!(
+        grid["state"]["performance"]["slots"][0]["scene"], 2,
+        "{grid}"
+    );
+    client.call("launch", json!({"action": "record"}));
+    client.call(
+        "launch",
+        json!({"action": "press", "track": first_track, "scene": 2, "quantize": "beat"}),
+    );
+    let ui = client.call("describe_ui", json!({}));
+    assert_eq!(ui["performance"]["tracks"][0]["scene"], 2, "{ui}");
+    client.call("launch", json!({"action": "stop"}));
+    let ui = client.call("describe_ui", json!({}));
+    assert_eq!(ui["performance"]["tracks"], json!([]), "{ui}");
+    let recorded = client.call("launch", json!({"action": "end_record"}));
+    assert_eq!(recorded["clips"], json!([77]), "{recorded}");
     let track = client.call("add_playlist_track", json!({"index": 0}))["track"]
         .as_u64()
         .unwrap();
@@ -671,6 +732,7 @@ fn live_mode_talks_to_the_app_and_falls_back_when_it_quits() {
     let voice = sandbox.lib().join("Voice.wav");
     common::chop::write_voice(&voice);
     common::chop::check_chop_loop(&mut client, &voice);
+    common::chop::check_voice_to_midi(&mut client, &voice);
     let filament = client.call(
         "add_instrument_channel",
         json!({"processor": "openstudio.filament"}),
@@ -752,6 +814,9 @@ fn live_mode_talks_to_the_app_and_falls_back_when_it_quits() {
         "command:set_time_marker",
         "command:set_loop_region",
         "command:clear_loop_region",
+        "command:set_performance_mode",
+        "command:set_launch_slot",
+        "live:launch",
         "command:add_playlist_track",
         "command:resize_clips",
         "command:make_clips_unique",
@@ -1087,6 +1152,67 @@ fn grainhaze_freeze_and_pitch_reach_the_app_and_read_back() {
             .clone()
     };
     let wanted = [("Freeze", 1.0), ("Pitch", 12.0)];
+    for (name, value) in wanted {
+        client.call(
+            "set_processor_param",
+            json!({"owner": owner, "param": id_of(name), "value": value}),
+        );
+    }
+    let read = client.call("get_processor_params", json!({"owner": owner}));
+    for (name, value) in wanted {
+        let param = read["params"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|param| param["name"] == name)
+            .unwrap();
+        let got = param["value"].as_f64().unwrap();
+        assert!((got - value).abs() < 1.0e-6, "{name}: {param}");
+    }
+    client.call("stop", json!({}));
+    app.join().unwrap();
+
+    let log = seen.lock().unwrap().clone();
+    for expected in ["command:add_effect", "command:set_processor_param"] {
+        assert!(
+            log.iter().any(|seen| seen == expected),
+            "{expected} not in {log:?}"
+        );
+    }
+}
+
+#[test]
+fn descant_source_and_voices_reach_the_app_and_read_back() {
+    let sandbox = Sandbox::new();
+    let socket = sandbox.config().join(SOCKET_FILE_NAME);
+    let listener = UnixListener::bind(&socket).unwrap();
+    let seen: Seen = Arc::default();
+    let app = fake_app(listener, socket.clone(), Arc::clone(&seen));
+
+    let mut client = Client::spawn(&sandbox);
+    assert_eq!(client.call("connection_status", json!({}))["mode"], "live");
+    let slot = client.call(
+        "add_effect",
+        json!({"track": 1, "processor": "openstudio.descant"}),
+    )["slot"]
+        .as_u64()
+        .unwrap();
+    let owner = json!({"owner": "effect", "slot": slot});
+    let params = client.call("get_processor_params", json!({"owner": owner}));
+    let id_of = |name: &str| {
+        params["params"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|param| param["name"] == name)
+            .unwrap_or_else(|| panic!("no {name} in {params}"))["id"]
+            .clone()
+    };
+    let wanted = [
+        ("Source", 1.0),
+        ("Voice 2 On", 1.0),
+        ("Voice 2 Semitones", 7.0),
+    ];
     for (name, value) in wanted {
         client.call(
             "set_processor_param",
@@ -2451,6 +2577,8 @@ fn audio_editor_and_visualizer_tools_reach_the_app() {
     let meters = client.call("read_effect_meters", json!({"slot": compressor}));
     assert_eq!(meters["reduction_db"], 4.0, "{meters}");
     assert_eq!(meters["output_db"][0], -3.0, "{meters}");
+    assert_eq!(meters["gains"][0]["label"], "Duck", "{meters}");
+    assert_eq!(meters["gains"][0]["db"], -4.0, "{meters}");
     client.call("stop", json!({}));
     app.join().unwrap();
 
@@ -2718,6 +2846,78 @@ fn dust_deck_wear_reaches_the_app_as_commands() {
         "command:set_processor_param",
         "command:create_automation",
         "command:delete_pattern",
+    ] {
+        assert!(
+            log.iter().any(|seen| seen == expected),
+            "{expected} not in {log:?}"
+        );
+    }
+}
+
+#[test]
+fn tideline_bands_reach_the_app_as_commands() {
+    let sandbox = Sandbox::new();
+    let socket = sandbox.config().join(SOCKET_FILE_NAME);
+    let listener = UnixListener::bind(&socket).unwrap();
+    let seen: Seen = Arc::default();
+    let app = fake_app(listener, socket.clone(), Arc::clone(&seen));
+
+    let mut client = Client::spawn(&sandbox);
+    assert_eq!(client.call("connection_status", json!({}))["mode"], "live");
+    let slot = client.call(
+        "add_effect",
+        json!({"track": 2, "processor": "openstudio.tideline"}),
+    )["slot"]
+        .as_u64()
+        .unwrap();
+    let owner = json!({"owner": "effect", "slot": slot});
+    let params = client.call("get_processor_params", json!({"owner": owner}));
+    let id_of = |name: &str| {
+        params["params"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|param| param["name"] == name)
+            .unwrap_or_else(|| panic!("no {name} in {params}"))["id"]
+            .as_u64()
+            .unwrap()
+    };
+    let threshold = id_of("Band 3 Threshold");
+    let dynamics = id_of("Band 3 Dynamics");
+    for (param, value) in [(threshold, -32.0), (dynamics, 1.0)] {
+        client.call(
+            "set_processor_param",
+            json!({"owner": owner, "param": param, "value": value}),
+        );
+    }
+    let read = client.call("get_processor_params", json!({"owner": owner}));
+    for (param, value) in [(threshold, -32.0), (dynamics, 1.0)] {
+        let got = read["params"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|entry| entry["id"] == param)
+            .unwrap()["value"]
+            .clone();
+        assert_eq!(got, value, "{read}");
+    }
+    let automation = client.call(
+        "create_automation",
+        json!({"target": {"target": "processor_param", "owner": owner, "param": threshold},
+               "points": [{"time": 0, "value": 0.0}, {"time": 768, "value": 1.0}]}),
+    );
+    assert_eq!(
+        automation["state"]["automation"]["points"], 2,
+        "{automation}"
+    );
+    client.call("stop", json!({}));
+    app.join().unwrap();
+
+    let log = seen.lock().unwrap().clone();
+    for expected in [
+        "command:add_effect",
+        "command:set_processor_param",
+        "command:create_automation",
     ] {
         assert!(
             log.iter().any(|seen| seen == expected),

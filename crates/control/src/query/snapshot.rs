@@ -5,8 +5,8 @@ use std::path::Path;
 use studio_core::time::{ticks_per_bar, ticks_per_step};
 use studio_core::{
     ChannelKind, ClipSource, DEFAULT_MIXER_VOLUME, DEFAULT_STEREO_SEPARATION, INSERT_NAME_PREFIX,
-    MILLIBELS_PER_DB, MixerTrack, MixerTrackIndex, PPQ, Pattern, PatternLane, Project, SampleId,
-    Tick,
+    LaunchContent, MILLIBELS_PER_DB, MixerTrack, MixerTrackIndex, PPQ, Pattern, PatternLane,
+    Project, SampleId, Tick,
 };
 
 use studio_plugin::ProcessorConfig;
@@ -17,6 +17,7 @@ use studio_plugin::builtin::{
 use super::config::{MICROS_PER_SEC, STEP_OFF, STEP_ON};
 use crate::command::{ControllerLinkSpec, LfoShapeSpec, LfoSpec, PointSpec};
 use crate::config::SIGNATURE_SEPARATOR;
+use crate::model::{LaunchContentView, LaunchSlotView, PerformanceView};
 use crate::view::*;
 
 /// End of the last clip.
@@ -121,6 +122,39 @@ pub(super) fn snapshot(project: &Project) -> Snapshot {
         }),
         controllers: project.controllers.iter().map(controller_view).collect(),
         takes: project.takes.iter().map(take_group).collect(),
+        performance: (!project.performance.is_default()).then(|| performance(project)),
+    }
+}
+
+fn performance(project: &Project) -> PerformanceView {
+    let slots = project.performance.slots.iter();
+    PerformanceView {
+        enabled: project.performance.enabled,
+        quantize: project.performance.quantize.into(),
+        slots: slots
+            .filter_map(|slot| {
+                let content = match slot.content {
+                    LaunchContent::Stop => LaunchContentView::Stop,
+                    LaunchContent::Clip { source, length } => match source {
+                        ClipSource::Pattern { pattern, .. } => {
+                            LaunchContentView::Pattern { pattern, length }
+                        }
+                        ClipSource::Audio { channel, .. } => {
+                            LaunchContentView::Audio { channel, length }
+                        }
+                        // The model never puts automation in a slot.
+                        ClipSource::Automation { .. } => return None,
+                    },
+                };
+                Some(LaunchSlotView {
+                    track: slot.track,
+                    scene: slot.scene,
+                    content,
+                    mode: slot.mode.into(),
+                    key: slot.key,
+                })
+            })
+            .collect(),
     }
 }
 

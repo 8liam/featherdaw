@@ -99,6 +99,7 @@ pub(super) fn editable_curve(
         .child(
             div()
                 .text_xs()
+                .line_height(px(NAME_LINE))
                 .text_color(colors.text_muted)
                 .child(EDITABLE_HINT),
         )

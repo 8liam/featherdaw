@@ -27,8 +27,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use super::config::*;
 use crate::builtin::dsp::{
-    CENTS_PER_SEMITONE, DelayLine, FormantWarp, MS_PER_SECOND, NOTE_NAMES, PitchDetector,
-    REFERENCE_KEY, SEMITONES_PER_OCTAVE, SmoothedParam, TapShifter, ms_to_frames,
+    CENTS_PER_SEMITONE, DelayLine, FormantWarp, MS_PER_SECOND, NOTE_NAMES, PITCH_CLASSES,
+    PitchDetector, REFERENCE_KEY, SEMITONES_PER_OCTAVE, SmoothedParam, TapShifter, ms_to_frames,
+    nearest_note,
 };
 use crate::builtin::effect::{
     DEFAULT_SAMPLE_RATE, Effect, EffectProcessor, VENDOR, is_on, ms_linear_param, percent_param,
@@ -44,9 +45,6 @@ use crate::registry::{
     ProcessorInstance, ProcessorKind, Readout,
 };
 use crate::state::{ProcessorId, ProcessorState};
-
-/// Pitch classes in an octave.
-const PITCH_CLASSES: usize = 12;
 
 /// Registry entry of the pitch corrector.
 pub(in crate::builtin) fn factory() -> CorrectorFactory {
@@ -387,34 +385,6 @@ impl PitchCorrector {
         }
     }
 
-    /// Whether the scale allows `note`.
-    fn allowed(&self, note: i32) -> bool {
-        self.mask[note.rem_euclid(PITCH_CLASSES as i32) as usize]
-    }
-
-    /// The allowed note nearest `pitch` (in MIDI keys), keeping the current
-    /// one unless another is clearly nearer. `None` when no note is allowed.
-    fn nearest(&self, pitch: f64) -> Option<i32> {
-        let center = pitch.round() as i32;
-        let best = (center - NOTE_SEARCH..=center + NOTE_SEARCH)
-            .filter(|note| self.allowed(*note))
-            .min_by(|a, b| {
-                (f64::from(*a) - pitch)
-                    .abs()
-                    .total_cmp(&(f64::from(*b) - pitch).abs())
-            })?;
-        Some(match self.note {
-            Some(current)
-                if self.allowed(current)
-                    && (f64::from(current) - pitch).abs()
-                        <= (f64::from(best) - pitch).abs() + NOTE_HYSTERESIS =>
-            {
-                current
-            }
-            _ => best,
-        })
-    }
-
     /// The note to pull `pitch` to: the newest held MIDI note in MIDI mode,
     /// else the nearest allowed one. `None` leaves the input alone.
     fn choose(&self, pitch: f64) -> Option<i32> {
@@ -426,7 +396,7 @@ impl PitchCorrector {
                 return None;
             }
         }
-        self.nearest(pitch)
+        nearest_note(&self.mask, pitch, self.note)
     }
 
     /// Picks a new target shift from the latest analysis.

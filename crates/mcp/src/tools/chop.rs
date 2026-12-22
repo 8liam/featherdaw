@@ -1,9 +1,9 @@
-//! Sampling: measuring audio, chopping it onto keys and resampling the song
-//! back to audio.
+//! Sampling: measuring audio, chopping it onto keys, turning it into notes
+//! and resampling the song back to audio.
 
 use studio_control::{
-    AnalyzeAudioSpec, ChopAudioSpec, RequestPayload, ResampleModeSpec, ResampleSpec, Response,
-    SessionCommand,
+    AnalyzeAudioSpec, AudioToMidiSpec, ChopAudioSpec, RequestPayload, ResampleModeSpec,
+    ResampleSpec, Response, SessionCommand,
 };
 
 use super::audio::renders_folder;
@@ -23,6 +23,13 @@ fn chop_audio(studio: &mut Studio, args: ChopAudioSpec) -> ToolResult {
     run(
         studio,
         RequestPayload::Session(SessionCommand::ChopAudio(args)),
+    )
+}
+
+fn audio_to_midi(studio: &mut Studio, args: AudioToMidiSpec) -> ToolResult {
+    run(
+        studio,
+        RequestPayload::Session(SessionCommand::AudioToMidi(args)),
     )
 }
 
@@ -64,6 +71,14 @@ pub fn register(registry: &mut ToolRegistry) {
          its slice settings.",
         Effect::Edit,
         chop_audio,
+    );
+    registry.add::<AudioToMidiSpec, _>(
+        "audio_to_midi",
+        "Turn a library file, an audio clip or a channel's sample into pattern notes: a melody, \
+         chords, or a drum loop as kick, snare and hat steps. A clip's notes line up with it when \
+         the pattern starts where it does. Estimates: check the notes.",
+        Effect::Edit,
+        audio_to_midi,
     );
     registry.add::<ResampleSpec, _>(
         "resample",

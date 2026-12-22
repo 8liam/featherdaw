@@ -71,6 +71,12 @@ pub trait Controller {
         None
     }
 
+    /// The live spectra and band gains of a dynamic equaliser, for its graph.
+    /// `None` for other processors.
+    fn equalizer(&self) -> Option<EqualizerReadout> {
+        None
+    }
+
     /// A coarse overview of the sample the processor plays, for a sample
     /// display in its editor: peak levels 0 to 1, oldest first. `None` for
     /// processors without a sample.
@@ -175,6 +181,19 @@ pub enum SandboxStatus {
     },
 }
 
+/// What a dynamic equaliser shows live.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct EqualizerReadout {
+    /// Spectrum of the input, as `Controller::spectrum` returns it.
+    pub before: CurvePoints,
+    /// Spectrum of the output.
+    pub after: CurvePoints,
+    /// Gain change of each band's dynamics now, in dB: negative while it cuts.
+    pub band_gains: Vec<f32>,
+    /// Rate the processor runs at; 0 before it is prepared.
+    pub sample_rate: f32,
+}
+
 /// A live value a processor reports to its editor.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Readout {
@@ -186,8 +205,20 @@ pub enum Readout {
     /// Gain meters of a dynamics or volume-shaping effect, and where its
     /// drawn cycle is playing.
     Gain(GainReadout),
+    /// The pitches a harmonizer hears and sings.
+    Harmony(HarmonyReading),
     /// Where each envelope of a slot-switching effect plays.
     Slots(SlotReadout),
+}
+
+/// What a harmonizer hears and sings. `None` is no clear pitch, or a silent
+/// voice.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct HarmonyReading {
+    /// The lead, as it comes in.
+    pub lead: Option<PitchReading>,
+    /// Each harmony voice.
+    pub voices: [Option<PitchReading>; crate::config::HARMONY_VOICES],
 }
 
 /// The playing slot of a time and a volume envelope.

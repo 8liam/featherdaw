@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 use studio_core::audio::RecordingPosition;
 use studio_core::{
     EngineCommand, EngineState, MAX_AUTOMATION_LANES, MAX_CHANNELS, MAX_PEAK_CONTROLLER_TARGETS,
-    MAX_PEAK_CONTROLLERS, PPQ, PlayMode, RenderSong, Tick,
+    MAX_PEAK_CONTROLLERS, PPQ, RenderSong, Tick,
 };
 use studio_plugin::TransportInfo;
 use studio_plugin::config::DEADLINE_SHARE;
@@ -341,7 +341,7 @@ impl Renderer {
     /// ignores automation, so it uses the current tempo.
     fn position_seconds(&self, playhead: Tick) -> f64 {
         let map = &self.song.tempo_map;
-        if self.transport.mode == PlayMode::Song && map.is_automated() {
+        if self.plays_arrangement() && map.is_automated() {
             map.seconds_at(self.transport.position())
         } else {
             studio_core::TempoMap::constant(self.transport.tempo()).seconds_at_tick(playhead)
@@ -419,6 +419,7 @@ impl Renderer {
         self.mixer.rms(&mut state.rms);
         state.loudness = self.mixer.loudness();
         state.channel_activity = self.activity;
+        self.scheduler.launcher.publish(&mut state.launch);
         self.state.publish();
     }
 }

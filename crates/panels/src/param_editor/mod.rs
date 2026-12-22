@@ -5,6 +5,8 @@ mod compare;
 mod component;
 mod config;
 mod editable_view;
+#[cfg(test)]
+mod fit_tests;
 mod frames_view;
 mod graph_view;
 mod kits;
@@ -26,6 +28,7 @@ mod slicer_view;
 #[cfg(test)]
 mod slicer_view_tests;
 mod split_view;
+mod tideline;
 mod types;
 mod visual_view;
 mod weave;

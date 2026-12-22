@@ -53,6 +53,8 @@ pub struct EngineBridge {
     /// Control moves recorded during playback, while automation recording
     /// is on. Kept on the UI thread, so the audio thread never sees it.
     pub(crate) automation_capture: Option<Vec<AutomationCapture>>,
+    /// Launches being recorded into the playlist.
+    pub(crate) launch_capture: Option<super::launches::LaunchCapture>,
     /// The control the user moved last, for "Link to controller" on the
     /// last tweaked control.
     pub(crate) last_tweaked: Option<studio_core::LinkTarget>,

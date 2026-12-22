@@ -5,6 +5,8 @@
 pub const MIN_SAMPLE_RATE: u32 = 8_000;
 /// Audio channels of every processor bus. Processors are stereo in and out.
 pub const CHANNELS: usize = 2;
+/// Harmony voices of the built-in vocal harmonizer.
+pub const HARMONY_VOICES: usize = 4;
 /// Most gain meters a processor reports in one `Readout::Gain`.
 pub const MAX_GAIN_METERS: usize = 5;
 /// Events a host queues for one processor in one block. Later events are dropped.

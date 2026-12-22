@@ -10,7 +10,7 @@ use super::preview;
 use crate::builtin::dsp::Coeffs;
 use crate::layout::{
     CurvePoints, FramesFn, LayoutSpec, LayoutWidth, SectionSpec, ValueOf, adsr, curve, envelope,
-    frames, param, slider,
+    frames, param,
 };
 use crate::param::ParamId;
 
@@ -130,12 +130,12 @@ fn lfo(index: usize) -> SectionSpec {
 }
 
 fn matrix() -> SectionSpec {
+    // Labels of one line, so all the slots fit a laptop's window.
     (1..=MOD_SLOTS).fold(SectionSpec::new("Matrix"), |section, slot| {
-        section.params([
-            format!("Mod {slot} Source"),
-            format!("Mod {slot} Destination"),
-            format!("Mod {slot} Amount"),
-        ])
+        section.row(
+            ["Source", "Destination", "Amount"]
+                .map(|field| param(format!("Mod {slot} {field}")).label(format!("{slot} {field}"))),
+        )
     })
 }
 
@@ -145,7 +145,7 @@ pub(in crate::builtin) fn layout() -> LayoutSpec {
         .params(["Noise Color", "Noise Level"]);
     let voice = SectionSpec::new("Voice")
         .params(["Voice Mode", "Polyphony", "Glide"])
-        .row([param("Velocity"), slider("Level")]);
+        .params(["Velocity", "Level"]);
     let filter = |title: &str, draw| {
         let field = |field: &str| format!("{title} {field}");
         SectionSpec::new(title.to_owned())

@@ -31,7 +31,7 @@ pub(super) fn submenus(
     let tempos = editor.clone();
     let stretches = editor.clone();
     let gains = editor.clone();
-    let [opened, tuned, timed, stretched, gained] = std::array::from_fn(|_| item.clone());
+    let [opened, tuned, heard, timed, stretched, gained] = std::array::from_fn(|_| item.clone());
     let audio = match item {
         Item::Clip {
             clip:
@@ -51,6 +51,13 @@ pub(super) fn submenus(
     .item(
         PopupMenuItem::new(EDIT_PITCH_ITEM).on_click(move |_, _, cx| {
             open_in_pitch_editor(&tuned, cx);
+        }),
+    )
+    .item(
+        PopupMenuItem::new(CONVERT_TO_MIDI_ITEM).on_click(move |_, _, cx| {
+            if let Item::Clip { clip, .. } = &heard {
+                studio_state::actions::request_convert_to_midi(clip.id, cx);
+            }
         }),
     )
     .submenu(

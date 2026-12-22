@@ -20,13 +20,14 @@ pub(crate) const TEMP_SOCKET_NAME: &str = "s";
 /// Mode of that folder: only the user may enter it.
 pub(crate) const PRIVATE_DIR_MODE: u32 = 0o700;
 /// Panels in the order `describe_ui` lists the open ones.
-pub(crate) const PANEL_ORDER: [PanelKind; 7] = [
+pub(crate) const PANEL_ORDER: [PanelKind; 8] = [
     PanelKind::Playlist,
     PanelKind::ChannelRack,
     PanelKind::PianoRoll,
     PanelKind::Mixer,
     PanelKind::Browser,
     PanelKind::AudioEditor,
+    PanelKind::Performance,
     PanelKind::PitchEditor,
 ];
 /// The engine counts as running when the device asked for audio within
@@ -87,6 +88,16 @@ pub(crate) const UNSAVED: Refusal = Refusal {
 pub(crate) const NO_EDITOR: Refusal = Refusal {
     code: ErrorCode::NotFound,
     message: "no channel can show this pattern in the piano roll",
+};
+/// A launch while performance mode is off.
+pub(crate) const PERFORMANCE_OFF: Refusal = Refusal {
+    code: ErrorCode::InvalidArgument,
+    message: "performance mode is off; turn it on with set_performance_mode",
+};
+/// A launch the engine did not take.
+pub(crate) const NOT_LAUNCHED: Refusal = Refusal {
+    code: ErrorCode::Unavailable,
+    message: "the audio engine is not running or busy; nothing was launched",
 };
 /// Highest MIDI key `open_piano_roll` can center.
 pub(crate) const MAX_MIDI_KEY: u8 = 127;

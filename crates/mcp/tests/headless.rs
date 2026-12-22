@@ -544,6 +544,7 @@ fn builds_and_renders_a_drum_and_bass_song() {
     assert!(bad.unwrap_err().contains("absolute"));
     for (tool, args) in [
         ("play", json!({})),
+        ("launch", json!({"action": "press", "scene": 0})),
         ("show_panel", json!({"panel": "piano_roll"})),
         ("select_channel", json!({"channel": 1})),
         (
@@ -2787,6 +2788,56 @@ fn the_vocal_chain_builds_on_a_track_and_the_vocal_pack_renders() {
 }
 
 #[test]
+fn a_tideline_band_ducks_the_pad_from_a_sidechain_send() {
+    let sandbox = Sandbox::new();
+    let mut client = Client::spawn(&sandbox);
+    let (pad_track, kick_track) = pad_and_kick(&sandbox, &mut client);
+    let slot = client.call(
+        "add_effect",
+        json!({"track": pad_track, "processor": "openstudio.tideline"}),
+    )["slot"]
+        .as_u64()
+        .unwrap();
+    let owner = json!({"owner": "effect", "slot": slot});
+    let params = client.call("get_processor_params", json!({"owner": owner}));
+    let set = |client: &mut Client, name: &str, value: f64| {
+        let id = params["params"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|param| param["name"] == name)
+            .unwrap_or_else(|| panic!("no {name} in {params}"))["id"]
+            .clone();
+        client.call(
+            "set_processor_param",
+            json!({"owner": owner, "param": id, "value": value}),
+        )
+    };
+    client.call(
+        "set_mixer_send",
+        json!({"track": kick_track, "to": pad_track, "level": 1.0, "sidechain": true}),
+    );
+    // A low shelf over both the 55 Hz kick and the 220 Hz pad.
+    for (name, value) in [
+        ("Band 1 Frequency", 1_000.0),
+        ("Band 1 Dynamics", 1.0),
+        ("Band 1 Threshold", -50.0),
+        ("Band 1 Ratio", 20.0),
+        ("Band 1 Attack", 0.1),
+        ("Band 1 Release", 40.0),
+        ("Band 1 Range", -24.0),
+    ] {
+        set(&mut client, name, value);
+    }
+    let even = duck_ratio(&render_left(&sandbox, &mut client, "tide-internal.wav"));
+    assert!(even > 0.9, "internal ratio {even}");
+    let picked = set(&mut client, "Band 1 Key", 1.0);
+    assert_eq!(picked["state"]["param"]["display"], "External", "{picked}");
+    let ducked = duck_ratio(&render_left(&sandbox, &mut client, "tide-keyed.wav"));
+    assert!(ducked < 0.3, "keyed ratio {ducked}");
+}
+
+#[test]
 fn a_peak_controller_ducks_the_pad_volume_with_the_kick() {
     let sandbox = Sandbox::new();
     let mut client = Client::spawn(&sandbox);
@@ -4412,6 +4463,75 @@ fn prism_bass_bank_lists_by_role_loads_and_renders() {
         .unwrap()
         .clone();
     assert_eq!(attack["value"], 3_000.0, "{loaded}");
+}
+
+#[test]
+fn a_launch_grid_is_filled_saved_and_undone() {
+    let sandbox = Sandbox::new();
+    let tone = sandbox.write_tone("Loop.wav", 220.0, 1.0, 1.0);
+    let outside = sandbox.path("outside.wav");
+    common::write_tone(&outside, 440.0, 0.2, 5.0);
+    sandbox.write_library_config();
+    let mut client = Client::spawn(&sandbox);
+    client.call("new_project", json!({"name": "Jam"}));
+    let track = client.call("add_playlist_track", json!({"index": 0}))["track"].clone();
+    let pattern = client.call("create_pattern", json!({"name": "Hats"}))["pattern"].clone();
+
+    let set = client.call(
+        "set_performance_mode",
+        json!({"enabled": true, "quantize": "two_bars"}),
+    );
+    assert_eq!(set["state"]["performance"]["quantize"], "two_bars", "{set}");
+    client.call(
+        "set_launch_slot",
+        json!({"track": track, "scene": 0, "key": 36,
+               "content": {"type": "pattern", "pattern": pattern}}),
+    );
+    client.call(
+        "set_launch_slot",
+        json!({"track": track, "scene": 1, "mode": "gate",
+               "content": {"type": "audio", "sample": tone, "length": 384}}),
+    );
+    let filled = client.call(
+        "set_launch_slot",
+        json!({"track": track, "scene": 2, "content": {"type": "stop"}}),
+    );
+    let slots = &filled["state"]["performance"]["slots"];
+    assert_eq!(slots.as_array().unwrap().len(), 3, "{filled}");
+    assert_eq!(slots[0]["key"], 36);
+    assert_eq!(slots[0]["mode"], "trigger");
+    assert_eq!(slots[1]["content"]["length"], 384);
+    assert_eq!(slots[2]["content"]["type"], "stop");
+
+    for (args, expected) in [
+        (
+            json!({"track": track, "scene": 8, "content": {"type": "stop"}}),
+            "scenes are 0 to 7",
+        ),
+        (
+            json!({"track": track, "scene": 3, "content": {"type": "pattern", "pattern": 9999}}),
+            "pattern 9999 not found",
+        ),
+        (
+            json!({"track": track, "scene": 3, "content": {"type": "audio", "sample": outside}}),
+            "library",
+        ),
+    ] {
+        let error = client.try_call("set_launch_slot", args).unwrap_err();
+        assert!(error.contains(expected), "{error}");
+    }
+
+    let path = sandbox.path("jam.osp");
+    client.call("save_project", json!({"path": path}));
+    client.call("undo", json!({}));
+    let undone = client.call("project_snapshot", json!({}));
+    assert_eq!(undone["performance"]["slots"].as_array().unwrap().len(), 2);
+    client.call("redo", json!({}));
+    client.call("save_project", json!({"path": path}));
+    client.call("open_project", json!({"path": path}));
+    let reopened = client.call("project_snapshot", json!({}));
+    assert_eq!(reopened["performance"]["enabled"], true);
+    assert_eq!(&reopened["performance"]["slots"], slots);
 }
 
 /// A tick far past any song used to be accepted, then a render ran for

@@ -6,13 +6,14 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use gpui::{Context, Task};
+use studio_core::audio::LaunchTarget;
 use studio_core::{
     ChannelId, ChannelKind, ControlInput, EngineCommand, ExpressionKind, LinkSource, MIDI_DATA_MAX,
     TransportControl,
 };
 use studio_project::midi::ScoreLog;
-use studio_state::AppState;
 use studio_state::actions::{StopPlayback, TogglePlay, ToggleRecord};
+use studio_state::{AppState, learn_launch_key, press_launch_key};
 
 use super::config::LINK_FEEDBACK_INTERVAL;
 use super::types::Workspace;
@@ -45,6 +46,9 @@ struct LiveChannel {
 #[derive(Default)]
 pub(super) struct LiveInput {
     held: HashMap<Source, LiveChannel>,
+    /// Launch slots held by MIDI keys. They play no notes, and the sustain
+    /// pedal does not hold them.
+    launched: HashMap<Source, LaunchTarget>,
     pedal: HashSet<Pedal>,
     deferred: HashSet<Source>,
     /// The channel the wheel last moved off center, to recenter it when
@@ -205,6 +209,13 @@ impl Workspace {
                 if self.live.held.contains_key(&source) {
                     self.live_up_at(source, received_at, cx);
                 }
+                if learn_launch_key(key, cx) {
+                    return;
+                }
+                if let Some(target) = press_launch_key(key, cx) {
+                    self.live.launched.insert(source, target);
+                    return;
+                }
                 self.live_down_at(source, velocity, received_at, cx);
                 for (kind, value) in self.live.mpe.current(pedal.0, pedal.1, settings) {
                     self.express(source, kind, value, received_at, cx);
@@ -213,6 +224,7 @@ impl Workspace {
             Message::NoteOff(key) => {
                 Self::log_score(|log| log.note_off(key, event.received_at), cx);
                 let source = Source::Midi(pedal, key);
+                self.release_launched(|held| held == source, cx);
                 let sustained = self.live.pedal.contains(&pedal)
                     || self.live.pedal.contains(&master(&self.live, pedal));
                 if sustained && self.live.held.contains_key(&source) {
@@ -242,6 +254,10 @@ impl Workspace {
             }
             Message::AllNotesOff => {
                 self.live.pedal.remove(&pedal);
+                self.release_launched(
+                    |source| matches!(source, Source::Midi(p, _) if p == pedal),
+                    cx,
+                );
                 let ended: Vec<_> = self
                     .live
                     .held
@@ -507,6 +523,7 @@ impl Workspace {
     }
 
     pub(super) fn release_live(&mut self, filter: impl Fn(Source) -> bool, cx: &mut Context<Self>) {
+        self.release_launched(&filter, cx);
         let keys: Vec<_> = self
             .live
             .held
@@ -517,6 +534,18 @@ impl Workspace {
         for key in keys {
             self.live_up(key, cx);
         }
+    }
+
+    /// Lets go of launch slots, which ends gate slots.
+    fn release_launched(&mut self, filter: impl Fn(Source) -> bool, cx: &mut Context<Self>) {
+        let released = self.live.launched.extract_if(|source, _| filter(*source));
+        let targets: Vec<_> = released.map(|(_, target)| target).collect();
+        let engine = AppState::global(cx).engine.clone();
+        engine.update(cx, |bridge, _| {
+            for target in targets {
+                bridge.release_launch(target);
+            }
+        });
     }
 
     pub(super) fn release_all_live(&mut self, cx: &mut Context<Self>) {

@@ -6,14 +6,14 @@ use gpui::{
     Styled as _, Window, div, px,
 };
 use studio_core::ProcessorKey;
-use studio_plugin::builtin::{PRISM_ID, editor_layout, layout_spec};
+use studio_plugin::builtin::{PRISM_ID, TIDELINE_ID, editor_layout, layout_spec};
 use studio_plugin::layout::{EditorAccent, LayoutWidth, ParamLayout};
 use studio_plugin::{ParamDescriptor, PluginError, Readout};
 use studio_state::{AppState, ProjectEvent};
 use studio_ui::ThemeColors;
 
 use super::config::*;
-use super::layout_view::{dialog_width, is_live};
+use super::layout_view::{dialog_width, is_live, page_height};
 use super::live::LiveParams;
 use super::prism::{self, PrismState};
 use super::types::ParamEditor;
@@ -73,6 +73,7 @@ impl ParamEditor {
             layout: None,
             visual: None,
             prism: PrismState::default(),
+            tideline: Default::default(),
             slicer: Default::default(),
             slackline: Default::default(),
             weave: Default::default(),
@@ -208,6 +209,22 @@ impl Render for ParamEditor {
             let body = self.prism_body(&config, &params, colors, cx);
             return column.child(body).into_any_element();
         }
+        if config.processor.as_str() == TIDELINE_ID {
+            self.keep_refreshing(true, cx);
+            let layout = self.layout(TIDELINE_ID, &params).clone();
+            let body = self.tideline_body(&config, &params, &layout, colors, cx);
+            // As on a laid-out page, the band controls scroll in the room the
+            // window leaves, under the graph and chips.
+            let room = f32::from(window.viewport_size().height) - DIALOG_CHROME;
+            return div()
+                .flex()
+                .flex_col()
+                .gap(px(GAP))
+                .max_h(px(room))
+                .child(column.flex_shrink_0())
+                .child(body)
+                .into_any_element();
+        }
         let selected = self.tab;
         let layout = self.layout(config.processor.as_str(), &params);
         let width = layout.width;
@@ -220,13 +237,28 @@ impl Render for ParamEditor {
         let Some(page) = layout.tabs.get(tab).cloned() else {
             return column.into_any_element();
         };
+        // Every tab gets the height of the tallest, so the dialog and its tab
+        // strip stay where they are when the page changes.
+        let height = layout
+            .tabs
+            .iter()
+            .map(|tab| page_height(tab, width))
+            .fold(0.0, f32::max);
         self.keep_refreshing(is_live(&page), cx);
-        let height = (f32::from(window.viewport_size().height) - BODY_MARGIN)
-            .clamp(BODY_MIN_HEIGHT, BODY_MAX_HEIGHT);
         let body = self.layout_body(
             &config, &params, titles, tab, &page, width, height, colors, cx,
         );
-        column.child(body).into_any_element()
+        // The page takes the room the rows over it leave in the window, and
+        // scrolls when that is less than its height.
+        let room = f32::from(window.viewport_size().height) - DIALOG_CHROME;
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(GAP))
+            .max_h(px(room))
+            .child(column.flex_shrink_0())
+            .child(body)
+            .into_any_element()
     }
 }
 

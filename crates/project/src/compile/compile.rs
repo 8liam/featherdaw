@@ -5,8 +5,8 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use studio_core::{
-    ACCENT_VELOCITY_BOOST, AudioClipParams, Bpm, ChannelId, ChannelKind, ClipNeighbors, ClipSource,
-    CurveKey, DEFAULT_ROOT_KEY, MAX_EFFECT_SLOTS, MAX_MIXER_SENDS, MixerTrackIndex,
+    ACCENT_VELOCITY_BOOST, AudioClipParams, Bpm, ChannelId, ChannelKind, ClipFades, ClipNeighbors,
+    ClipSource, CurveKey, DEFAULT_ROOT_KEY, MAX_EFFECT_SLOTS, MAX_MIXER_SENDS, MixerTrackIndex,
     PlaylistTrackId, ProcessorKey, Project, RenderAutomation, RenderAutomationTarget,
     RenderChannel, RenderClip, RenderClipAudio, RenderClipKind, RenderCurve, RenderEffect,
     RenderMixerTrack, RenderNote, RenderPattern, RenderSend, RenderSong, RenderStereo,
@@ -17,6 +17,7 @@ use studio_core::{
 use studio_core::rack::{channel_loop, loop_starts, played_start};
 
 use super::automation::{compile_automation, compile_controllers};
+use super::performance::compile_performance;
 use super::stretch_cache;
 use crate::processors::ProcessorSlots;
 
@@ -136,6 +137,38 @@ pub fn compile_song(project: &Project, pool: &SamplePool, slots: &ProcessorSlots
         .collect();
     sort_curves(&mut curves, &mut patterns);
     let mut buffers = ClipBuffers::default();
+    // What a pattern or audio source plays. `fades` are the clip's own unless
+    // its neighbors change them.
+    let resolve = |source: ClipSource, fades: Option<ClipFades>, buffers: &mut ClipBuffers| {
+        Some(match source {
+            ClipSource::Pattern { pattern, offset } => RenderClipKind::Pattern {
+                pattern: *pattern_indices.get(&pattern)?,
+                offset,
+            },
+            ClipSource::Audio {
+                channel,
+                offset_frames,
+                audio,
+            } => RenderClipKind::Audio {
+                channel: *channel_indices.get(&channel)?,
+                offset_frames,
+                audio: RenderClipAudio {
+                    buffer: buffers.prepare(project, pool, channel, audio),
+                    fades: fades.unwrap_or(ClipFades {
+                        fade_in: audio.fade_in,
+                        fade_out: audio.fade_out,
+                        fade_in_curve: audio.fade_in_curve,
+                        fade_out_curve: audio.fade_out_curve,
+                    }),
+                    buffer_ppm: buffer_ppm(audio, project.tempo),
+                    speed_ppm: speed_ppm(audio, project.tempo),
+                    gain_millibels: audio.gain_millibels,
+                    reverse: audio.reverse,
+                },
+            },
+            ClipSource::Automation { .. } => return None,
+        })
+    };
     let neighbors = ClipNeighbors::new(&project.playlist.clips);
     let mut clips: Vec<_> = project
         .playlist
@@ -143,29 +176,7 @@ pub fn compile_song(project: &Project, pool: &SamplePool, slots: &ProcessorSlots
         .iter()
         .filter(|clip| !clip.muted && audible_tracks.contains(&clip.track))
         .filter_map(|clip| {
-            let kind = match clip.source {
-                ClipSource::Pattern { pattern, offset } => RenderClipKind::Pattern {
-                    pattern: *pattern_indices.get(&pattern)?,
-                    offset,
-                },
-                ClipSource::Audio {
-                    channel,
-                    offset_frames,
-                    audio,
-                } => RenderClipKind::Audio {
-                    channel: *channel_indices.get(&channel)?,
-                    offset_frames,
-                    audio: RenderClipAudio {
-                        buffer: buffers.prepare(project, pool, channel, audio),
-                        fades: neighbors.fades(clip).unwrap_or_default(),
-                        buffer_ppm: buffer_ppm(audio, project.tempo),
-                        speed_ppm: speed_ppm(audio, project.tempo),
-                        gain_millibels: audio.gain_millibels,
-                        reverse: audio.reverse,
-                    },
-                },
-                ClipSource::Automation { .. } => return None,
-            };
+            let kind = resolve(clip.source, neighbors.fades(clip), &mut buffers)?;
             Some(RenderClip {
                 start: clip.start,
                 end: clip.start.saturating_add(clip.length),
@@ -192,6 +203,14 @@ pub fn compile_song(project: &Project, pool: &SamplePool, slots: &ProcessorSlots
         .max()
         .unwrap_or(Tick::ZERO);
 
+    let performance = compile_performance(
+        project,
+        pool,
+        &audible_tracks,
+        |source| resolve(source, None, &mut buffers),
+        &patterns,
+    );
+
     RenderSong {
         tempo: project.tempo,
         time_signature: project.time_signature,
@@ -200,13 +219,22 @@ pub fn compile_song(project: &Project, pool: &SamplePool, slots: &ProcessorSlots
         clips,
         mixer: compile_mixer(project, slots),
         song_length,
-        loop_region: project.playlist.loop_region,
-        markers: compile_markers(&project.playlist.markers),
+        // The song's loop and marker actions belong to the arrangement.
+        loop_region: project
+            .playlist
+            .loop_region
+            .filter(|_| !performance.enabled),
+        markers: if performance.enabled {
+            Vec::new()
+        } else {
+            compile_markers(&project.playlist.markers)
+        },
         automation,
         tempo_map,
         clip_buffers: buffers.buffers,
         controllers: compile_controllers(project, &channel_indices, slots),
         curves,
+        performance,
     }
 }
 

@@ -108,6 +108,16 @@ pub(super) fn fixture() -> Fixture {
             slot: EffectSlot::new(EffectSlotId(4003), processor("test.gain")),
             index: 1,
         },
+        Edit::SetLaunchSlot {
+            track,
+            scene: 0,
+            slot: Some(launch_slot(track, 0, pattern_source)),
+        },
+        Edit::SetLaunchSlot {
+            track,
+            scene: 1,
+            slot: Some(launch_slot(track, 1, audio_source)),
+        },
         Edit::AddMarker {
             marker: TimeMarker {
                 id: MarkerId(5001),
@@ -140,6 +150,19 @@ pub(super) fn fixture() -> Fixture {
 }
 
 /// One of every variant, including each field enum case.
+pub(super) fn launch_slot(track: PlaylistTrackId, scene: u8, source: ClipSource) -> LaunchSlot {
+    LaunchSlot {
+        track,
+        scene,
+        content: LaunchContent::Clip {
+            source,
+            length: None,
+        },
+        mode: LaunchMode::default(),
+        key: None,
+    }
+}
+
 pub(super) fn every_edit(f: &Fixture) -> Vec<Edit> {
     let (pattern, channel, track) = (f.pattern, f.channel, f.track);
     let mut moved_note = f.notes[0].clone();
@@ -216,6 +239,20 @@ pub(super) fn every_edit(f: &Fixture) -> Vec<Edit> {
         },
         Edit::ReplaceClips {
             clips: vec![moved_clip],
+        },
+        Edit::SetLaunchSlot {
+            track,
+            scene: 2,
+            slot: Some(launch_slot(track, 2, f.clips[0].source)),
+        },
+        Edit::SetLaunchSlot {
+            track,
+            scene: 0,
+            slot: None,
+        },
+        Edit::SetPerformance {
+            enabled: true,
+            quantize: LaunchQuantize::FourBars,
         },
         Edit::AddMarker {
             marker: TimeMarker {

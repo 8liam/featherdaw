@@ -10,15 +10,18 @@ use gpui::{
     App, AppContext as _, Entity, Focusable as _, Modifiers, MouseButton, TestAppContext,
     VisualTestContext, point, px,
 };
+use studio_core::audio::LaunchTarget;
 use studio_core::{
-    DEFAULT_PANELS, EngineCommand, EngineControl, EngineSendError, EngineState, PanelGeometry,
-    PanelKind, PlayMode, Snap, ThemeChoice,
+    DEFAULT_PANELS, Edit, EngineCommand, EngineControl, EngineSendError, EngineState,
+    LaunchContent, LaunchMode, LaunchQuantize, LaunchSlot, PanelGeometry, PanelKind, PlayMode,
+    Snap, ThemeChoice,
 };
 use studio_project::AppSettings;
 use studio_state::{AppState, EditTool, SettingsTab};
 
 use super::config::{STAR_PROMPT_DELAY, STAR_PROMPT_RETRY};
 use super::types::{Launch, Workspace};
+use crate::audio::midi::{Event, Message};
 use crate::keymap;
 use crate::utils::LaunchOptions;
 
@@ -28,6 +31,7 @@ mod frame_bench;
 mod mpe;
 mod samples;
 mod scenario;
+mod to_midi;
 
 type Commands = Rc<RefCell<Vec<EngineCommand>>>;
 
@@ -423,6 +427,96 @@ fn window_keys_open_focus_cycle_and_close_panels(cx: &mut TestAppContext) {
     assert_eq!(app.focused(), Some(PanelKind::Playlist));
     app.keys("f5");
     assert!(!app.visible(PanelKind::Playlist));
+    app.keys("shift-f5");
+    assert!(app.visible(PanelKind::Performance));
+    assert_eq!(app.focused(), Some(PanelKind::Performance));
+    app.keys("shift-f5");
+    assert!(!app.visible(PanelKind::Performance));
+}
+
+#[gpui::test]
+fn midi_keys_launch_their_slot_instead_of_playing_a_note(cx: &mut TestAppContext) {
+    let mut app = launch(cx);
+    let track = app.cx.update(|_, cx| {
+        let store = AppState::global(cx).project.clone();
+        store.update(cx, |store, cx| {
+            let track = store.project().playlist.tracks[0].id;
+            let slot = LaunchSlot {
+                track,
+                scene: 0,
+                content: LaunchContent::Stop,
+                mode: LaunchMode::Gate,
+                key: Some(36),
+            };
+            for edit in [
+                Edit::SetLaunchSlot {
+                    track,
+                    scene: 0,
+                    slot: Some(slot),
+                },
+                Edit::SetPerformance {
+                    enabled: true,
+                    quantize: LaunchQuantize::Bar,
+                },
+            ] {
+                store.apply(edit, cx).unwrap();
+            }
+            track
+        })
+    });
+    app.settle();
+    let workspace = app.workspace.clone();
+    // The sustain pedal is down, which holds notes but not slots.
+    let messages = [
+        Message::Sustain(true),
+        Message::NoteOn {
+            key: 36,
+            velocity: 1.0,
+        },
+        Message::NoteOff(36),
+        Message::NoteOn {
+            key: 37,
+            velocity: 1.0,
+        },
+    ];
+    app.commands.borrow_mut().clear();
+    app.cx.update(|_, cx| {
+        workspace.update(cx, |this, cx| {
+            for message in messages {
+                let event = Event {
+                    port: 0,
+                    channel: 0,
+                    message,
+                    received_at: Instant::now(),
+                };
+                this.midi_event(event, cx);
+            }
+        });
+    });
+    let commands = app.commands.borrow();
+    let live: Vec<_> = commands
+        .iter()
+        .filter(|command| {
+            matches!(
+                command,
+                EngineCommand::Launch { .. }
+                    | EngineCommand::ReleaseLaunch { .. }
+                    | EngineCommand::NoteOn { .. }
+            )
+        })
+        .collect();
+    let slot = LaunchTarget::Slot { track, scene: 0 };
+    assert!(
+        matches!(
+            live[..],
+            [
+                EngineCommand::Launch { target, .. },
+                EngineCommand::ReleaseLaunch { target: released },
+                EngineCommand::NoteOn { key: 37, .. },
+            ] if *target == slot && *released == slot
+        ),
+        "{live:?}"
+    );
 }
 
 #[gpui::test]

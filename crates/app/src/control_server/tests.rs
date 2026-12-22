@@ -12,11 +12,16 @@ use std::time::{Duration, Instant};
 use gpui::TestAppContext;
 use studio_control::protocol_config::{PROTOCOL_VERSION, SOCKET_MODE};
 use studio_control::{
-    AudioProbes, AutomationTargetSpec, Command, ErrorCode, LiveCommand, MixerSetting, Outcome,
-    PanelSpec, PatternEditorSpec, PeakControllerSetting, Query, Request, RequestId, RequestPayload,
-    Response, ResponseEnvelope, SessionCommand, SliceSpec, ThemeSpec, decode_response, encode_line,
+    AudioProbes, AutomationTargetSpec, Command, ErrorCode, LaunchAction, LaunchQuantizeSpec,
+    LiveCommand, MixerSetting, Outcome, PanelSpec, PatternEditorSpec, PeakControllerSetting, Query,
+    Request, RequestId, RequestPayload, Response, ResponseEnvelope, SessionCommand, SliceSpec,
+    ThemeSpec, decode_response, encode_line,
 };
-use studio_core::{ChannelId, PanelKind, PatternId};
+use studio_core::audio::{LaunchLane, LaunchPlaying, LaunchQueued, LaunchTarget};
+use studio_core::{
+    ChannelId, EngineCommand, EngineControl, EngineSendError, EngineState, LaunchQuantize,
+    PanelKind, PatternId, PlaylistTrackId, Tick,
+};
 use studio_plugin::builtin::SYNTH_ID;
 use studio_state::AppState;
 use studio_state::steps::PatternEditTarget;
@@ -2118,6 +2123,149 @@ fn audio_editor_opens_files_and_visualizer_reads_check_the_slot(cx: &mut TestApp
     assert_eq!(request_count, 1);
 }
 
+/// Takes every command and reports one playing slot.
+struct LaunchingEngine {
+    sent: std::rc::Rc<std::cell::RefCell<Vec<EngineCommand>>>,
+    state: EngineState,
+}
+
+impl EngineControl for LaunchingEngine {
+    fn send(&mut self, command: EngineCommand) -> Result<(), EngineSendError> {
+        self.sent.borrow_mut().push(command);
+        Ok(())
+    }
+
+    fn latest_state(&mut self) -> &EngineState {
+        &self.state
+    }
+
+    fn collect_garbage(&mut self) -> usize {
+        0
+    }
+}
+
+#[gpui::test]
+fn launch_requests_reach_the_engine_once_performance_mode_is_on(cx: &mut TestAppContext) {
+    let sent = std::rc::Rc::default();
+    let track = cx.update(|cx| {
+        gpui::init(cx);
+        studio_ui::init(cx);
+        studio_utils::paths::isolate_config_dir();
+        let mut state = EngineState::default();
+        let track = studio_core::Project::new_default().playlist.tracks[0].id;
+        state.launch.lanes[0] = Some(LaunchLane {
+            track,
+            playing: Some(LaunchPlaying {
+                scene: 1,
+                start: Tick::ZERO,
+                pass: Tick::ZERO,
+                length: Tick(384),
+            }),
+            queued: Some(LaunchQueued {
+                scene: None,
+                at: Tick(384),
+            }),
+        });
+        let engine = LaunchingEngine {
+            sent: std::rc::Rc::clone(&sent),
+            state,
+        };
+        AppState::init(cx, Some(Box::new(engine)));
+        track
+    });
+    cx.executor().advance_clock(Duration::from_millis(100));
+    cx.run_until_parked();
+    let (_dir, server, queue) = start();
+    let press = |id, track, scene| {
+        let launch = LiveCommand::Launch {
+            action: LaunchAction::Press,
+            track,
+            scene,
+            quantize: Some(LaunchQuantizeSpec::Beat),
+        };
+        request(id, RequestPayload::Live(launch))
+    };
+    let act = |id, action| {
+        let launch = LiveCommand::Launch {
+            action,
+            track: None,
+            scene: None,
+            quantize: None,
+        };
+        request(id, RequestPayload::Live(launch))
+    };
+    let replies = exchange(
+        &server,
+        &queue,
+        vec![
+            request(
+                1,
+                RequestPayload::Hello {
+                    protocol_version: PROTOCOL_VERSION,
+                },
+            ),
+            press(2, Some(track), Some(1)),
+            request(
+                3,
+                RequestPayload::Command(Command::SetPerformanceMode {
+                    enabled: Some(true),
+                    quantize: None,
+                }),
+            ),
+            press(4, Some(track), Some(1)),
+            press(5, None, None),
+            press(6, None, Some(studio_core::MAX_LAUNCH_SCENES)),
+            press(7, Some(PlaylistTrackId(u32::MAX)), Some(0)),
+            act(8, LaunchAction::Record),
+            request(9, RequestPayload::Live(LiveCommand::DescribeUi)),
+            act(10, LaunchAction::Stop),
+            act(11, LaunchAction::EndRecord),
+        ],
+        cx,
+    );
+    assert_eq!(error_code(&replies[1]), ErrorCode::InvalidArgument);
+    assert_eq!(ok(&replies[3]), &Response::Done);
+    assert_eq!(error_code(&replies[4]), ErrorCode::InvalidArgument);
+    assert_eq!(error_code(&replies[5]), ErrorCode::InvalidArgument);
+    assert_eq!(error_code(&replies[6]), ErrorCode::NotFound);
+    let Response::Ui(ui) = ok(&replies[8]) else {
+        panic!("expected a ui view, got {:?}", replies[8]);
+    };
+    let launches = ui.performance.as_ref().unwrap();
+    assert!(launches.recording);
+    assert_eq!(
+        (launches.tracks[0].track, launches.tracks[0].scene),
+        (track, Some(1))
+    );
+    assert_eq!(launches.tracks[0].queued.as_ref().unwrap().scene, None);
+    // The slot is empty, so the take has nothing to place.
+    assert_eq!(
+        ok(&replies[10]),
+        &Response::ClipsPlaced { clips: Vec::new() }
+    );
+    let target = LaunchTarget::Slot { track, scene: 1 };
+    let sent = sent.borrow();
+    let launches: Vec<_> = sent
+        .iter()
+        .filter(|command| {
+            matches!(
+                command,
+                EngineCommand::Launch { .. } | EngineCommand::StopLaunches { .. }
+            )
+        })
+        .collect();
+    assert!(
+        matches!(
+            launches[..],
+            [
+                EngineCommand::Launch { target: pressed, quantize: Some(LaunchQuantize::Beat) },
+                EngineCommand::StopLaunches { track: None, quantize: None },
+            ] if *pressed == target
+        ),
+        "{launches:?}"
+    );
+}
+
 /// Writes one second of A3 with a few harmonics.
 fn write_voice(path: &std::path::Path) {
     let spec = hound::WavSpec {
@@ -3015,6 +3163,28 @@ async fn chops_and_resamples_reach_the_store(cx: &mut TestAppContext) {
     let Response::ChopsWritten { pattern, .. } = written else {
         panic!("{written:?}");
     };
+    let unheard = undo_steps(cx);
+    let heard = answer(
+        session(serde_json::json!({
+            "op": "audio_to_midi", "source": source, "mode": "drums"
+        })),
+        cx,
+    )
+    .await;
+    let Response::AudioToMidi {
+        pattern: beat,
+        parts,
+    } = heard
+    else {
+        panic!("{heard:?}");
+    };
+    assert!(!parts.is_empty());
+    assert_eq!(undo_steps(cx), unheard + 1);
+    cx.update(|cx| {
+        let project = AppState::global(cx).project.read(cx).project();
+        let lane = project.pattern(beat).unwrap().lane(parts[0].channel);
+        assert!(!lane.unwrap().notes.is_empty());
+    });
     let track = cx.update(|cx| {
         let project = AppState::global(cx).project.read(cx).project();
         project.playlist.tracks[0].id
@@ -3049,7 +3219,7 @@ async fn chops_and_resamples_reach_the_store(cx: &mut TestAppContext) {
     };
     assert!(path.is_file() && peak > 0.01);
     assert_eq!(replaced.len(), 1);
-    assert_eq!(undo_steps(cx), before + 4);
+    assert_eq!(undo_steps(cx), before + 5);
     cx.update(|cx| {
         let project = AppState::global(cx).project.read(cx).project();
         assert_eq!(project.clip(clip).unwrap().start, studio_core::Tick(38_400));

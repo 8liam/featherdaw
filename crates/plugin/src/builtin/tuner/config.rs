@@ -24,7 +24,3 @@ pub(super) const SMOOTHING: f64 = 0.6;
 pub(super) const SMOOTHING_SPAN: f64 = 0.5;
 /// MIDI keys below this octave number start at -1 (key 0 is C-1).
 pub(super) const OCTAVE_OFFSET: i32 = 1;
-/// Bit offset of the frequency in the packed reading.
-pub(super) const FREQUENCY_SHIFT: u32 = 32;
-/// The packed reading of no pitch.
-pub(super) const NO_READING: u64 = 0;

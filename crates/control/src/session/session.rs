@@ -21,7 +21,7 @@ use super::types::{
 };
 use crate::apply::{Applied, apply, apply_batch};
 use crate::catalog::{check_processors, fill_current_points, query_catalog};
-use crate::chop::{analyze_audio, plan_chop};
+use crate::chop::{analyze_audio, plan_audio_to_midi, plan_chop};
 use crate::command::Command;
 use crate::error::{ControlError, Invalid};
 use crate::hints::explain;
@@ -222,6 +222,12 @@ impl Session {
                 .map_err(|error| explain(&self.project, error)),
             SessionCommand::ChopAudio(spec) => {
                 let applied = plan_chop(&self.project, &spec)
+                    .and_then(|plan| plan.apply(&mut self.project))
+                    .map_err(|error| explain(&self.project, error))?;
+                Ok(self.record(applied))
+            }
+            SessionCommand::AudioToMidi(spec) => {
+                let applied = plan_audio_to_midi(&self.project, &spec)
                     .and_then(|plan| plan.apply(&mut self.project))
                     .map_err(|error| explain(&self.project, error))?;
                 Ok(self.record(applied))

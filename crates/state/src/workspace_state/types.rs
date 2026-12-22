@@ -56,6 +56,9 @@ pub struct WorkspaceState {
     /// Global controller links from the settings; project links on the
     /// same control override them.
     pub global_links: Vec<studio_core::ControllerLink>,
+    /// The launch slot (track and scene) the next MIDI key presses from then
+    /// on, after "Learn MIDI key".
+    pub launch_learn: Option<(studio_core::PlaylistTrackId, u8)>,
     /// Notes played on MIDI inputs, for "Dump score log to selected pattern".
     pub score_log: studio_project::midi::ScoreLog,
     /// The file the audio editor was last asked to open.

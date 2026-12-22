@@ -32,6 +32,7 @@ impl RenderOnce for Knob {
             default: self.default_value,
             step: self.step,
             tab_stop: self.tab_stop,
+            page_wheel: self.page_wheel,
             change: self.on_change,
             commit: self.on_commit,
         };

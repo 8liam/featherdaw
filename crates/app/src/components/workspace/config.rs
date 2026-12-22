@@ -2,11 +2,11 @@
 
 use std::time::Duration;
 
-use studio_control::TailSpec;
+use studio_control::{MidiModeSpec, ScaleSpec, TailSpec};
 use studio_core::PanelKind;
 use studio_engine::LevelMode;
 
-use super::types::ExportFormat;
+use super::types::{ExportFormat, MidiPlayOn};
 
 /// Key context of the root view.
 pub(super) const KEY_CONTEXT: &str = "Workspace";
@@ -20,17 +20,19 @@ pub(super) const BROWSER_MIN_WIDTH: f32 = 180.0;
 pub(super) const BROWSER_MAX_WIDTH: f32 = 520.0;
 
 /// The floating panels, back to front in a new window.
-pub(super) const FLOATING: [PanelKind; 5] = [
+pub(super) const FLOATING: [PanelKind; 6] = [
     PanelKind::PitchEditor,
     PanelKind::AudioEditor,
+    PanelKind::Performance,
     PanelKind::Mixer,
     PanelKind::PianoRoll,
     PanelKind::ChannelRack,
 ];
 /// Every panel, those a floating panel can cover last.
-pub(super) const PANELS: [PanelKind; 7] = [
+pub(super) const PANELS: [PanelKind; 8] = [
     PanelKind::PitchEditor,
     PanelKind::AudioEditor,
+    PanelKind::Performance,
     PanelKind::Mixer,
     PanelKind::PianoRoll,
     PanelKind::ChannelRack,
@@ -38,14 +40,16 @@ pub(super) const PANELS: [PanelKind; 7] = [
     PanelKind::Browser,
 ];
 /// Order Tab walks through.
-pub(super) const CYCLE: [PanelKind; 4] = [
+pub(super) const CYCLE: [PanelKind; 5] = [
     PanelKind::Playlist,
     PanelKind::ChannelRack,
     PanelKind::PianoRoll,
     PanelKind::Mixer,
+    PanelKind::Performance,
 ];
 
 pub(super) const CHANNEL_RACK_TITLE: &str = "Channel rack";
+pub(super) const PERFORMANCE_TITLE: &str = "Performance";
 
 /// Project file extension.
 pub(super) const PROJECT_EXTENSION: &str = "osp";
@@ -120,6 +124,89 @@ pub(super) const CONSOLIDATE_UNSAVED: &str =
 pub(super) const RESAMPLE_UNSAVED: &str = "Save the project first: the audio goes next to it.";
 pub(super) const RESAMPLE_FAILED: &str = "Resample failed";
 pub(super) const CONSOLIDATE_FAILED: &str = "Consolidate failed";
+pub(super) const MIDI_TITLE: &str = "Convert to MIDI";
+pub(super) const MIDI_START: &str = "Convert";
+pub(super) const MIDI_FAILED: &str = "Convert to MIDI failed";
+pub(super) const MIDI_DONE: &str = "Notes written";
+pub(super) const MIDI_MODE: &str = "Audio holds";
+pub(super) const MIDI_GRID: &str = "Quantize";
+pub(super) const MIDI_MIN_NOTE: &str = "Shortest note";
+pub(super) const MIDI_VOICE_COUNT: &str = "Notes per chord, at most";
+pub(super) const MIDI_SENSITIVITY: &str = "Sensitivity";
+pub(super) const MIDI_SCALE: &str = "Snap to scale";
+pub(super) const MIDI_ROOT: &str = "Root";
+pub(super) const MIDI_PLAY_ON: &str = "Play on";
+pub(super) const MIDI_BENDS: &str = "Keep slides and vibrato as note bends";
+pub(super) const MIDI_CURRENT_PATTERN: &str = "Add to the current pattern";
+/// Conversion modes and their labels, in the order shown.
+pub(super) const MIDI_MODES: [(MidiModeSpec, &str); 3] = [
+    (MidiModeSpec::Melodic, "Melody"),
+    (MidiModeSpec::Chords, "Chords"),
+    (MidiModeSpec::Drums, "Drums"),
+];
+/// Quantize grids in ticks and their labels; `None` is steps for drums and
+/// off for the rest.
+pub(super) const MIDI_GRIDS: [(Option<u64>, &str); 5] = [
+    (None, "Auto"),
+    (Some(0), "Off"),
+    (Some(12), "1/32"),
+    (Some(24), "1/16"),
+    (Some(48), "1/8"),
+];
+/// Shortest notes kept and their labels; `None` is the default.
+pub(super) const MIDI_MIN_NOTES: [(Option<f64>, &str); 4] = [
+    (Some(30.0), "30 ms"),
+    (None, "60 ms"),
+    (Some(120.0), "120 ms"),
+    (Some(250.0), "250 ms"),
+];
+/// Chord sizes and their labels; `None` is the default.
+pub(super) const MIDI_VOICES: [(Option<u8>, &str); 5] = [
+    (Some(2), "2"),
+    (Some(3), "3"),
+    (None, "4"),
+    (Some(6), "6"),
+    (Some(8), "8"),
+];
+/// Onset sensitivities and their labels; `None` is the default.
+pub(super) const MIDI_SENSITIVITIES: [(Option<f32>, &str); 3] =
+    [(Some(0.2), "Low"), (None, "Normal"), (Some(0.8), "High")];
+/// Scales to snap to and their labels.
+pub(super) const MIDI_SCALES: [(Option<ScaleSpec>, &str); 7] = [
+    (None, "Off"),
+    (Some(ScaleSpec::Major), "Major"),
+    (Some(ScaleSpec::Minor), "Minor"),
+    (Some(ScaleSpec::Dorian), "Dorian"),
+    (Some(ScaleSpec::PentatonicMajor), "Pentatonic major"),
+    (Some(ScaleSpec::PentatonicMinor), "Pentatonic minor"),
+    (Some(ScaleSpec::HarmonicMinor), "Harmonic minor"),
+];
+/// Scale roots and their names.
+pub(super) const MIDI_ROOTS: [(u8, &str); 12] = [
+    (0, "C"),
+    (1, "C#"),
+    (2, "D"),
+    (3, "D#"),
+    (4, "E"),
+    (5, "F"),
+    (6, "F#"),
+    (7, "G"),
+    (8, "G#"),
+    (9, "A"),
+    (10, "A#"),
+    (11, "B"),
+];
+/// What can play a melody or chords.
+pub(super) const MIDI_TARGETS: [(MidiPlayOn, &str); 2] = [
+    (MidiPlayOn::New, "New synth"),
+    (MidiPlayOn::Selected, "Selected channel"),
+];
+/// What can play drums.
+pub(super) const MIDI_DRUM_TARGETS: [(MidiPlayOn, &str); 3] = [
+    (MidiPlayOn::Rack, "Kick, snare and hat channels"),
+    (MidiPlayOn::New, "New Drum Synth"),
+    (MidiPlayOn::Selected, "Selected channel"),
+];
 pub(super) const EXPORT_FORMAT: &str = "Format";
 pub(super) const EXPORT_TAIL: &str = "Tail";
 pub(super) const EXPORT_LOOP_ONLY: &str = "Loop region only";

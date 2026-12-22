@@ -90,6 +90,9 @@ fn a_row_shares_its_band_and_name_lines() {
         control(Widget::Knob, "Velocity brightness"),
     ];
     assert_eq!(RowLines::of(&long, CELL_WIDTH).names, NAME_LINES);
+    // Wide letters wrap this at 68 pixels in the app's font.
+    let close = [control(Widget::Knob, "Low damping")];
+    assert_eq!(RowLines::of(&close, CELL_WIDTH).names, NAME_LINES);
 }
 
 mod builtins {

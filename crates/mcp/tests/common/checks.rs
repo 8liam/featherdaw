@@ -44,6 +44,14 @@ pub fn sampler_channel_params(client: &mut Client, sandbox: &Sandbox) {
         entry["source"]["processor"], "openstudio.sampler",
         "{entry}"
     );
+    // The instrument channel still takes another file, and keeps the change.
+    let snare = sandbox.write_tone("Param Snare.wav", 180.0, 0.2, 10.0);
+    let setting = |path: &std::path::Path| json!({"channel": channel, "setting": {"setting": "sample", "value": path}});
+    client.call("set_channel", setting(&snare));
+    let params = client.call("get_processor_params", json!({"owner": owner}));
+    assert_eq!(param(&params, "Reverse")["value"], 1.0, "{params}");
+    let missing = client.try_call("set_channel", setting(&sandbox.path("nowhere.wav")));
+    assert!(missing.is_err(), "{missing:?}");
 }
 
 /// Choice parameters list their labels and take one by name, any case.

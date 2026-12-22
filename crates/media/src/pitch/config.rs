@@ -23,6 +23,12 @@ pub(super) const MIN_RUN_SECONDS: f64 = 0.045;
 pub const MIN_NOTE_SECONDS: f64 = 0.03;
 /// Notes shorter than this join the note beside them while detecting.
 pub(super) const MERGE_SECONDS: f64 = 0.06;
+/// A last step up to this long may be a note's release rather than a note.
+pub(super) const RELEASE_SECONDS: f64 = 0.2;
+/// It is one when its pitch is lower and the level of its last quarter is
+/// under this share of its first: the voice sags as it fades out, where a
+/// sung step holds its level until it stops.
+pub(super) const RELEASE_FADE: f32 = 0.5;
 /// Cost of changing the note, in semitones held for a second. Vibrato and
 /// scoops cost less than two changes, so they stay in one note.
 pub(super) const CHANGE_COST: f64 = 0.06;

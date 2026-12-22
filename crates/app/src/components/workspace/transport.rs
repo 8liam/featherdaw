@@ -224,6 +224,8 @@ impl Workspace {
             TogglePianoRoll => |this, window, cx| this.toggle_panel(PanelKind::PianoRoll, window, cx),
             ToggleMixer => |this, window, cx| this.toggle_panel(PanelKind::Mixer, window, cx),
             ToggleBrowser => |this, window, cx| this.toggle_panel(PanelKind::Browser, window, cx),
+            TogglePerformance =>
+                |this, window, cx| this.toggle_panel(PanelKind::Performance, window, cx),
             MaximizePlaylist => |this, window, cx| this.maximize_playlist(window, cx),
             CloseFocusedPanel => |this, window, cx| this.close_focused(window, cx),
             CloseAllPanels => |this, window, cx| this.close_all(window, cx),
@@ -285,6 +287,9 @@ impl Workspace {
             }))
             .on_action(cx.listener(|this, action: &ConsolidateClips, window, cx| {
                 this.consolidate(action.clips.clone(), window, cx);
+            }))
+            .on_action(cx.listener(|this, action: &ConvertToMidi, window, cx| {
+                this.convert_to_midi(action.clip, window, cx);
             }))
             .on_action(cx.listener(|this, action: &ResampleToAudio, window, cx| {
                 this.resample(action, window, cx);

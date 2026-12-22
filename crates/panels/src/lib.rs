@@ -1,4 +1,5 @@
-//! Toolbar, hint bar, browser, channel rack, mixer and parameter editor.
+//! Toolbar, hint bar, browser, channel rack, mixer, launch grid and parameter
+//! editor.
 
 mod automation_menu;
 pub mod browser;
@@ -8,6 +9,7 @@ pub mod hint_bar;
 pub mod link_dialog;
 pub mod mixer;
 pub mod param_editor;
+pub mod performance;
 mod plugin_menu;
 pub mod plugin_picker;
 mod plugin_sandbox;
@@ -21,6 +23,7 @@ pub use channel_rack::{ChannelRack, ChannelRackHeader};
 pub use hint_bar::HintBar;
 pub use mixer::{Mixer, MixerHeader};
 pub use param_editor::ParamEditor;
+pub use performance::{Performance, PerformanceHeader};
 pub use toolbar::Toolbar;
 
 /// Bindings of every panel.

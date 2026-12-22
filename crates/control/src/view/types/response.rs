@@ -14,7 +14,7 @@ use super::detail::*;
 use super::snapshot::{ClipSummary, ProjectInfo, Snapshot};
 use super::stats::PatternStatsView;
 use super::ui::UiView;
-use crate::chop::{AudioAnalysisView, ChopSliceView};
+use crate::chop::{AudioAnalysisView, ChopSliceView, MidiPartView};
 use crate::model::TemplateView;
 
 /// The result of a command, query or session request. Every id the request
@@ -64,6 +64,14 @@ pub enum Response {
         /// Tempo of the grid, for beat slicing.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         bpm: Option<f64>,
+    },
+    /// Audio was turned into notes.
+    AudioToMidi {
+        /// Pattern id.
+        #[schemars(with = "u32")]
+        pattern: PatternId,
+        /// Notes written, per channel and drum.
+        parts: Vec<MidiPartView>,
     },
     /// A chop pattern was written.
     ChopsWritten {
@@ -245,6 +253,9 @@ pub enum Response {
         correlation: f32,
         /// Share of the output that is side rather than mid, 0 to 1.
         width: f32,
+        /// Gain meters the effect names itself, as its editor draws them.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        gains: Vec<GainMeterView>,
     },
     /// An audio file was edited and written, and placed when asked.
     AudioFileEdited {

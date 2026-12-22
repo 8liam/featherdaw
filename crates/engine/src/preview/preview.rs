@@ -35,6 +35,7 @@ impl Preview {
             VoiceStart {
                 buffer: request.buffer,
                 origin: VoiceOrigin::Preview,
+                owner: None,
                 channel: 0,
                 key: 0,
                 position: 0.0,

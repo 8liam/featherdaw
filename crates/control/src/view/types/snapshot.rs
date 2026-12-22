@@ -9,8 +9,8 @@ use studio_core::{
 
 use crate::command::{ControllerLinkSpec, LfoSpec, MonitorModeSpec, PointSpec};
 use crate::model::{
-    AutomationTargetSpec, ClipStretchSpec, FadeCurveSpec, MpeModeSpec, StretchModeSpec,
-    TrackModeSpec,
+    AutomationTargetSpec, ClipStretchSpec, FadeCurveSpec, MpeModeSpec, PerformanceView,
+    StretchModeSpec, TrackModeSpec,
 };
 
 /// Song settings and item counts.
@@ -90,6 +90,9 @@ pub struct Snapshot {
     /// take with select_take.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub takes: Vec<TakeGroupView>,
+    /// Performance mode; left out when nothing in it was ever set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub performance: Option<PerformanceView>,
 }
 
 /// The passes of one loop recording, one of them active.

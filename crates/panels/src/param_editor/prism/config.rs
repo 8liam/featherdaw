@@ -111,6 +111,8 @@ pub(super) const PREVIOUS_ID: &str = "prism-preset-previous";
 pub(super) const NEXT_ID: &str = "prism-preset-next";
 pub(super) const PAGE_ID: &str = "prism-page-body";
 pub(super) const SOURCE_BODY_ID: &str = "prism-source-body";
+/// Values under knobs, followed by the knob's label.
+pub(super) const VALUE_ID: &str = "prism-value";
 pub(super) const UNISON_ROW_ID: &str = "prism-unison";
 /// Segment ids are the parameter id times this, plus the choice.
 pub(super) const SEGMENT_STRIDE: usize = 64;

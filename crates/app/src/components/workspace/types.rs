@@ -7,10 +7,11 @@ use std::time::Instant;
 use gpui::component::dialog::DialogId;
 use gpui::component::resizable::ResizableState;
 use gpui::{Entity, FocusHandle, Subscription};
+use studio_control::{MidiModeSpec, ScaleSpec};
 use studio_core::PanelKind;
 use studio_editors::{AudioEditor, PianoRoll, PitchEditor, Playlist};
 use studio_engine::EngineError;
-use studio_panels::{Browser, ChannelRack, Mixer, Toolbar};
+use studio_panels::{Browser, ChannelRack, Mixer, Performance, Toolbar};
 use studio_project::{AppSettings, BuiltinTemplate};
 use studio_state::PanelVisibility;
 use studio_ui::FloatingPanel;
@@ -75,6 +76,7 @@ pub(crate) struct Workspace {
     pub(super) piano_roll: Entity<PianoRoll>,
     pub(super) mixer: Entity<Mixer>,
     pub(super) audio_editor: Entity<AudioEditor>,
+    pub(super) performance: Entity<Performance>,
     pub(super) pitch_editor: Entity<PitchEditor>,
     pub(super) floating: Vec<Floating>,
     /// Holds the playlist and its title bar.
@@ -119,6 +121,72 @@ pub(crate) enum ExportFormat {
     Mp3,
     /// Ogg Vorbis.
     Ogg,
+}
+
+/// What plays the notes of a conversion to MIDI.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) enum MidiPlayOn {
+    /// The rack's kick, snare and hat channels; a new channel when the notes
+    /// are not drums.
+    #[default]
+    Rack,
+    /// A new synth or Drum Synth channel.
+    New,
+    /// The selected channel.
+    Selected,
+}
+
+impl MidiPlayOn {
+    /// The choice as the dialog shows it for `mode`.
+    pub(super) fn shown(self, mode: MidiModeSpec) -> Self {
+        match self {
+            Self::Rack if mode != MidiModeSpec::Drums => Self::New,
+            shown => shown,
+        }
+    }
+}
+
+/// What the Convert to MIDI dialog chose. `None` is the default of
+/// [`studio_control::AudioToMidiSpec`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct MidiChoice {
+    /// What the audio holds.
+    pub(crate) mode: MidiModeSpec,
+    /// Quantize grid in ticks.
+    pub(crate) grid: Option<u64>,
+    /// Shortest note kept.
+    pub(crate) min_note_ms: Option<f64>,
+    /// Keep slides and vibrato.
+    pub(crate) bends: bool,
+    /// Most notes in a chord.
+    pub(crate) voices: Option<u8>,
+    /// How faint an onset counts.
+    pub(crate) sensitivity: Option<f32>,
+    /// Scale that keys snap to.
+    pub(crate) scale: Option<ScaleSpec>,
+    /// Root of the scale, 0 (C) to 11.
+    pub(crate) root: u8,
+    /// What plays the notes.
+    pub(crate) play_on: MidiPlayOn,
+    /// Add to the current pattern instead of a new one.
+    pub(crate) current_pattern: bool,
+}
+
+impl Default for MidiChoice {
+    fn default() -> Self {
+        Self {
+            mode: MidiModeSpec::Melodic,
+            grid: None,
+            min_note_ms: None,
+            bends: false,
+            voices: None,
+            sensitivity: None,
+            scale: None,
+            root: 0,
+            play_on: MidiPlayOn::default(),
+            current_pattern: false,
+        }
+    }
 }
 
 /// What the export dialog chose.

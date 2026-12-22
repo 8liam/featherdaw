@@ -120,6 +120,7 @@ pub fn song(channels: u32, seed: u64) -> RenderSong {
         // A stretched, pitched copy with fades, as clip settings make.
         clip_buffers: vec![sample(30_000)],
         controllers: Vec::new(),
+        performance: Default::default(),
         curves: Vec::new(),
     }
 }

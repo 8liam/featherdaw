@@ -2884,6 +2884,64 @@ fn an_instrument_channel_can_start_from_a_factory_preset() {
 }
 
 #[test]
+fn launch_slots_and_performance_mode_are_edits() {
+    use crate::model::{
+        LaunchContentSpec, LaunchContentView, LaunchModeSpec, LaunchQuantizeSpec, PerformanceView,
+    };
+    let mut project = Project::new_default();
+    let track = project.playlist.tracks[0].id;
+    let pattern = project.patterns[0].id;
+    let view = |project: &Project| -> Option<PerformanceView> {
+        let Response::Snapshot(view) = snapshot(project) else {
+            panic!("no snapshot");
+        };
+        view.performance
+    };
+    assert_eq!(view(&project), None);
+    let set = |scene, content| Command::SetLaunchSlot {
+        track,
+        scene,
+        content,
+        mode: Some(LaunchModeSpec::Toggle),
+        key: Some(40),
+    };
+    let loop_pattern = |length| {
+        Some(LaunchContentSpec::Pattern {
+            pattern,
+            length: Some(Tick(length)),
+        })
+    };
+    apply(&mut project, set(1, loop_pattern(192))).unwrap();
+    apply(
+        &mut project,
+        Command::SetPerformanceMode {
+            enabled: Some(true),
+            quantize: None,
+        },
+    )
+    .unwrap();
+    let shown = view(&project).unwrap();
+    assert!(shown.enabled);
+    assert_eq!(shown.quantize, LaunchQuantizeSpec::Bar);
+    assert_eq!(shown.slots.len(), 1);
+    assert_eq!(shown.slots[0].mode, LaunchModeSpec::Toggle);
+    assert_eq!(shown.slots[0].key, Some(40));
+    let length = Some(Tick(192));
+    let content = LaunchContentView::Pattern { pattern, length };
+    assert_eq!(shown.slots[0].content, content);
+
+    for (bad, expected) in [
+        (set(8, loop_pattern(192)), "scenes are 0 to 7"),
+        (set(0, loop_pattern(0)), "at least one tick"),
+    ] {
+        let error = apply(&mut project, bad).unwrap_err().to_string();
+        assert!(error.contains(expected), "{error}");
+    }
+    apply(&mut project, set(1, None)).unwrap();
+    assert!(view(&project).unwrap().slots.is_empty());
+}
+
+#[test]
 fn an_instrument_channel_forwards_its_notes_to_a_mixer_track() {
     let mut project = Project::new_default();
     let added = run(
@@ -3196,5 +3254,34 @@ fn plugin_sandbox_is_set_undone_and_refused_for_built_ins() {
     assert!(matches!(
         refused,
         crate::error::ControlError::Invalid(crate::error::Invalid::NotHosted(_))
+    ));
+}
+
+#[test]
+fn a_sampler_or_grain_instrument_takes_a_new_file() {
+    use studio_plugin::builtin::{GRAIN_ID, SAMPLER_ID, sample_file};
+    let dir = tempfile::tempdir().unwrap();
+    let wav = dir.path().join("Snare.wav");
+    std::fs::write(&wav, []).unwrap();
+    for id in [SAMPLER_ID, GRAIN_ID] {
+        let mut project = Project::new_default();
+        let channel = add_kit_channel(&mut project, id);
+        let set = |project: &mut Project, path: &std::path::Path| {
+            let setting = ChannelSetting::Sample(path.to_path_buf());
+            apply(project, Command::SetChannel { channel, setting })
+        };
+        set(&mut project, &wav).unwrap();
+        let config = project
+            .processor(studio_core::ProcessorKey::Channel(channel))
+            .unwrap();
+        assert_eq!(sample_file(&config.state.blob).as_ref(), Some(&wav), "{id}");
+        assert!(set(&mut project, &dir.path().join("none.wav")).is_err());
+    }
+    let mut project = Project::new_default();
+    let channel = add_kit_channel(&mut project, studio_plugin::builtin::DRUMS_ID);
+    let setting = ChannelSetting::Sample(wav);
+    assert!(matches!(
+        apply(&mut project, Command::SetChannel { channel, setting }),
+        Err(ControlError::Invalid(Invalid::NotASampler))
     ));
 }

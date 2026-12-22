@@ -42,6 +42,8 @@ pub(super) mod labels {
     pub const SET_MARKER: &str = "Change marker";
     pub const DELETE_MARKER: &str = "Delete marker";
     pub const SET_LOOP_REGION: &str = "Change time selection";
+    pub const SET_LAUNCH_SLOT: &str = "Change launch slot";
+    pub const SET_PERFORMANCE: &str = "Change performance mode";
     pub const SET_MIXER_TRACK: &str = "Change mixer";
     pub const SET_MIXER_SEND: &str = "Change sends";
     pub const ADD_EFFECT: &str = "Add effect";

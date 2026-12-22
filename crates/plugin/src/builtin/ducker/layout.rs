@@ -6,8 +6,8 @@ use super::config::*;
 use super::curve::DuckCurve;
 use super::ducker::point_id;
 use crate::layout::{
-    CurvePoints, LayoutSpec, LayoutWidth, SectionSpec, ValueOf, curve, gain_meters, param,
-    point_curve,
+    CurvePoints, LayoutSpec, LayoutWidth, MeterSet, SectionSpec, ValueOf, curve, gain_meters,
+    meters, param, point_curve,
 };
 use crate::param::ParamId;
 
@@ -63,7 +63,11 @@ pub(in crate::builtin) fn layout() -> LayoutSpec {
             "Main",
             vec![
                 SectionSpec::new("Curve")
-                    .row([curve(duck_curve), gain_meters(METER_LABELS.len())])
+                    .row([
+                        curve(duck_curve),
+                        gain_meters(METER_LABELS.len()),
+                        meters(MeterSet::LEVELS),
+                    ])
                     .params([SHAPE_NAME, RATE_NAME, DEPTH_NAME, TENSION_NAME]),
                 SectionSpec::new("Trigger")
                     .row([

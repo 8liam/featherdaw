@@ -94,6 +94,9 @@ pub struct RenderSong {
     /// Internal controllers, at most `MAX_PEAK_CONTROLLERS`. They play in
     /// every mode, whether or not the song is playing.
     pub controllers: Vec<RenderController>,
+    /// Launch grid. While enabled it plays instead of `clips`, `patterns`
+    /// and `automation`.
+    pub performance: super::launch::RenderPerformance,
     /// Expression curves of notes, sorted by key.
     pub curves: Vec<RenderCurve>,
 }
@@ -593,6 +596,26 @@ pub enum EngineCommand {
         /// Linear gain.
         level: f32,
     },
+    /// Press a slot or scene. Starts a stopped transport. Ignored unless
+    /// performance mode is on.
+    Launch {
+        /// What to press.
+        target: super::launch::LaunchTarget,
+        /// When it takes effect. `None` uses the project's setting.
+        quantize: Option<crate::project::LaunchQuantize>,
+    },
+    /// Let go of a slot or scene. Only gate slots react, at once.
+    ReleaseLaunch {
+        /// What to let go of.
+        target: super::launch::LaunchTarget,
+    },
+    /// Stop launched clips.
+    StopLaunches {
+        /// The track to stop, or `None` for all.
+        track: Option<crate::ids::PlaylistTrackId>,
+        /// When it takes effect. `None` uses the project's setting.
+        quantize: Option<crate::project::LaunchQuantize>,
+    },
     /// Start an audition note.
     NoteOn {
         /// Channel index.
@@ -749,6 +772,8 @@ pub struct EngineState {
     pub loudness: Option<f32>,
     /// Peak level per channel.
     pub channel_activity: [f32; MAX_CHANNELS],
+    /// Launched clips in performance mode.
+    pub launch: super::launch::LaunchState,
 }
 
 impl Default for EngineState {
@@ -767,6 +792,7 @@ impl Default for EngineState {
             rms: [StereoPeak::default(); MAX_MIXER_TRACKS],
             loudness: None,
             channel_activity: [0.0; MAX_CHANNELS],
+            launch: Default::default(),
         }
     }
 }

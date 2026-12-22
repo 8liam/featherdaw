@@ -11,6 +11,7 @@ mod pitch_corrector;
 mod tests;
 
 pub use config::PITCH_CORRECTOR_ID;
+pub(super) use config::SCALES;
 
 pub mod params {
     //! Parameter ids and the scale rule of the pitch corrector, for its

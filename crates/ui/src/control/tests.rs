@@ -2,9 +2,9 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use gpui::{
-    Context, FocusHandle, InteractiveElement as _, IntoElement, KeyBinding, ParentElement as _,
-    Render, Role, StatefulInteractiveElement as _, Styled as _, TestAppContext, VisualTestContext,
-    Window, div, px,
+    Context, FocusHandle, InteractiveElement as _, IntoElement, KeyBinding, Modifiers,
+    ParentElement as _, Render, Role, StatefulInteractiveElement as _, Styled as _, TestAppContext,
+    VisualTestContext, Window, div, px,
 };
 
 use super::component::adjusted;
@@ -168,4 +168,75 @@ fn a_value_with_few_settings_moves_a_whole_setting() {
     }
     assert_eq!(adjusted(AdjustValue::Coarse(-1), 0.05, 0.0, 0.0), 0.0);
     assert_eq!(adjusted(AdjustValue::Reset, 0.05, 0.7, 0.0), 0.7);
+}
+
+/// Two values on a page that scrolls, one of which leaves it the wheel.
+struct Page {
+    log: Rc<Log>,
+}
+
+impl Render for Page {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let (scrolled, knob, fader) = (self.log.clone(), self.log.clone(), self.log.clone());
+        div()
+            .on_scroll(move |_, _, _| scrolled.clicks.set(scrolled.clicks.get() + 1))
+            .child(
+                div().debug_selector(|| "knob".into()).size(px(40.0)).child(
+                    Knob::new("knob", self.log.knob.get())
+                        .on_scrolled_page()
+                        .on_commit(move |value, _, _| knob.knob.set(value)),
+                ),
+            )
+            .child(
+                div()
+                    .debug_selector(|| "fader".into())
+                    .size(px(40.0))
+                    .child(
+                        Fader::new("fader", self.log.fader.get())
+                            .on_commit(move |value, _, _| fader.fader.set(value)),
+                    ),
+            )
+    }
+}
+
+#[gpui::test]
+fn the_wheel_scrolls_a_page_past_its_knobs(cx: &mut TestAppContext) {
+    let log = Rc::new(Log::default());
+    cx.update(|cx| {
+        gpui::init(cx);
+        crate::init(cx);
+    });
+    let shared = log.clone();
+    let (_, cx) = cx.add_window_view(|_, _| Page { log: shared });
+    cx.run_until_parked();
+    let wheel = |over: &'static str, modifiers: Modifiers, cx: &mut VisualTestContext| {
+        let bounds = cx.debug_bounds(over).unwrap();
+        cx.simulate_event(gpui::ScrollEvent {
+            position: bounds.origin + gpui::point(px(10.0), px(10.0)),
+            delta: gpui::ScrollDelta::Lines(gpui::point(0.0, 1.0)),
+            modifiers,
+            ..Default::default()
+        });
+        cx.run_until_parked();
+    };
+    let plain = Modifiers::default();
+    wheel("knob", plain, cx);
+    assert_eq!((log.knob.get(), log.clicks.get()), (0.0, 1), "page scrolls");
+    wheel("knob", Modifiers::alt(), cx);
+    assert!(log.knob.get() > 0.0, "a modifier turns the knob");
+    assert_eq!(log.clicks.get(), 1);
+
+    log.knob.set(0.0);
+    cx.update(|window, cx| {
+        window.refresh();
+        window.focus_next(cx);
+    });
+    cx.run_until_parked();
+    wheel("knob", plain, cx);
+    assert!(log.knob.get() > 0.0, "a focused knob turns");
+
+    // A control off a scrolled page keeps the wheel.
+    wheel("fader", plain, cx);
+    assert!(log.fader.get() > 0.0);
+    assert_eq!(log.clicks.get(), 1);
 }

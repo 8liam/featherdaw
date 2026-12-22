@@ -29,7 +29,7 @@ fn hand_written_layouts_resolve_without_issues() {
         let again: Vec<ParamId> = resolve(&spec, params).0.params().collect();
         assert_eq!(placed, again, "{id}");
     }
-    assert_eq!(written, 67);
+    assert_eq!(written, 69);
 }
 
 #[test]
@@ -325,15 +325,13 @@ fn every_effect_has_a_picture_or_live_display() {
         let shown = displays(&layout);
         // The visualizers draw their own live display above the layout.
         let visual = instance.controller.visual_tap().is_some();
-        // Slackline's editor draws the playing curves from this readout.
-        let curves = matches!(
+        // Slackline's editor draws the playing curves from its readout, and
+        // Descant's shows its pitch lanes.
+        let live = matches!(
             instance.controller.readout(),
-            Some(crate::registry::Readout::Slots(_))
+            Some(crate::registry::Readout::Slots(_) | crate::registry::Readout::Harmony(_))
         );
-        assert!(
-            visual || curves || !shown.is_empty(),
-            "{id} shows no picture"
-        );
+        assert!(visual || live || !shown.is_empty(), "{id} shows no picture");
         let wants_meters = shown.iter().any(|d| matches!(d, Display::Meters(_)));
         assert_eq!(
             wants_meters,
@@ -430,13 +428,16 @@ fn the_compressor_meters_report_gain_reduction() {
 }
 
 /// Effects whose in and out meters came after their sound was settled.
-const LEVEL_METERED: [&str; 6] = [
+const LEVEL_METERED: [&str; 9] = [
     super::DELAY_ID,
     super::ROTARY_ID,
     super::TREMOLO_ID,
     super::STUTTER_ID,
     super::SHIFT_ID,
     super::TAPE_ID,
+    super::DUCKER_ID,
+    super::GRIT_ID,
+    super::SLACKLINE_ID,
 ];
 
 #[test]

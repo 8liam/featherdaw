@@ -27,6 +27,8 @@ pub struct ParamEditor {
     pub(crate) visual: Option<Box<super::visual_view::VisualState>>,
     /// The open page and source tab of Prism's own editor.
     pub(crate) prism: super::prism::PrismState,
+    /// The selected band and node drag of Tideline's own editor.
+    pub(crate) tideline: super::tideline::TidelineState,
     /// Slicing settings and the marker under drag, for the Loop Slicer.
     pub(crate) slicer: super::slicer_view::SlicerView,
     /// The shown envelope, grid and drag of Slackline's curve editor.

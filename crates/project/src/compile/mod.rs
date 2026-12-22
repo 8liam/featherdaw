@@ -3,6 +3,7 @@
 mod automation;
 #[allow(clippy::module_inception)]
 pub(crate) mod compile;
+mod performance;
 mod stretch_cache;
 
 pub use automation::{automation_current, automation_position, automation_scale};

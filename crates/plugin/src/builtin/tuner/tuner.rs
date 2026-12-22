@@ -7,11 +7,10 @@
 //! reading clears.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use super::config::*;
 use crate::builtin::dsp::{
-    CENTS_PER_SEMITONE, NOTE_NAMES, PitchDetector, REFERENCE_KEY, SEMITONES_PER_OCTAVE,
+    NOTE_NAMES, PitchCell, PitchDetector, REFERENCE_KEY, SEMITONES_PER_OCTAVE,
 };
 use crate::builtin::effect::{Effect, EffectProcessor, VENDOR};
 use crate::builtin::factory::apply_params;
@@ -20,8 +19,7 @@ use crate::error::PluginError;
 use crate::param::{ParamCurve, ParamDescriptor, ParamUnit};
 use crate::processor::TransportInfo;
 use crate::registry::{
-    Controller, PitchReading, ProcessorFactory, ProcessorInfo, ProcessorInstance, ProcessorKind,
-    Readout,
+    Controller, ProcessorFactory, ProcessorInfo, ProcessorInstance, ProcessorKind, Readout,
 };
 use crate::state::{ProcessorId, ProcessorState};
 
@@ -67,7 +65,7 @@ impl ProcessorFactory for TunerFactory {
 
     fn create(&self, state: &ProcessorState) -> Result<ProcessorInstance, PluginError> {
         let params = params();
-        let reading = Arc::new(AtomicU64::new(NO_READING));
+        let reading = Arc::new(PitchCell::default());
         let mut processor: Box<dyn crate::processor::Processor> =
             Box::new(EffectProcessor::new(Tuner::new(reading.clone())));
         apply_params(processor.as_mut(), &params, state);
@@ -78,30 +76,10 @@ impl ProcessorFactory for TunerFactory {
     }
 }
 
-/// Packs a frequency and a pitch in MIDI keys into one word.
-fn pack(frequency: f32, pitch: f32) -> u64 {
-    u64::from(frequency.to_bits()) << FREQUENCY_SHIFT | u64::from(pitch.to_bits())
-}
-
-/// The reading a packed word holds.
-fn unpack(word: u64) -> Option<PitchReading> {
-    if word == NO_READING {
-        return None;
-    }
-    let frequency = f32::from_bits((word >> FREQUENCY_SHIFT) as u32);
-    let pitch = f32::from_bits(word as u32);
-    let key = pitch.round();
-    Some(PitchReading {
-        frequency,
-        key: key.clamp(0.0, f32::from(u8::MAX)) as u8,
-        cents: (pitch - key) * CENTS_PER_SEMITONE as f32,
-    })
-}
-
 /// Serves the tuner's parameters and its latest reading.
 struct TunerController {
     params: Vec<ParamDescriptor>,
-    reading: Arc<AtomicU64>,
+    reading: Arc<PitchCell>,
 }
 
 impl Controller for TunerController {
@@ -110,7 +88,7 @@ impl Controller for TunerController {
     }
 
     fn readout(&self) -> Option<Readout> {
-        Some(Readout::Pitch(unpack(self.reading.load(Ordering::Relaxed))))
+        Some(Readout::Pitch(self.reading.load()))
     }
 }
 
@@ -121,11 +99,11 @@ struct Tuner {
     pitch: Option<f64>,
     /// Analyses in a row without a pitch.
     misses: u32,
-    reading: Arc<AtomicU64>,
+    reading: Arc<PitchCell>,
 }
 
 impl Tuner {
-    fn new(reading: Arc<AtomicU64>) -> Self {
+    fn new(reading: Arc<PitchCell>) -> Self {
         Self {
             reference: REFERENCE_DEFAULT,
             detector: PitchDetector::default(),
@@ -140,7 +118,7 @@ impl Tuner {
             self.misses = self.misses.saturating_add(1);
             if self.misses >= HOLD_ANALYSES {
                 self.pitch = None;
-                self.reading.store(NO_READING, Ordering::Relaxed);
+                self.reading.clear();
             }
             return;
         };
@@ -156,8 +134,7 @@ impl Tuner {
         self.pitch = Some(pitch);
         let frequency =
             self.reference * 2.0_f64.powf((pitch - REFERENCE_KEY) / SEMITONES_PER_OCTAVE);
-        self.reading
-            .store(pack(frequency as f32, pitch as f32), Ordering::Relaxed);
+        self.reading.store(frequency as f32, pitch as f32);
     }
 }
 
@@ -171,7 +148,7 @@ impl Effect for Tuner {
         self.detector.clear();
         self.pitch = None;
         self.misses = 0;
-        self.reading.store(NO_READING, Ordering::Relaxed);
+        self.reading.clear();
     }
 
     fn set_param(&mut self, id: u32, value: f64) {

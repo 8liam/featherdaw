@@ -70,7 +70,7 @@ This matrix treats [pl-editin](https://www.image-line.com/fl-studio-learning/fl-
 | PL43 | Arrangements dropdown on Playlist title bar (clone, rename, delete, merge) | [pl-arrangements](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/playlist.htm#arrangements) | missing | missing | P2 |
 | PL44 | Clip focus tabs (Audio / Automation / Pattern) bring a type to the top of stacks | [pl-focus](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/playlist.htm#General_Clips) | missing | missing | P2 |
 | PL45 | Middle-click+Right-click -> context tool menu | [pl-toolbar](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/playlist.htm#Playlist_ToolbarIcons) | missing | missing | P2 |
-| PL46 | Performance mode (Ctrl+P) | [pl-editin](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/playlist.htm#EditIn) | missing (Ctrl+P is count-in globally, `crates/app/src/keymap/keymap.rs:17`) | missing | P2 |
+| PL46 | Performance mode (Ctrl+P) | [pl-editin](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/playlist.htm#EditIn) | Shift+F5 opens a launch grid (`crates/panels/src/performance`); Ctrl+P is count-in globally, `crates/app/src/keymap/keymap.rs:17` | partial | P2 |
 
 ### Playlist visual
 

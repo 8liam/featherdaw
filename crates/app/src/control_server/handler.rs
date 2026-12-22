@@ -6,19 +6,23 @@ use std::time::Instant;
 
 use gpui::App;
 use studio_control::{
-    Applied, AudioEditSpec, AudioProbes, BouncePatternSpec, ChopAudioSpec, ConsolidateSpec,
-    ControlError, CrashedPluginView, EngineHealth, GhostNotesView, Library, LiveCommand, PanelSpec,
+    Applied, AudioEditSpec, AudioProbes, AudioToMidiSpec, BouncePatternSpec, ChopAudioSpec,
+    ConsolidateSpec, ControlError, CrashedPluginView, EngineHealth, GhostNotesView, Invalid,
+    LaunchAction, LaunchedTrackView, LaunchesView, Library, LiveCommand, PanelSpec,
     PatternEditorSpec, PitchJob, PitchSpec, PlayModeSpec, PluginsView, ProcessorOwner,
-    PunchModeSpec, PunchSpec, RecordFilterView, RenderSettings, RequestPayload, ResampleSpec,
-    Response, SessionCommand, SessionStatus, StemSettings, ThemeSpec, ThemeView, UiView, WireError,
-    amplitude_db, analyze_audio, apply_batch_probed, apply_probed, check_processors,
-    check_sample_path, edit_audio_file, edit_preset, effect_meters_readout, explain, export_midi,
-    export_package, fill_current_points, hosted_plugin, import_flp, list_templates, new_project,
-    pending_resynthesis, plan_chop, query, query_catalog, query_library, render_wav, save_template,
-    save_user_preset, template_project, unpack_package, visualizer_readout,
+    PunchModeSpec, PunchSpec, QueuedLaunchView, RecordFilterView, RenderSettings, RequestPayload,
+    ResampleSpec, Response, SessionCommand, SessionStatus, StemSettings, ThemeSpec, ThemeView,
+    UiView, WireError, amplitude_db, analyze_audio, apply_batch_probed, apply_probed,
+    check_processors, check_sample_path, edit_audio_file, edit_preset, effect_meters_readout,
+    explain, export_midi, export_package, fill_current_points, hosted_plugin, import_flp,
+    list_templates, new_project, pending_resynthesis, plan_chop, query, query_catalog,
+    query_library, render_wav, save_template, save_user_preset, template_project, unpack_package,
+    visualizer_readout,
 };
+use studio_core::audio::LaunchTarget;
 use studio_core::{
-    EditError, EngineCommand, PanelKind, PlayMode, ProcessorKey, Project, ThemeChoice, Tick,
+    EditError, EngineCommand, LaunchQuantize, MAX_LAUNCH_SCENES, PanelKind, PlayMode,
+    PlaylistTrackId, ProcessorKey, Project, ThemeChoice, Tick,
 };
 use studio_library::LibraryConfig;
 use studio_media::pitch::clip_voice;
@@ -26,13 +30,13 @@ use studio_plugin::Registry;
 use studio_project::{ProcessorHost, user_templates_dir};
 use studio_state::steps::PatternEditTarget;
 use studio_state::{
-    AppState, COUNT_IN_BARS_RANGE, PitchSource, Punch, RecordFilter, ScoreDumpError,
+    AppState, COUNT_IN_BARS_RANGE, EngineBridge, PitchSource, Punch, RecordFilter, ScoreDumpError,
 };
 
 use super::config::{
     COUNT_IN_OUT_OF_RANGE, EMPTY_PUNCH, ENGINE_RUNNING_WITHIN, HINT_PREFIX, KEY_OUT_OF_RANGE,
-    MAX_MIDI_KEY, NO_EDITOR, NO_SCORE_CHANNEL, NOTHING_RECORDED, OFFSET_OUT_OF_RANGE, PANEL_ORDER,
-    REDO_HINT_PREFIX, TASK_DROPPED, UNDO_HINT_PREFIX, UNSAVED,
+    MAX_MIDI_KEY, NO_EDITOR, NO_SCORE_CHANNEL, NOT_LAUNCHED, NOTHING_RECORDED, OFFSET_OUT_OF_RANGE,
+    PANEL_ORDER, PERFORMANCE_OFF, REDO_HINT_PREFIX, TASK_DROPPED, UNDO_HINT_PREFIX, UNSAVED,
 };
 use super::server::wire;
 use super::types::{Change, Handled, Reply};
@@ -247,6 +251,7 @@ fn session(command: SessionCommand, cx: &mut App) -> Handled {
                 cx.spawn(async move |_| task.await.map(Response::AudioAnalyzed).map_err(wire)),
             )
         }
+        SessionCommand::AudioToMidi(spec) => audio_to_midi(spec, cx),
         SessionCommand::ChopAudio(spec) => chop_audio(spec, cx),
         SessionCommand::EditAudioFile(spec) => edit_audio(spec, cx),
         SessionCommand::EditPitch { spec } => edit_pitch(spec, cx),
@@ -518,6 +523,15 @@ fn chop_audio(spec: ChopAudioSpec, cx: &mut App) -> Handled {
     }))
 }
 
+/// Finds the notes on a background thread, then writes them as one undo step.
+fn audio_to_midi(spec: AudioToMidiSpec, cx: &mut App) -> Handled {
+    let task = crate::audio_to_midi::plan(spec, cx);
+    Handled::Later(cx.spawn(async move |cx| {
+        let plan = task.await.map_err(wire)?;
+        cx.update(|cx| commit(|project| plan.apply(project), cx))
+    }))
+}
+
 /// Writes the edited file on a background thread, then places it or points a
 /// clip or channel at it through the project store as one undo step when
 /// asked. A new file is removed again if that fails.
@@ -639,12 +653,94 @@ fn describe_ui(cx: &mut App) -> Response {
             choice: ThemeSpec::from(theme.choice),
             shown: ThemeSpec::from(theme.shown),
         },
+        performance: project
+            .performance
+            .enabled
+            .then(|| launches(app.engine.read(cx))),
         ghost_notes: GhostNotesView {
             show: workspace.ghost_notes.show,
             hidden_channels: workspace.ghost_notes.hidden.iter().copied().collect(),
         },
         plugins: plugins_view(app.engine.read(cx).processors()),
     })
+}
+
+/// What performance mode plays and has queued.
+fn launches(bridge: &EngineBridge) -> LaunchesView {
+    let lanes = bridge.state().launch.lanes.iter().flatten();
+    let mut tracks: Vec<_> = lanes
+        .map(|lane| LaunchedTrackView {
+            track: lane.track,
+            scene: lane.playing.map(|playing| playing.scene),
+            queued: lane.queued.map(|queued| QueuedLaunchView {
+                scene: queued.scene,
+                at: queued.at,
+            }),
+        })
+        .collect();
+    tracks.sort_unstable_by_key(|lane| lane.track);
+    LaunchesView {
+        recording: bridge.recording_launches(),
+        tracks,
+    }
+}
+
+/// Presses, releases, stops or records launch slots.
+fn launch(
+    action: LaunchAction,
+    track: Option<PlaylistTrackId>,
+    scene: Option<u8>,
+    quantize: Option<LaunchQuantize>,
+    cx: &mut App,
+) -> Reply {
+    let app = AppState::global(cx);
+    let engine = app.engine.clone();
+    let project = app.project.read(cx).project();
+    // A take that ran when the mode was turned off can still be ended.
+    if !project.performance.enabled && action != LaunchAction::EndRecord {
+        return Err(PERFORMANCE_OFF.into());
+    }
+    if let Some(track) = track
+        && project.track(track).is_none()
+    {
+        return Err(wire(explain(
+            project,
+            EditError::TrackNotFound(track).into(),
+        )));
+    }
+    let target = || {
+        let scene = scene.ok_or_else(|| wire(Invalid::NoScene.into()))?;
+        if scene >= MAX_LAUNCH_SCENES {
+            return Err(wire(Invalid::Scene(scene).into()));
+        }
+        Ok(match track {
+            Some(track) => LaunchTarget::Slot { track, scene },
+            None => LaunchTarget::Scene(scene),
+        })
+    };
+    match action {
+        LaunchAction::Press => {
+            let target = target()?;
+            if !engine.update(cx, |bridge, cx| bridge.launch(target, quantize, cx)) {
+                return Err(NOT_LAUNCHED.into());
+            }
+        }
+        LaunchAction::Release => {
+            let target = target()?;
+            engine.update(cx, |bridge, _| bridge.release_launch(target));
+        }
+        LaunchAction::Stop => {
+            engine.update(cx, |bridge, _| bridge.stop_launches(track, quantize));
+        }
+        LaunchAction::Record => {
+            engine.update(cx, |bridge, cx| bridge.record_launches(true, cx));
+        }
+        LaunchAction::EndRecord => {
+            let clips = engine.update(cx, |bridge, cx| bridge.record_launches(false, cx));
+            return Ok(Response::ClipsPlaced { clips });
+        }
+    }
+    Ok(Response::Done)
 }
 
 fn plugins_view(host: &ProcessorHost) -> PluginsView {
@@ -737,6 +833,12 @@ fn live(command: LiveCommand, cx: &mut App) -> Reply {
                 .ok_or(WireError::from(NO_EDITOR))?;
         }
         LiveCommand::DescribeUi => return Ok(describe_ui(cx)),
+        LiveCommand::Launch {
+            action,
+            track,
+            scene,
+            quantize,
+        } => return launch(action, track, scene, quantize.map(Into::into), cx),
         LiveCommand::ReadVisualizer { slot, bands } => {
             let tap = app
                 .engine
@@ -759,9 +861,9 @@ fn live(command: LiveCommand, cx: &mut App) -> Reply {
                 .read(cx)
                 .processors()
                 .controller(studio_core::ProcessorKey::Effect(slot))
-                .and_then(|controller| controller.meters());
+                .and_then(|controller| Some((controller.meters()?, controller.readout())));
             return match reading {
-                Some(reading) => Ok(effect_meters_readout(slot, reading)),
+                Some((reading, readout)) => Ok(effect_meters_readout(slot, reading, readout)),
                 None if project.effect(slot).is_none() => Err(wire(explain(
                     project,
                     EditError::EffectNotFound(slot).into(),

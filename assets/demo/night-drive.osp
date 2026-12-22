@@ -3950,6 +3950,14 @@
     ],
     "more_panels": [
       {
+        "kind": "Performance",
+        "x": 120.0,
+        "y": 100.0,
+        "width": 900.0,
+        "height": 460.0,
+        "visible": false
+      },
+      {
         "kind": "PitchEditor",
         "x": 160.0,
         "y": 110.0,

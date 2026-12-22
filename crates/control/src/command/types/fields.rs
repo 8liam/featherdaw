@@ -28,8 +28,9 @@ pub enum ChannelSetting {
     Muted(bool),
     /// Mixer track index the channel feeds: 0 is master, inserts 1 to 32.
     MixerTrack(#[schemars(with = "u16")] MixerTrackIndex),
-    /// New audio file for a sampler channel: an absolute path inside a
-    /// library folder.
+    /// New audio file for a sampler channel, or for a Sampler
+    /// (`openstudio.sampler`) or Grain Cloud (`openstudio.grain`) instrument
+    /// channel: an absolute path inside a library folder.
     Sample(PathBuf),
     /// MIDI key, 0 to 127, that plays a sampler's sample unpitched.
     RootKey(u8),

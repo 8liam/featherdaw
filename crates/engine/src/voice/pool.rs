@@ -1,6 +1,6 @@
 //! The fixed set of sampler voices.
 
-use studio_core::{Garbage, MAX_CHANNELS, MAX_VOICES, RenderChannel};
+use studio_core::{Garbage, MAX_CHANNELS, MAX_VOICES, PlaylistTrackId, RenderChannel};
 
 use super::sampler::{Voice, VoiceOrigin, VoiceStart, voice_gains};
 use crate::config::{DECLICK_SECONDS, SEMITONES_PER_OCTAVE};
@@ -92,11 +92,25 @@ impl VoicePool {
     }
 
     /// Whether an unreleased voice already plays this clip.
-    pub(crate) fn plays_clip(&self, channel: u32, origin: VoiceOrigin) -> bool {
-        self.slots
-            .iter()
-            .flatten()
-            .any(|voice| voice.channel == channel && voice.origin == origin && !voice.released())
+    pub(crate) fn plays_clip(
+        &self,
+        channel: u32,
+        origin: VoiceOrigin,
+        owner: Option<PlaylistTrackId>,
+    ) -> bool {
+        self.slots.iter().flatten().any(|voice| {
+            voice.channel == channel
+                && voice.origin == origin
+                && voice.owner == owner
+                && !voice.released()
+        })
+    }
+
+    /// Releases the audio clips launched on a track. Its notes keep playing.
+    pub(crate) fn release_clips_of(&mut self, owner: PlaylistTrackId) {
+        self.release_where(|voice| {
+            voice.owner == Some(owner) && matches!(voice.origin, VoiceOrigin::Clip { .. })
+        });
     }
 
     /// Follows channel changes. Voices of vanished channels are released.

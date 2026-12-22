@@ -5,6 +5,7 @@ mod defaults;
 mod link;
 mod mpe;
 mod panels;
+mod performance;
 mod pitch;
 mod query;
 mod routing;
@@ -16,6 +17,7 @@ pub use curve::{CurvePoint, NoteCurves, curve_from_samples, curve_range, curve_v
 pub use link::*;
 pub use mpe::*;
 pub use panels::*;
+pub use performance::*;
 pub use pitch::*;
 pub use takes::*;
 pub use types::*;

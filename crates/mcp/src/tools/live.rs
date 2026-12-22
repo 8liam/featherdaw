@@ -37,7 +37,15 @@ const LIVE: &[VariantSpec] = &[
     (
         "show_panel",
         "show_panel",
-        "Open a panel (playlist, channel_rack, piano_roll, mixer, browser, audio_editor, pitch_editor) in front with the focus. An open panel stays open.",
+        "Open a panel (playlist, channel_rack, piano_roll, mixer, browser, audio_editor, pitch_editor, performance) in front with the focus. An open panel stays open.",
+        Effect::Edit,
+    ),
+    (
+        "launch",
+        "launch",
+        "Play the launch grid while performance mode is on: press or release a slot (track and \
+         scene) or a whole scene (no track), stop one track or all, or record launches into the \
+         playlist until end_record. describe_ui shows what plays and waits.",
         Effect::Edit,
     ),
     (
@@ -86,9 +94,10 @@ const LIVE: &[VariantSpec] = &[
          it: decaying input and output peaks per channel in dBFS, the gain reduction in dB (0 or \
          more; compressor, limiter, gate, maximizer, multiband and other dynamics), the output \
          correlation (1 mono, -1 out of phase) and width (side share, 0 to 1). Every built-in \
-         effect has meters except the Visualizer, Spectrum Analyzer, Tuner, Pitch Corrector, \
-         Ducker, Grit and Slackline (use read_visualizer for the first two). Play first; \
-         silence reads -160.",
+         effect has meters except the Visualizer, Spectrum Analyzer, Tuner and Pitch Corrector \
+         (use read_visualizer for the first two). Ducker and Grit also list the gain meters of \
+         their editors in gains: {label, db}, below zero is reduction. Play first; silence \
+         reads -160.",
         Effect::Read,
     ),
     (

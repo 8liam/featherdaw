@@ -10,7 +10,7 @@ use super::config::labels;
 use super::types::{Applied, AudioProbes, Built, Planned, UndoStep};
 use super::{
     automation, chain, channels, controllers, kits, midi, mixer, note_tools, notes, patterns,
-    playlist, presets, rack, samples, song,
+    performance, playlist, presets, rack, samples, song,
 };
 use crate::command::{Command, ControllerLinkSpec};
 use crate::config::{BATCH_LABEL, MAX_BATCH_COMMANDS};
@@ -327,6 +327,16 @@ fn build(
         Command::DeleteTimeMarker { marker } => playlist::delete_marker(project, marker),
         Command::SetLoopRegion { start, end } => playlist::set_loop_region(start, end),
         Command::ClearLoopRegion => Ok(playlist::clear_loop_region()),
+        Command::SetLaunchSlot {
+            track,
+            scene,
+            content,
+            mode,
+            key,
+        } => performance::set_slot(project, track, scene, content, mode, key),
+        Command::SetPerformanceMode { enabled, quantize } => {
+            Ok(performance::set_mode(project, enabled, quantize))
+        }
         Command::SetMixerTrack { track, setting } => mixer::set_track(project, track, setting),
         Command::SetMixerSend {
             track,
@@ -597,6 +607,8 @@ fn label_of(command: &Command) -> &'static str {
         Command::AddTimeMarker { .. } => labels::ADD_MARKER,
         Command::SetTimeMarker { .. } => labels::SET_MARKER,
         Command::DeleteTimeMarker { .. } => labels::DELETE_MARKER,
+        Command::SetLaunchSlot { .. } => labels::SET_LAUNCH_SLOT,
+        Command::SetPerformanceMode { .. } => labels::SET_PERFORMANCE,
         Command::SetLoopRegion { .. } | Command::ClearLoopRegion => labels::SET_LOOP_REGION,
         Command::SetMixerTrack { .. } => labels::SET_MIXER_TRACK,
         Command::SetMixerSend { .. } => labels::SET_MIXER_SEND,

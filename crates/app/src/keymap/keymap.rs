@@ -73,6 +73,7 @@ fn plain_bindings() -> Vec<KeyBinding> {
         KeyBinding::new(PIANO_ROLL, TogglePianoRoll, context),
         KeyBinding::new(MIXER, ToggleMixer, context),
         KeyBinding::new(BROWSER, ToggleBrowser, context),
+        KeyBinding::new(PERFORMANCE, TogglePerformance, context),
         KeyBinding::new(MAXIMIZE, MaximizePlaylist, context),
         KeyBinding::new(CLOSE_PANEL, CloseFocusedPanel, context),
         KeyBinding::new(CLOSE_ALL, CloseAllPanels, context),

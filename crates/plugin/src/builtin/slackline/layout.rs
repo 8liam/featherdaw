@@ -2,7 +2,7 @@
 //! drawn by the editor itself.
 
 use super::config::*;
-use crate::layout::{LayoutSpec, LayoutWidth, SectionSpec};
+use crate::layout::{LayoutSpec, LayoutWidth, MeterSet, SectionSpec, meters};
 
 pub(in crate::builtin) fn layout() -> LayoutSpec {
     LayoutSpec::new(LayoutWidth::Wide).tab(
@@ -19,6 +19,7 @@ pub(in crate::builtin) fn layout() -> LayoutSpec {
                 LATCH_NAME,
                 VELOCITY_NAME,
             ]),
+            SectionSpec::new("Level").row([meters(MeterSet::LEVELS)]),
         ],
     )
 }

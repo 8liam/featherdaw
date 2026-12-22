@@ -31,6 +31,7 @@ pub trait Controller {
     fn format_value(&self, id: ParamId, value: f64) -> String { /* from the descriptor */ }
     fn save_blob(&mut self) -> Option<StateBlob> { Some(StateBlob::default()) }
     fn spectrum(&self) -> Option<CurvePoints> { None }    // the EQ's analyzer
+    fn equalizer(&self) -> Option<EqualizerReadout> { None } // Tideline's spectra and band gains
     fn sample_overview(&self) -> Option<Arc<[f32]>> { None } // peaks for a sample picture
     // Hosted plugins override these; built-ins keep the defaults.
     fn idle(&mut self) {}                                  // main-thread work, timers, editor resizes
@@ -80,6 +81,8 @@ Effect layouts draw pictures with `graph(curve, style)` or its shorthands, and t
 
 `MeterSet::LEVELS` shows input and output, `DYNAMICS` adds gain reduction and `STEREO` adds correlation and width. `gain_meters(count)` puts the bars of a `Readout::Gain` beside a picture, as Ducker and Grit do; a layout without it gets them in a strip above the page. `layout::curve` has `transfer_curve`, `response_curve`, `shape_curve` and `tap_points` to sample a picture into the unit square, and `builtin::display` holds the shared picture maths (soft knee, filter responses, band splits, decays, delay echoes and reverb tails). Curves are plain `fn` pointers of the parameter values, so they stay cheap to redraw on every change.
 
+A page is as tall as its rows, and every tab of an editor gets the height of the tallest one, so the tab strip stays put when the page changes. When the window has less room, the page scrolls. The wheel scrolls the page also over a knob or fader; hold Ctrl, Alt or Command, or focus the control with Tab, to turn it instead. `param_editor/fit_tests.rs` draws every built-in in a 900 pixel window and fails if a page other than Slicer's slices or Filament's Motion has to scroll.
+
 A project stores each processor as a `ProcessorConfig`: the processor id plus `ProcessorState`, which holds the parameter values that were set (sorted by id; unset ones use the default) and an opaque `StateBlob` (base64 in JSON). On load the factory restores the blob first, then applies the saved values with `set_param`. Before a save, `ProcessorHost::capture_blobs` asks each controller for `save_blob`.
 
 A parameter's id is its position in the processor's list, so new parameters are only ever appended, and their defaults keep the old sound. `builtin/legacy_tests.rs` renders effects and the Stack, Prism and Tri Osc synths from old saved values and compares bit-exact hashes recorded before each upgrade. Widening an existing range (Stack's Unison Voices went from 1-4 to 1-8) keeps saved plain values but moves what a normalized automation value maps to.
@@ -118,7 +121,7 @@ Offline export builds fresh instances with `studio_project::compile_offline_host
 
 ## Built-ins
 
-`builtin::factories()` registers 69 processors: 23 instruments and 46 effects. The id is what a project saves and what `add_instrument_channel` and `add_effect` take. `get_processor_params` lists every parameter with its id, range, unit and choices; parameters are set by name or id with `set_processor_param`. Parameter counts grow as processors gain features, so treat `get_processor_params` as the source of truth.
+`builtin::factories()` registers 71 processors: 23 instruments and 48 effects. The id is what a project saves and what `add_instrument_channel` and `add_effect` take. `get_processor_params` lists every parameter with its id, range, unit and choices; parameters are set by name or id with `set_processor_param`. Parameter counts grow as processors gain features, so treat `get_processor_params` as the source of truth.
 
 | Id | Name | Kind | Parameters |
 | --- | --- | --- | --- |
@@ -182,6 +185,7 @@ Offline export builds fresh instances with `studio_project::compile_offline_host
 | `openstudio.stutter` | Reelcut | effect | 9 |
 | `openstudio.slackline` | Slackline | effect | 14 |
 | `openstudio.multiband` | Multiband Dynamics | effect | 68 |
+| `openstudio.tideline` | Tideline | effect | 114 |
 | `openstudio.trisquash` | Tri-Squash | effect | 22 |
 | `openstudio.maximizer` | Loudness Maximizer | effect | 3 |
 | `openstudio.soft_clipper` | Soft Clipper | effect | 5 |
@@ -252,6 +256,34 @@ The vinyl half adds Crackle (clicks at Crackle density per second, panned at ran
 
 Every noise layer comes from one seeded generator that draws the same values every frame, so renders repeat sample for sample. The dry signal is read from the same line at the base delay and the effect reports 12 ms of latency. With every amount at zero and the tape at 15 ips it gives back the input unchanged, and Mix at 0 is the dry signal exactly. Six presets live under `Effects/Dust Deck/`: Light Tape, Worn Cassette, Dusty Vinyl, Broken VHS, Lofi Melody and Plugg Dust.
 
+## Descant
+
+`openstudio.descant` is a vocal harmonizer for a monophonic lead. The YIN detector of the pitch corrector and tuner follows the lead, and up to four voices sing with it. In Intervals mode each voice sits a scale degree away (Mode Scale, counted in the Key and Scale, so a third is three or four semitones as the key asks) or a fixed number of Semitones. In MIDI notes mode the voices sing the notes held on the instrument channels whose `note_target` is its mixer track. A voice keeps its note while it is held; with more notes than voices the newest win. Mute the channel to hear only the harmony.
+
+Correction pulls the lead towards its nearest scale note, and the interval voices move with it, so the chord stays in tune with itself. In MIDI notes mode the voices are always on their notes and Correction takes out the vibrato they copy from the lead. Glide is the time constant of pitch moves. Consonants and breaths keep the last shift.
+
+Each voice has Level, Pan, Detune (cents), Delay (0 to 100 ms), Keep Formants and Formant (semitones). Voices read the mono sum through the pitch shifter's taps. The taps fit their window to the detected period (`TapShifter::set_period`), so the two crossfade in phase and a held note keeps a steady level. A `FormantWarp` then restores or moves the spectral envelope, two voices to one stereo stage. Stages with nothing in them do not run.
+
+The latency is 20 ms plus one formant frame (2,048 frames at 48 kHz), about 63 ms, whatever the settings. The lead is delayed to match, and with Correction at 0 it is otherwise untouched.
+
+The controller reports `Readout::Harmony`. The editor draws it as five lanes, the lead and each voice, with a line through them at the lead's pitch.
+
+## Tideline
+
+`openstudio.tideline` is an eight-band dynamic EQ. Each band has a Shape (Bell, Low shelf, High shelf, Low cut, High cut, Notch), Frequency, Gain, Q, a Slope for cuts (12 to 48 dB/oct) and a Channel (Stereo, Mid or Side). At its defaults the plugin returns the input bit for bit.
+
+Dynamics turns a bell or shelf into a moving band; cuts and notches have no gain and stay still. When above acts while the band's level is over Threshold, When below while it is under. The gain moves by `1 - 1/Ratio` dB for each dB past the threshold, with a 4 dB soft knee, and stops at Range. A negative Range cuts and a positive one boosts, so the two modes give downward and upward compression and expansion. Attack and Release are time constants of the gain in dB.
+
+The detector hears only the band's own part of the spectrum: a band-pass for a bell, the shelf side for a shelf, and mid or side alone when Channel says so. It listens to the plugin's input, so bands do not affect each other's detection. It combines the filtered key with a copy turned by 90 degrees, which reads a tone at the band's frequency without ripple. Fast times therefore do not distort low notes.
+
+Key picks what the detector hears, per band: Internal, or External for the sidechain sends into the mixer track. A track has one key signal, so all External bands share it, each filtered to its own range. External with no send leaves the band at rest in both modes.
+
+The filters are designed to match their analog prototypes (`design.rs`), so treble bells keep their width: a +12 dB bell at 14 kHz is within 1 dB of the analog curve at 20 kHz, where a bilinear one is 5.7 dB low at 48 kHz. A cut is the exact inverse of the same boost. They run as state-variable filters, which stay stable while the gain moves every four frames.
+
+Phase set to Linear convolves with a symmetric kernel drawn from the same curves: 8192 taps up to 50 kHz, 16384 above. It adds 4608 frames of latency at 44.1 and 48 kHz (8704 above 50 kHz), which the host compensates. The kernel follows the dynamics every 512 frames with a cross-fade, delayed to stay in line with the audio, so attacks under about 10 ms are softer than in Zero latency. Switching Phase live clears the path and leaves a short gap.
+
+The editor (`crates/panels/src/param_editor/tideline/`) draws the input spectrum as a filled area and the output spectrum as a line. The accent curve is the live response with the dynamics in it, and a faint curve shows it at rest. A second curve appears for the side signal once a band works on mid or side. Drag a numbered node for frequency and gain (Q for shapes without a gain), scroll for Q, double-click to reset the gain and right-click to switch the band. A dynamic band shows how far it may move and where it is. The chips below show each band's live gain change, and the selected band's controls sit under them. A drag is one undo step.
+
 ## Tape
 
 `openstudio.tape` is a saturator first. Dust Deck ages the playback medium; Tape is for driving a bus or melody into warm compression. Drive (0 to 24 dB) pushes the signal into a tanh that Bias (-1 to 1) offsets, so one half of the wave saturates sooner and the curve adds even harmonics. The offset is taken back out and the result divided by the curve's slope at rest, so silence stays silent and quiet input gains exactly the Drive. Loud input flattens towards full scale. A DC blocker follows.
@@ -264,7 +296,7 @@ Wow (up to 2.5 ms at 0.55 Hz) and Flutter (up to 0.25 ms at 6.5 Hz, with a quiet
 
 With Trigger on Tempo, the cycle is locked to `TransportInfo`: at each block start where the song position moved (or playback started) the beat counter jumps to `position_beats`, and it runs on at the tempo between blocks and while stopped (120 BPM when the host gives none). A seek or loop wrap lands on the right phase straight away. With Trigger on Sidechain, the key from the track's sidechain sends is followed with an instant attack and a 20 ms release. Crossing Threshold starts one cycle; when it ends the volume holds at full until the next hit, and the key must fall 6 dB under Threshold before it can trigger again. No key, no ducking. Attack and Release (0 ms is instant) smooth the volume as it falls and rises, so Gate does not click.
 
-The controller reports a `Readout::Gain` with the volume reached in each block and the cycle position. The editor draws the duck curve with a playhead at that position. Four presets live under `Effects/Ducker/`: Pump 1-4, Pump 1-8, Swell 1-2 and Kick Sidechain.
+The controller reports a `Readout::Gain` with the volume reached in each block and the cycle position, and the in and out levels next to it. The editor draws the duck curve with a playhead at that position. Four presets live under `Effects/Ducker/`: Pump 1-4, Pump 1-8, Swell 1-2 and Kick Sidechain.
 
 ## Vocoder
 
@@ -355,7 +387,7 @@ The factory chains are Vocal Chop Shop, Parallel Drum Crush and Attic Tape under
 
 `openstudio.grit` is a clipper that hears transients. Tri-Squash already covers 3-band upward and downward compression, so this pack adds Grit instead. A stereo-linked fast follower (0.3 ms attack, 15 ms release) and slow follower (15 ms, 150 ms) track the input level. Their gap in dB, less 2 dB so a steady tone's ripple does not count, times Sensitivity, over 6 dB, is how much of a transient the current frame is (0 to 1). Punch (-12 to 12 dB) times that share is added to Drive: below zero hits pass through cleaner and keep their snap, above zero they are slammed harder than the body.
 
-The driven signal is clipped at Ceiling (-18 to 0 dB) by Shape: Soft (tanh), Hard (a clamp) or Warm (tanh with the negative half clipping at 70% of the ceiling, then a DC blocker). Tone is a low-pass from 1 to 20 kHz that is bypassed fully open; there, Soft and Hard never pass the ceiling. The controller reports a `Readout::Gain` with two meters: Clip (the most the clipper took off in the last block) and Punch (the most drive transients got). The editor draws the clip curve at the body drive. Three presets live under `Effects/Grit/`: Drum Bus Grit, 808 Crunch and Slam Hits.
+The driven signal is clipped at Ceiling (-18 to 0 dB) by Shape: Soft (tanh), Hard (a clamp) or Warm (tanh with the negative half clipping at 70% of the ceiling, then a DC blocker). Tone is a low-pass from 1 to 20 kHz that is bypassed fully open; there, Soft and Hard never pass the ceiling. The controller reports a `Readout::Gain` with two meters: Clip (the most the clipper took off in the last block) and Punch (the most drive transients got), and the in and out levels. The editor draws the clip curve at the body drive. Three presets live under `Effects/Grit/`: Drum Bus Grit, 808 Crunch and Slam Hits.
 
 ## Vocal pack
 

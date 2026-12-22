@@ -23,8 +23,8 @@ use crate::processor::TransportInfo;
 
 /// Registry entry of Grit.
 pub(in crate::builtin) fn factory() -> MeteredFactory {
-    metered_factory(GRIT_ID, NAME, params, METER_LABELS, |tap| {
-        Box::new(EffectProcessor::new(Grit::new(tap)))
+    metered_factory(GRIT_ID, NAME, params, METER_LABELS, |tap, meter| {
+        Box::new(EffectProcessor::metered(Grit::new(tap), meter))
     })
 }
 
@@ -229,5 +229,9 @@ impl Effect for Grit {
         }
         self.tap.set_meter(METER_CLIP, lin_to_db(clip_low));
         self.tap.set_meter(METER_PUNCH, punch_most);
+    }
+
+    fn take_reduction_db(&mut self) -> f32 {
+        -self.tap.meter(METER_CLIP)
     }
 }

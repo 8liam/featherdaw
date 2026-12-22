@@ -95,3 +95,25 @@ fn hot_loop_multiband() {
 fn hot_loop_maximizer() {
     effect_cost("maximizer", &super::maximizer::factory());
 }
+
+#[test]
+#[ignore = "timing, run by hand in release"]
+fn hot_loop_tideline() {
+    let factory = super::tideline::factory();
+    // Eight bands with 6 dB of gain, dynamics above -80 dB and 24 dB of
+    // downward range, so every filter is redesigned all the time.
+    let mut busy: Vec<(u32, f64)> = (0..8)
+        .map(|band| 100 + band * 20)
+        .flat_map(|band| {
+            [
+                (band + 3, 6.0),
+                (band + 7, 1.0),
+                (band + 8, -80.0),
+                (band + 12, -24.0),
+            ]
+        })
+        .collect();
+    effect_cost_with("tideline, zero latency", &factory, &busy);
+    busy.push((1, 1.0));
+    effect_cost_with("tideline, linear phase", &factory, &busy);
+}
