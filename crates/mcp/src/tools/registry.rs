@@ -128,16 +128,22 @@ pub fn strip_def_descriptions(schema: &mut JsonObject) {
 
 /// Key of a schema's `format`.
 const FORMAT_KEY: &str = "format";
+/// Key of a schema's default value.
+const DEFAULT_KEY: &str = "default";
 
 /// Shortens a schema without changing what it accepts:
 ///
 /// - drops `format`, which holds Rust number widths (`uint32`, `float`) that
 ///   JSON Schema does not define; `type`, `minimum` and `maximum` stay
+/// - drops `default: null`, which an optional field already means
 fn compact_schema(value: &mut Value) {
     match value {
         Value::Object(object) => {
             if object.get(FORMAT_KEY).is_some_and(Value::is_string) {
                 object.remove(FORMAT_KEY);
+            }
+            if object.get(DEFAULT_KEY).is_some_and(Value::is_null) {
+                object.remove(DEFAULT_KEY);
             }
             object
                 .iter_mut()
