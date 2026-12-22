@@ -1,3 +1,5 @@
+#![allow(clippy::panic, reason = "test")]
+
 use super::config::*;
 use super::descant::factory;
 use crate::builtin::test_support::*;
@@ -111,7 +113,12 @@ fn a_shifted_tone_keeps_a_steady_level() {
         let mut rig = solo(&[(voice(0, MODE), 1.0), (voice(0, SEMITONES), semitones)]);
         let input = tone(freq, SECOND * 2);
         let output = rig.mono(&input);
-        let levels: Vec<f32> = output[SETTLED..].chunks_exact(960).map(rms).collect();
+        let levels: Vec<f32> = output[SETTLED..]
+            .as_chunks::<960>()
+            .0
+            .iter()
+            .map(|chunk| rms(chunk))
+            .collect();
         let loudest = levels.iter().copied().fold(0.0, f32::max);
         let quietest = levels.iter().copied().fold(f32::MAX, f32::min);
         assert!(
