@@ -229,6 +229,12 @@ mod tests {
 
     const RATE: u32 = 48_000;
 
+    /// An absolute path on every system: on Windows it gets a drive, as the
+    /// Sampler stores it.
+    fn new_file() -> PathBuf {
+        std::path::absolute("/b.wav").unwrap()
+    }
+
     fn audio_clip(id: u64, track: PlaylistTrackId, channel: ChannelId, offset_frames: u64) -> Clip {
         Clip {
             id: ClipId(id),
@@ -268,7 +274,7 @@ mod tests {
 
     fn replace(project: &mut Project, target: SampleTarget, frames: usize) {
         let source = SampleSource {
-            path: Path::new("/b.wav"),
+            path: &new_file(),
             frames,
             sample_rate: RATE,
         };
@@ -285,7 +291,7 @@ mod tests {
     fn a_clip_on_a_shared_channel_gets_its_own() {
         let (mut project, channel) = project();
         replace(&mut project, SampleTarget::Clip(ClipId(501)), 480_000);
-        assert_eq!(plays(&project, 501), Path::new("/b.wav"));
+        assert_eq!(plays(&project, 501), new_file());
         assert_eq!(plays(&project, 502), Path::new("/a.wav"));
         let copy = clip_channel(&project, ClipId(501)).unwrap();
         assert_ne!(copy, channel);
@@ -306,7 +312,7 @@ mod tests {
         replace(&mut project, SampleTarget::Channel(channel), frames);
         for id in [501, 502] {
             let clip = *project.clip(ClipId(id)).unwrap();
-            assert_eq!(plays(&project, id), Path::new("/b.wav"));
+            assert_eq!(plays(&project, id), new_file());
             assert_eq!(clip.length, Tick(48));
             assert!(
                 matches!(
@@ -337,10 +343,7 @@ mod tests {
             Err(EditError::NoSample(id))
         );
         replace(&mut project, target, 100);
-        assert_eq!(
-            target_sample(&project, target).unwrap(),
-            Path::new("/b.wav")
-        );
+        assert_eq!(target_sample(&project, target).unwrap(), new_file());
         assert!(matches!(
             project.channel(id).unwrap().kind,
             ChannelKind::Sampler { root_key: 48, .. }
@@ -362,7 +365,7 @@ mod tests {
             )
             .unwrap();
             let source = SampleSource {
-                path: Path::new("/b.wav"),
+                path: &new_file(),
                 frames: 1,
                 sample_rate: RATE,
             };
@@ -372,10 +375,7 @@ mod tests {
                 continue;
             }
             replace(&mut project, target, 1);
-            assert_eq!(
-                target_sample(&project, target).unwrap(),
-                Path::new("/b.wav")
-            );
+            assert_eq!(target_sample(&project, target).unwrap(), new_file());
             let kept = project.channel(id).unwrap().processor().unwrap();
             assert_eq!(kept.state.params, params);
         }
