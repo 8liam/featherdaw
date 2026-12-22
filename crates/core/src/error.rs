@@ -30,6 +30,12 @@ pub enum EditError {
     /// No clip has this id.
     #[error("clip {0:?} not found")]
     ClipNotFound(ClipId),
+    /// The clip is not an audio clip.
+    #[error("clip {0:?} is not an audio clip")]
+    NotAudio(ClipId),
+    /// The channel plays no audio file.
+    #[error("channel {0:?} plays no audio file")]
+    NoSample(ChannelId),
     /// The lane holds no note with this id.
     #[error("note {0:?} not found")]
     NoteNotFound(NoteId),
