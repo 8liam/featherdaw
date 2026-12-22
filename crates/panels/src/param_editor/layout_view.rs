@@ -165,7 +165,8 @@ impl ParamEditor {
             .children(strip)
             .child(
                 div()
-                    .id(BODY_ID)
+                    // One id per tab, so each tab keeps its own scroll.
+                    .id((BODY_ID, selected))
                     .max_h(px(max_height))
                     .overflow_y_scroll()
                     .child(div().flex().flex_col().gap(px(GAP)).children(rows)),

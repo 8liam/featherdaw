@@ -245,3 +245,18 @@ fn chains_survive_json_and_other_states_do_not_mention_them() {
     let old: ProcessorState = serde_json::from_str(r#"{"params":[]}"#).unwrap();
     assert_eq!(old.chain, None);
 }
+
+#[test]
+fn new_nodes_keep_clear_of_cables_and_nodes() {
+    let mut chain = Chain::empty();
+    let through = CableEnds::audio(NodeId::INPUT, NodeId::OUTPUT);
+    chain.connect(through, 0.0).unwrap();
+    // The middle is free, but the cable from input to output runs there.
+    let below = [MIDDLE_AT[0], MIDDLE_AT[1] + PLACE_STEP[1]];
+    assert_eq!(chain.open_place(), below);
+    chain.add_plugin(config(COMPRESSOR_ID), below).unwrap();
+    let next = chain.open_place();
+    assert_eq!(next, [below[0], below[1] + PLACE_STEP[1]]);
+    chain.disconnect(through).unwrap();
+    assert_eq!(chain.open_place(), MIDDLE_AT);
+}
