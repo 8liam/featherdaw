@@ -6,7 +6,7 @@ use std::borrow::Cow;
 
 use super::types::{
     BlobCurveFn, BlobWriteFn, CurveFn, EditableCurve, GraphStyle, KeysFn, LayoutWidth, MeterSet,
-    SampleFn, StepsFn, Widget,
+    SampleFn, SplitsFn, StepsFn, Widget,
 };
 
 /// A name used in a layout.
@@ -31,6 +31,8 @@ pub enum ItemSpec {
     Points(CurveFn, Vec<[Name; 2]>),
     /// A curve the processor computes, over its live spectrum.
     Analyzer(CurveFn),
+    /// A frequency split over the live spectrum, with draggable crossovers.
+    Crossovers(CurveFn, SplitsFn),
     /// One cycle of a waveform the processor computes.
     Wave(CurveFn),
     /// A row of sequencer steps.
@@ -197,6 +199,12 @@ pub fn point_curve<const N: usize>(draw: CurveFn, handles: [[&'static str; 2]; N
 /// A curve the processor computes, drawn over its live spectrum.
 pub fn analyzer(draw: CurveFn) -> ItemSpec {
     ItemSpec::Analyzer(draw)
+}
+
+/// A frequency split drawn over the live spectrum, with a draggable handle at
+/// each crossover `splits` returns.
+pub fn crossovers(draw: CurveFn, splits: SplitsFn) -> ItemSpec {
+    ItemSpec::Crossovers(draw, splits)
 }
 
 /// One cycle of a waveform the processor computes, drawn around a centre

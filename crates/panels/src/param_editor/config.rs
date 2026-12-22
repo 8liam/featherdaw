@@ -106,6 +106,12 @@ pub(super) const NAME_LINE: f32 = 16.0;
 /// Most lines a parameter name may wrap to.
 pub(super) const NAME_LINES: usize = 2;
 pub(super) const PARAM_ID: &str = "param";
+/// Closest two crossover handles can be dragged, in shares of the plot. A
+/// little over the ratio of 1.25 band splitters keep between crossovers.
+pub(super) const SPLIT_SPACING: f32 = 0.033;
+/// Height of the crossover handles on the plot.
+pub(super) const SPLIT_HANDLE_Y: f32 = 0.5;
+pub(super) const SPLIT_HANDLES_ID: &str = "param-splits";
 /// Element id of a curve's draggable points.
 pub(super) const POINT_HANDLES_ID: &str = "param-points";
 /// Undo label of a dragged curve point.
