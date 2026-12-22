@@ -18,7 +18,7 @@ use super::channel_row::{change_route, knob};
 use super::config::*;
 use super::types::{apply, batch, pan, volume};
 use super::voice_settings::{
-    arp_section, children_section, loop_section, midi_out_section, misc_section,
+    arp_section, children_section, loop_section, midi_out_section, misc_section, time_section,
 };
 use crate::param_editor::ParamEditor;
 
@@ -167,6 +167,7 @@ impl Render for ChannelSettings {
             // A layer plays no notes itself; its children's rules apply.
             .when(!matches!(channel.kind, ChannelKind::Layer { .. }), |this| {
                 this.child(misc_section(id, channel.voice, muted))
+                    .child(time_section(id, channel.voice, muted))
                     .child(arp_section(id, channel.voice, muted))
             })
             .when(

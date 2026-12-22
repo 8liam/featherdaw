@@ -241,6 +241,8 @@ pub(super) const SET_VOICE: &str = "Change channel voice";
 pub(super) const SLIDE_STEP_MS: f32 = 10.0;
 /// Swing mix change per drag step, as a share of 1.
 pub(super) const SWING_MIX_STEP: f32 = 0.05;
+/// Channel settings Time section: swing mix and time shift.
+pub(super) const SETTINGS_TIME: &str = "Time";
 pub(super) const SETTINGS_TIME_SHIFT: &str = "Shift";
 pub(super) const SETTINGS_TIME_SHIFT_HINT: &str = "Time shift: play late, in % of a step";
 /// Time shift change per drag step, as a share of a step.
