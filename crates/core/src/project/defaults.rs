@@ -10,6 +10,7 @@ use crate::ids::{
     PatternId, PlaylistTrackId, SampleId, TakeGroupId,
 };
 
+use super::performance::Performance;
 use super::types::*;
 use super::voice::ChannelVoice;
 use crate::time::Tick;
@@ -38,6 +39,7 @@ impl Project {
             },
             controller_links: Vec::new(),
             takes: Vec::new(),
+            performance: Performance::default(),
             next_id: 1,
         };
         for name in DEFAULT_CHANNEL_NAMES {

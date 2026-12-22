@@ -4,8 +4,9 @@ use crate::config::{MAX_CHANNELS, labels};
 use crate::edit::types::{ChannelField, Edit};
 use crate::error::EditError;
 use crate::ids::{ChannelId, MixerTrackIndex};
-use crate::project::{Channel, ClipSource, Project};
+use crate::project::{Channel, ClipSource, LaunchContent, Project};
 
+use super::performance::take_slots;
 use super::util::{check_insert_index, compound};
 
 fn position(project: &Project, id: ChannelId) -> Result<usize, EditError> {
@@ -64,6 +65,17 @@ pub(super) fn remove(project: &mut Project, id: ChannelId) -> Result<Edit, EditE
     if !removed.is_empty() {
         restore.push(Edit::AddClips { clips: removed });
     }
+
+    take_slots(
+        project,
+        |slot| {
+            matches!(
+                slot.content,
+                LaunchContent::Clip { source: ClipSource::Audio { channel, .. }, .. } if channel == id
+            )
+        },
+        &mut restore,
+    );
 
     Ok(compound(labels::REMOVE_CHANNEL, restore))
 }

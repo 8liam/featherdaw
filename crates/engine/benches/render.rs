@@ -84,6 +84,7 @@ fn song() -> RenderSong {
         tempo_map: Default::default(),
         clip_buffers: Vec::new(),
         controllers: Vec::new(),
+        performance: Default::default(),
     }
 }
 

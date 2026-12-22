@@ -735,3 +735,63 @@ fn compile_timing() {
         );
     }
 }
+
+#[test]
+fn launch_slots_resolve_and_audio_loops_round_to_beats() {
+    use studio_core::audio::{RenderLaunchContent, RenderPerformance};
+    use studio_core::{LaunchContent, LaunchMode, LaunchSlot};
+    let mut project = Project::new_default();
+    project.tempo = Bpm(120.0);
+    project.channels[0].kind = ChannelKind::AudioClip {
+        sample: SampleId(5),
+    };
+    let tracks: Vec<_> = project.playlist.tracks.iter().map(|t| t.id).collect();
+    project.playlist.tracks[1].muted = true;
+    let slot = |track: usize, source| LaunchSlot {
+        track: tracks[track],
+        scene: 0,
+        content: LaunchContent::Clip {
+            source,
+            length: None,
+        },
+        mode: LaunchMode::Trigger,
+        key: None,
+    };
+    let audio = ClipSource::Audio {
+        channel: project.channels[0].id,
+        offset_frames: 0,
+        audio: Default::default(),
+    };
+    let pattern = ClipSource::Pattern {
+        pattern: project.patterns[0].id,
+        offset: Tick::ZERO,
+    };
+    project.performance.slots = vec![slot(0, audio), slot(1, pattern)];
+    let mut pool = SamplePool::new();
+    // 1.04 seconds: a little over two beats.
+    let frames = 49_920;
+    pool.insert(
+        SampleId(5),
+        Arc::new(SampleBuffer {
+            sample_rate: 48_000,
+            channels: 1,
+            frames,
+            data: vec![0.0; frames].into(),
+        }),
+    );
+    let compile =
+        |project: &Project| compile_song(project, &pool, &ProcessorSlots::default()).performance;
+    assert_eq!(compile(&project), RenderPerformance::default());
+    project.performance.enabled = true;
+    let compiled = compile(&project);
+    let lengths: Vec<_> = compiled
+        .slots
+        .iter()
+        .map(|slot| match slot.content {
+            RenderLaunchContent::Clip { length, .. } => (slot.muted, length),
+            RenderLaunchContent::Stop => (slot.muted, Tick::ZERO),
+        })
+        .collect();
+    let bar = project.patterns[0].length_ticks(project.time_signature);
+    assert_eq!(lengths, [(false, Tick(192)), (true, bar)]);
+}

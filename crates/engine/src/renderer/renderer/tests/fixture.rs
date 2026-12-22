@@ -93,6 +93,7 @@ pub(super) fn song(notes: Vec<RenderNote>) -> RenderSong {
         tempo_map: Default::default(),
         clip_buffers: Vec::new(),
         controllers: Vec::new(),
+        performance: Default::default(),
     }
 }
 

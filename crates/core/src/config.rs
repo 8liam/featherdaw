@@ -108,6 +108,12 @@ pub const NOTE_COLOR_GROUPS: u8 = 16;
 pub const PROJECT_FORMAT_VERSION: u32 = 4;
 /// Playlist tracks in a new project.
 pub const DEFAULT_PLAYLIST_TRACKS: usize = 16;
+/// Scene rows of the launch grid.
+pub const MAX_LAUNCH_SCENES: u8 = 8;
+/// Most playlist tracks that play launched clips at once.
+pub const MAX_LAUNCH_LANES: usize = 32;
+/// Finished launches the engine state keeps for the recorder.
+pub const LAUNCH_LOG_SLOTS: usize = 64;
 
 /// Channel names of FL's default template.
 pub const DEFAULT_CHANNEL_NAMES: [&str; 4] = ["Kick", "Clap", "Hat", "Snare"];
@@ -139,7 +145,7 @@ pub const DEFAULT_PLAYLIST_TRACK_COLOR: Rgb = Rgb(0x485056);
 pub const DEFAULT_MIXER_TRACK_COLOR: Rgb = Rgb(0x485056);
 
 /// Floating panel geometry of a new project, in pixels.
-pub const DEFAULT_PANELS: [PanelGeometry; 6] = [
+pub const DEFAULT_PANELS: [PanelGeometry; 7] = [
     panel(PanelKind::Playlist, [0.0, 0.0, 1180.0, 820.0], true),
     panel(PanelKind::ChannelRack, [80.0, 120.0, 900.0, 500.0], true),
     panel(PanelKind::PianoRoll, [200.0, 160.0, 800.0, 480.0], false),
@@ -150,6 +156,7 @@ pub const DEFAULT_PANELS: [PanelGeometry; 6] = [
         true,
     ),
     panel(PanelKind::AudioEditor, [240.0, 140.0, 900.0, 420.0], false),
+    panel(PanelKind::Performance, [120.0, 100.0, 900.0, 460.0], false),
 ];
 
 const fn panel(kind: PanelKind, rect: [f32; 4], visible: bool) -> PanelGeometry {
@@ -323,6 +330,12 @@ pub mod labels {
     pub const SET_MARKER: &str = "Change marker";
     /// Set or clear the timeline selection.
     pub const SET_LOOP_REGION: &str = "Change time selection";
+    /// Fill, change or clear a launch slot.
+    pub const SET_LAUNCH_SLOT: &str = "Change launch slot";
+    /// Change performance mode or its launch grid.
+    pub const SET_PERFORMANCE: &str = "Change performance mode";
+    /// Write launched clips into the playlist.
+    pub const RECORD_LAUNCHES: &str = "Record launches";
     /// Recording loop passes as takes.
     pub const ADD_TAKE_GROUP: &str = "Record takes";
     /// Deleting a take group.

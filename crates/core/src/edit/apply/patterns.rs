@@ -4,9 +4,10 @@ use crate::config::labels;
 use crate::edit::types::{Edit, PatternField};
 use crate::error::EditError;
 use crate::ids::PatternId;
-use crate::project::{ClipSource, Pattern, Project};
+use crate::project::{ClipSource, LaunchContent, Pattern, Project};
 
 use super::notes::normalize_lanes;
+use super::performance::take_slots;
 use super::util::{check_insert_index, compound};
 
 pub(super) fn position(project: &Project, id: PatternId) -> Result<usize, EditError> {
@@ -44,6 +45,17 @@ pub(super) fn remove(project: &mut Project, id: PatternId) -> Result<Edit, EditE
     if !removed.is_empty() {
         restore.push(Edit::AddClips { clips: removed });
     }
+
+    take_slots(
+        project,
+        |slot| {
+            matches!(
+                slot.content,
+                LaunchContent::Clip { source: ClipSource::Pattern { pattern, .. }, .. } if pattern == id
+            )
+        },
+        &mut restore,
+    );
 
     Ok(compound(labels::REMOVE_PATTERN, restore))
 }

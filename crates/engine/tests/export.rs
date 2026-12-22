@@ -251,3 +251,18 @@ fn a_range_renders_only_that_stretch() {
     // The range starts in the middle of the song, where clips are playing.
     assert!(written[..2_000].iter().any(|sample| *sample != 0.0));
 }
+
+#[test]
+fn an_export_ignores_performance_mode() {
+    let mut song = song(4, 1);
+    let dir = tempfile::tempdir().unwrap();
+    let options = ExportOptions::default();
+    let write = |song: &studio_core::RenderSong, name: &str| {
+        let path = dir.path().join(name);
+        export_wav(song, Vec::new(), RATE, &options, &path).unwrap();
+        std::fs::read(path).unwrap()
+    };
+    let arrangement = write(&song, "off.wav");
+    song.performance.enabled = true;
+    assert_eq!(write(&song, "on.wav"), arrangement);
+}

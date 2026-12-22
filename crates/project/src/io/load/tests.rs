@@ -725,3 +725,54 @@ fn load_timing() {
         );
     }
 }
+
+#[test]
+fn launch_slots_round_trip_stay_optional_and_bad_ones_are_dropped() {
+    use studio_core::{ClipSource, LaunchContent, LaunchMode, LaunchQuantize, LaunchSlot};
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("song.osp");
+    let mut project = Project::new_default();
+    save_project(&project, &path).unwrap();
+    let saved = fs::read_to_string(&path).unwrap();
+    assert!(
+        !saved.contains("performance"),
+        "an unused grid is not written"
+    );
+    assert_eq!(load_project(&path).unwrap().project, project);
+
+    let pattern = ClipSource::Pattern {
+        pattern: project.patterns[0].id,
+        offset: Tick::ZERO,
+    };
+    let slot = |scene, content| LaunchSlot {
+        track: project.playlist.tracks[0].id,
+        scene,
+        content,
+        mode: LaunchMode::Gate,
+        key: Some(36),
+    };
+    let clip = LaunchContent::Clip {
+        source: pattern,
+        length: Some(Tick(192)),
+    };
+    let good = vec![slot(0, clip), slot(1, LaunchContent::Stop)];
+    let missing = LaunchContent::Clip {
+        source: ClipSource::Audio {
+            channel: studio_core::ChannelId(9_999),
+            offset_frames: 0,
+            audio: Default::default(),
+        },
+        length: None,
+    };
+    let bad = [slot(200, clip), slot(3, missing), slot(1, clip)];
+    project.performance.enabled = true;
+    project.performance.quantize = LaunchQuantize::TwoBars;
+    project.performance.slots = good.clone();
+    save_project(&project, &path).unwrap();
+    assert_eq!(load_project(&path).unwrap().project, project);
+
+    write_invalid(&path, |project| {
+        project.performance.slots = [good.clone(), bad.to_vec()].concat();
+    });
+    assert_eq!(load_project(&path).unwrap().project.performance.slots, good);
+}

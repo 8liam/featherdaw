@@ -25,17 +25,21 @@ pub(super) struct AppliedAutomation {
 }
 
 impl Renderer {
+    /// Whether the playlist timeline is what plays: song mode, and no
+    /// launched clips in its place.
+    pub(super) fn plays_arrangement(&self) -> bool {
+        self.transport.mode == PlayMode::Song && !self.song.performance.enabled
+    }
+
     /// Whether automation drives anything right now. Lanes play in song mode only.
     pub(super) fn automating(&self) -> bool {
-        self.transport.playing
-            && self.transport.mode == PlayMode::Song
-            && !self.song.automation.is_empty()
+        self.transport.playing && self.plays_arrangement() && !self.song.automation.is_empty()
     }
 
     pub(super) fn split_gain_automation(&self) -> bool {
         // Recording can start playback partway through this block.
         (self.transport.playing || self.recording.is_some())
-            && self.transport.mode == PlayMode::Song
+            && self.plays_arrangement()
             && self
                 .song
                 .automation

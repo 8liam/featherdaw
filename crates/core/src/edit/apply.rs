@@ -6,6 +6,7 @@ mod controllers;
 mod effects;
 mod notes;
 mod patterns;
+mod performance;
 mod playlist;
 mod settings;
 mod takes;
@@ -79,6 +80,12 @@ fn apply_one(project: &mut Project, edit: Edit) -> Result<Edit, EditError> {
         Edit::RemoveMarker { id } => playlist::remove_marker(project, id),
         Edit::SetMarker { id, field } => playlist::set_marker(project, id, field),
         Edit::SetLoopRegion { region } => playlist::set_loop_region(project, region),
+        Edit::SetLaunchSlot { track, scene, slot } => {
+            performance::set_slot(project, track, scene, slot)
+        }
+        Edit::SetPerformance { enabled, quantize } => {
+            Ok(performance::set_mode(project, enabled, quantize))
+        }
         Edit::AddAutomation { automation, index } => automation::add(project, automation, index),
         Edit::RemoveAutomation { id } => automation::remove(project, id),
         Edit::SetAutomation { id, field } => automation::set(project, id, field),

@@ -2,6 +2,7 @@ mod automation;
 mod controllers;
 mod fixture;
 mod latency;
+mod launch;
 mod memory;
 mod mixing;
 mod processors;

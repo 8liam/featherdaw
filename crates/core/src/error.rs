@@ -49,6 +49,10 @@ pub enum EditError {
     /// A loop region ends at or before its start.
     #[error("the time selection must end after it starts")]
     EmptyLoopRegion,
+    /// A launch slot is outside the grid, has a bad key, or its source is missing, empty
+    /// or an automation envelope.
+    #[error("invalid launch slot")]
+    InvalidLaunchSlot,
     /// The project holds no sample with this id.
     #[error("sample {0:?} not found")]
     SampleNotFound(SampleId),

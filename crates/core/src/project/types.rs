@@ -55,6 +55,9 @@ pub struct Project {
     /// Loop recording takes. Older files have none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub takes: Vec<super::takes::TakeGroup>,
+    /// Performance mode and its launch slots. Older files have none.
+    #[serde(default, skip_serializing_if = "super::Performance::is_default")]
+    pub performance: super::Performance,
     pub(super) next_id: u64,
 }
 
@@ -636,6 +639,8 @@ pub enum PanelKind {
     Browser,
     /// Destructive editor for one audio file.
     AudioEditor,
+    /// Launch grid of performance mode.
+    Performance,
 }
 
 /// Position, size and visibility of one panel, in pixels.

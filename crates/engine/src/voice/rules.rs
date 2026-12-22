@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use studio_core::{Glide, MAX_CHANNELS, RenderSong};
+use studio_core::{Glide, MAX_CHANNELS, PlaylistTrackId, RenderSong};
 use studio_plugin::NoteGlide;
 
 use super::arp::{ArpNote, Arpeggiator};
@@ -65,6 +65,8 @@ pub(crate) struct NotePlay {
     pub(crate) offset: usize,
     /// The note's Porta or Slide flag.
     pub(crate) glide: Glide,
+    /// Playlist track that launched it in performance mode.
+    pub(crate) owner: Option<PlaylistTrackId>,
 }
 
 /// What starting a note drives.
@@ -134,6 +136,7 @@ impl Players<'_> {
                 velocity: note.velocity,
                 release: note.release,
                 pan: note.pan,
+                owner: note.owner,
             };
             self.rules.arps.hold(note.channel, held, frames);
             return;
@@ -202,6 +205,7 @@ impl Players<'_> {
                 note.release,
                 note.length,
                 glide,
+                note.owner,
             );
             return;
         }
@@ -227,6 +231,7 @@ impl Players<'_> {
             VoiceStart {
                 buffer: Arc::clone(buffer),
                 origin,
+                owner: note.owner,
                 channel: note.channel,
                 key: note.key,
                 position: 0.0,
@@ -278,6 +283,7 @@ impl Players<'_> {
                 length: Some(step.frames),
                 offset,
                 glide: Glide::Off,
+                owner: step.note.owner,
             });
         }
     }

@@ -2,7 +2,9 @@
 
 use std::sync::Arc;
 
-use studio_core::{FadeCurve, RenderClipAudio, SampleBuffer, StereoPeak, fade_gain};
+use studio_core::{
+    FadeCurve, PlaylistTrackId, RenderClipAudio, SampleBuffer, StereoPeak, fade_gain,
+};
 use studio_utils::gain::pan_law;
 
 use crate::config::{OUTPUT_CHANNELS, SEMITONES_PER_OCTAVE};
@@ -29,6 +31,8 @@ pub(crate) enum VoiceOrigin {
 pub(crate) struct VoiceStart {
     pub(crate) buffer: Arc<SampleBuffer>,
     pub(crate) origin: VoiceOrigin,
+    /// Playlist track that launched it in performance mode.
+    pub(crate) owner: Option<PlaylistTrackId>,
     pub(crate) channel: u32,
     pub(crate) key: u8,
     /// Buffer frame to start at.
@@ -95,6 +99,8 @@ impl ClipEnvelope {
 pub(crate) struct Voice {
     pub(crate) buffer: Arc<SampleBuffer>,
     pub(crate) origin: VoiceOrigin,
+    /// Playlist track that launched it in performance mode.
+    pub(crate) owner: Option<PlaylistTrackId>,
     pub(crate) channel: u32,
     pub(crate) key: u8,
     pub(crate) velocity: f32,
@@ -143,6 +149,7 @@ impl Voice {
         Self {
             buffer: start.buffer,
             origin: start.origin,
+            owner: start.owner,
             channel: start.channel,
             key: start.key,
             velocity: start.velocity,
@@ -297,6 +304,7 @@ mod tests {
             VoiceStart {
                 buffer,
                 origin: VoiceOrigin::Note,
+                owner: None,
                 channel: 0,
                 key: 60,
                 position: 0.0,
@@ -329,6 +337,7 @@ mod tests {
             VoiceStart {
                 buffer,
                 origin: VoiceOrigin::Note,
+                owner: None,
                 channel: 0,
                 key: 72,
                 position: 0.0,

@@ -1,5 +1,6 @@
 //! Note events for instruments, and the note offs of scheduled notes.
 
+use studio_core::PlaylistTrackId;
 use studio_plugin::{EventKind, NoteEvent, NoteGlide};
 
 use super::rack::ProcessorRack;
@@ -13,6 +14,8 @@ pub(crate) struct HeldNote {
     pub(crate) release: f32,
     /// Frames from the current segment start until the note off.
     pub(crate) remaining: u64,
+    /// Playlist track that launched it in performance mode.
+    pub(crate) owner: Option<PlaylistTrackId>,
 }
 
 // Live ids are MIDI keys, scoped to an instrument slot. Scheduled ids use
@@ -44,6 +47,7 @@ impl ProcessorRack {
         release: f32,
         length: Option<u64>,
         glide: NoteGlide,
+        owner: Option<PlaylistTrackId>,
     ) {
         let Some(events) = self.slot_events.get(slot as usize) else {
             return;
@@ -63,6 +67,7 @@ impl ProcessorRack {
                     note,
                     release,
                     remaining,
+                    owner,
                 });
                 self.next_scheduled_id = if id == i32::MAX as u32 {
                     FIRST_SCHEDULED_ID
@@ -94,15 +99,7 @@ impl ProcessorRack {
     /// Ends every note of a slot, scheduled and live, at `offset`, for cut
     /// groups and mono.
     pub(crate) fn release_slot(&mut self, slot: u32, offset: usize) {
-        let mut index = 0;
-        while index < self.held.len() {
-            if self.held[index].slot == slot {
-                let held = self.held.swap_remove(index);
-                self.release_scheduled(held, offset);
-            } else {
-                index += 1;
-            }
-        }
+        self.release_held_where(offset, |held| held.slot == slot);
         let Some(events) = self.slot_events.get(slot as usize) else {
             return;
         };
@@ -113,6 +110,23 @@ impl ProcessorRack {
                 self.slot_events[slot as usize].live[usize::from(key)] = false;
                 let id = u32::from(key);
                 self.queue_release(slot, offset, EventKind::NoteOff(note(key, 0.0, id)));
+            }
+        }
+    }
+
+    /// Ends the scheduled notes a launched track started, at `offset`.
+    pub(crate) fn release_owner(&mut self, owner: PlaylistTrackId, offset: usize) {
+        self.release_held_where(offset, |held| held.owner == Some(owner));
+    }
+
+    fn release_held_where(&mut self, offset: usize, matches: impl Fn(&HeldNote) -> bool) {
+        let mut index = 0;
+        while index < self.held.len() {
+            if matches(&self.held[index]) {
+                let held = self.held.swap_remove(index);
+                self.release_scheduled(held, offset);
+            } else {
+                index += 1;
             }
         }
     }
