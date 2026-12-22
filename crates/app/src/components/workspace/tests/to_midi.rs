@@ -1,3 +1,5 @@
+#![allow(clippy::panic, reason = "test")]
+
 //! Converting an audio clip to notes, from the clip menu's action on.
 
 use std::path::Path;
