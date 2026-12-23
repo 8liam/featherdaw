@@ -23,7 +23,7 @@ pub enum LcdSize {
     /// Toolbar and panel body size.
     #[default]
     Regular,
-    /// Fits a 20 px panel title bar.
+    /// Fits a panel title bar.
     Compact,
 }
 

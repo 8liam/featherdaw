@@ -1,4 +1,4 @@
-//! The 20 px title bar: menu triangle, header controls, title, window buttons.
+//! The title bar: menu triangle, title, header controls, window buttons.
 
 use gpui::{
     AnyElement, AnyView, App, ClickEvent, Context, Div, ElementId, InteractiveElement as _,
@@ -39,17 +39,18 @@ fn button(
         .into_any_element()
 }
 
-/// An empty 20 px title bar row in the panel chrome colors. Floating panels
-/// fill it with their controls; a docked view such as the playlist uses it
-/// for its own title bar.
+/// An empty title bar row in the panel chrome colors, as high as a docked view
+/// such as the playlist has it. Floating panels make it higher and fill it
+/// with their controls.
 pub fn title_bar_row(cx: &App) -> Div {
-    let colors = theme(cx).colors;
+    let palette = theme(cx);
+    let colors = palette.colors;
     div()
         .flex()
         .items_center()
         .flex_shrink_0()
         .gap(px(TITLE_GAP))
-        .h(px(TITLE_HEIGHT))
+        .h(palette.sizes.docked_title_height)
         .px(px(TITLE_PADDING))
         .bg(colors.title_bar)
         .border_b_1()
@@ -73,52 +74,55 @@ pub fn header_slot(header: AnyView) -> Div {
 }
 
 impl FloatingPanel {
+    /// A part of the title bar that moves the panel.
+    fn drag_area(&self, cx: &mut Context<Self>) -> Div {
+        let area = div().h_full();
+        if self.state == PanelWindowState::Maximized {
+            return area;
+        }
+        area.cursor_move().on_mouse_down(
+            MouseButton::Left,
+            cx.listener(|this, event, _, cx| this.begin(event, false, cx)),
+        )
+    }
+
     pub(super) fn title_bar(&self, cx: &mut Context<Self>) -> AnyElement {
-        let mut bar = title_bar_row(cx);
+        let mut bar = title_bar_row(cx).h(theme(cx).sizes.panel_title_height);
         if let Some(menu) = self.on_menu.clone() {
             bar = bar.child(button(MENU, cx, move |event, window, cx| {
                 menu(event, window, cx)
             }));
         }
-        let has_header = self.header.is_some();
-        if let Some(header) = self.header.clone() {
-            bar = bar.child(header_slot(header));
-        }
-        let title = div();
-        let title = if has_header {
-            title.flex_shrink_0().min_w(px(TITLE_DRAG_MIN))
-        } else {
-            title.flex_1().min_w_0()
-        };
-        let mut title = title
-            .h_full()
+        let title = self
+            .drag_area(cx)
             .flex()
             .items_center()
             .overflow_hidden()
             .whitespace_nowrap()
             .child(self.title.clone());
-        if self.state != PanelWindowState::Maximized {
-            title = title.cursor_move().on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|this, event, _, cx| this.begin(event, false, cx)),
-            );
-        }
-        bar.child(title)
-            .child(button(
-                MINIMIZE,
-                cx,
-                cx.listener(|this, _, _, cx| this.toggle(PanelWindowState::Minimized, cx)),
-            ))
-            .child(button(
-                MAXIMIZE,
-                cx,
-                cx.listener(|this, _, _, cx| this.toggle(PanelWindowState::Maximized, cx)),
-            ))
-            .child(button(
-                CLOSE,
-                cx,
-                cx.listener(|_, _, _, cx| cx.emit(FloatingPanelEvent::CloseRequested)),
-            ))
-            .into_any_element()
+        bar = match self.header.clone() {
+            Some(header) => bar
+                // A header that draws its own title leaves the panel's empty.
+                .children((!self.title.is_empty()).then(|| title.flex_shrink_0()))
+                .child(header_slot(header))
+                .child(self.drag_area(cx).flex_shrink_0().w(px(TITLE_DRAG_MIN))),
+            None => bar.child(title.flex_1().min_w_0()),
+        };
+        bar.child(button(
+            MINIMIZE,
+            cx,
+            cx.listener(|this, _, _, cx| this.toggle(PanelWindowState::Minimized, cx)),
+        ))
+        .child(button(
+            MAXIMIZE,
+            cx,
+            cx.listener(|this, _, _, cx| this.toggle(PanelWindowState::Maximized, cx)),
+        ))
+        .child(button(
+            CLOSE,
+            cx,
+            cx.listener(|_, _, _, cx| cx.emit(FloatingPanelEvent::CloseRequested)),
+        ))
+        .into_any_element()
     }
 }

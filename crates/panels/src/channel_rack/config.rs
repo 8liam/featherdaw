@@ -178,7 +178,7 @@ pub(super) const MINI_NOTE_HEIGHT: f32 = 4.0;
 pub(super) const MIDI_MAX: u8 = 127;
 pub(super) const STEP_VELOCITY: f32 = 1.0;
 
-/// Title bar header controls; they must fit the 20 px bar.
+/// Title bar header controls; they must fit the bar.
 pub(super) const HEADER_GAP: f32 = 4.0;
 pub(super) const HEADER_BUTTON_SIZE: f32 = 18.0;
 pub(super) const HEADER_GLYPH_SIZE: f32 = 11.0;

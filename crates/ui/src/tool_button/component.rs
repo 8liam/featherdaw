@@ -30,9 +30,14 @@ fn glyph(glyph: ToolGlyph, color: Hsla, size: Pixels) -> AnyElement {
 
 impl RenderOnce for ToolButton {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let colors = theme(cx).colors;
+        let palette = theme(cx);
+        let colors = palette.colors;
         let flat = self.style == ToolStyle::Flat;
-        let size = if flat { FLAT_SIZE } else { 28. };
+        let (width, height) = if flat {
+            (palette.sizes.title_tool, palette.sizes.title_tool)
+        } else {
+            (px(FACE_WIDTH), px(FACE_HEIGHT))
+        };
         let solid = self.active && self.solid;
         let color = if solid {
             colors.accent_ink
@@ -45,7 +50,7 @@ impl RenderOnce for ToolButton {
         let mut element = div()
             .id(self.id)
             .flex_shrink_0()
-            .h(px(size))
+            .h(height)
             .rounded(px(CORNER))
             .flex()
             .items_center()
@@ -62,7 +67,7 @@ impl RenderOnce for ToolButton {
                 .text_color(color)
                 .child(label.clone());
         } else {
-            element = element.w(px(if flat { size } else { 30. }));
+            element = element.w(width);
         }
         let face = if solid { colors.accent } else { colors.active };
         if self.active {

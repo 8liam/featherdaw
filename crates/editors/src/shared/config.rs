@@ -43,8 +43,8 @@ pub(super) const TOOL_GAP: f32 = 2.0;
 /// Where each editor shows its toolbar. The workspace mounts
 /// `header_controls()` in the panel title bar, so the in-editor row is off.
 pub const TOOLBAR_PLACEMENT: ToolbarPlacement = ToolbarPlacement::PanelHeader;
-/// Side of a glyph menu button, matching the 18 px flat tool buttons.
-pub(super) const GLYPH_BUTTON_SIZE: f32 = 18.0;
+/// Side of a glyph menu button, matching the title bar tools of the theme.
+pub(super) const GLYPH_BUTTON_SIZE: f32 = 20.0;
 /// Glyph inside a menu button, matching the flat tool button glyph.
 pub(super) const GLYPH_SIZE: f32 = 16.0;
 /// Space between tool groups in the header.

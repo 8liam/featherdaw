@@ -15,5 +15,5 @@ pub(super) const POINTER_START: f32 = 2.0 / 9.0;
 pub(super) const POINTER_END: f32 = 6.6 / 9.0;
 pub(super) const FACE_RADIUS: f32 = 6.8 / 22.0;
 pub(super) const POINTER_WIDTH: f32 = 1.8;
-/// Diameter of a compact knob, small enough for a 20 px panel title bar.
+/// Diameter of a compact knob, small enough for a panel title bar.
 pub(super) const COMPACT_DIAMETER: f32 = 16.0;

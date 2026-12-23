@@ -47,7 +47,7 @@ impl FloatingPanel {
         }
     }
 
-    /// Puts a view between the menu triangle and the title, such as a panel's tool buttons.
+    /// Puts a view between the title and the window buttons, such as a panel's tool buttons.
     pub fn set_header_controls(&mut self, header: Option<AnyView>, cx: &mut Context<Self>) {
         self.header = header;
         cx.notify();

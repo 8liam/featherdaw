@@ -10,9 +10,9 @@ pub(crate) const KEY_CONTEXT: &str = "Toolbar";
 pub(crate) const PANEL_LABEL: &str = "Toolbar";
 
 // Layout. Two rows like FL's default toolbar.
-pub(crate) const ROW_HEIGHT: f32 = 28.0;
-pub(crate) const ROW_GAP: f32 = 4.0;
-pub(crate) const TOOLBAR_PADDING: f32 = 4.0;
+pub(crate) const ROW_HEIGHT: f32 = 32.0;
+pub(crate) const ROW_GAP: f32 = 10.0;
+pub(crate) const TOOLBAR_PADDING: f32 = 5.0;
 /// Space between panels of a row.
 pub(crate) const PANEL_GAP: f32 = 10.0;
 /// Space between buttons inside a panel.

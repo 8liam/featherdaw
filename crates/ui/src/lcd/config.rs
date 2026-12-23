@@ -7,7 +7,7 @@ pub(super) const BORDER: f32 = 1.0;
 pub(super) const PADDING: f32 = 6.0;
 pub(super) const CORNER: f32 = 3.0;
 pub(super) const DIGIT_SIZE: f32 = 15.0;
-/// Compact face that fits a 20 px panel title bar.
+/// Compact face that fits a panel title bar.
 pub(super) const COMPACT_CELL_WIDTH: f32 = 7.0;
 pub(super) const COMPACT_HEIGHT: f32 = 16.0;
 pub(super) const COMPACT_PADDING: f32 = 3.0;

@@ -294,7 +294,10 @@ mod tests {
                 let _ = window.draw(cx);
             });
             let toolbar = cx.debug_bounds("studio-toolbar").unwrap();
-            assert_eq!(toolbar.size.height, px(68.));
+            assert_eq!(
+                toolbar.size.height,
+                px(2. * ROW_HEIGHT + ROW_GAP + 2. * TOOLBAR_PADDING)
+            );
             let panels = cx.debug_bounds("toolbar-panels").unwrap();
             assert_eq!(panels.size.height, px(ROW_HEIGHT));
             assert!(panels.right() <= toolbar.right() - px(TOOLBAR_PADDING));

@@ -253,24 +253,30 @@ pub(super) const LAGOON: Palette = Palette {
 };
 
 pub(crate) mod sizes {
-    /// Two 28 px rows, a 4 px gap and 4 px padding above and below.
-    pub(crate) const TOOLBAR_HEIGHT: f32 = 68.0;
+    /// Two 32 px rows, a 10 px gap and 5 px padding above and below.
+    pub(crate) const TOOLBAR_HEIGHT: f32 = 84.0;
     pub(crate) const HINT_BAR_HEIGHT: f32 = 24.0;
-    pub(crate) const BROWSER_ROW_HEIGHT: f32 = 20.0;
-    pub(crate) const CHANNEL_ROW_HEIGHT: f32 = 32.0;
+    pub(crate) const BROWSER_ROW_HEIGHT: f32 = 24.0;
+    /// Title bar of a floating panel.
+    pub(crate) const PANEL_TITLE_HEIGHT: f32 = 30.0;
+    /// Title bar of a view docked in the window, such as the playlist.
+    pub(crate) const DOCKED_TITLE_HEIGHT: f32 = 24.0;
+    /// Side of a tool in a title bar. It fits the lower, docked bar.
+    pub(crate) const TITLE_TOOL: f32 = 20.0;
+    pub(crate) const CHANNEL_ROW_HEIGHT: f32 = 31.0;
     pub(crate) const KNOB_SMALL: f32 = 22.0;
     pub(crate) const KNOB_LARGE: f32 = 36.0;
     pub(crate) const FADER_WIDTH: f32 = 24.0;
     pub(crate) const FADER_HEIGHT: f32 = 140.0;
     pub(crate) const METER_WIDTH: f32 = 10.0;
-    pub(crate) const STEP_WIDTH: f32 = 18.0;
-    pub(crate) const STEP_HEIGHT: f32 = 26.0;
-    pub(crate) const PIANO_KEY_WIDTH: f32 = 64.0;
-    pub(crate) const RULER_HEIGHT: f32 = 20.0;
-    pub(crate) const TRACK_HEADER_WIDTH: f32 = 140.0;
+    pub(crate) const STEP_WIDTH: f32 = 14.0;
+    pub(crate) const STEP_HEIGHT: f32 = 20.0;
+    pub(crate) const PIANO_KEY_WIDTH: f32 = 74.0;
+    pub(crate) const RULER_HEIGHT: f32 = 22.0;
+    pub(crate) const TRACK_HEADER_WIDTH: f32 = 114.0;
     pub(crate) const TRACK_HEIGHT_SMALL: f32 = 28.0;
-    pub(crate) const TRACK_HEIGHT_NORMAL: f32 = 48.0;
-    pub(crate) const TRACK_HEIGHT_LARGE: f32 = 96.0;
+    pub(crate) const TRACK_HEIGHT_NORMAL: f32 = 54.0;
+    pub(crate) const TRACK_HEIGHT_LARGE: f32 = 108.0;
 }
 
 /// Opacity of the selection rectangle.

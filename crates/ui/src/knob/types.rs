@@ -43,7 +43,7 @@ pub enum KnobSize {
     Small,
     /// Large size.
     Large,
-    /// Fits a 20 px panel title bar or a dense list row.
+    /// Fits a panel title bar or a dense list row.
     Compact,
 }
 
