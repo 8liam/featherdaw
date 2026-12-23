@@ -107,7 +107,7 @@ WINDOW_SHOT=/tmp/window.png cargo test -p featherdaw window_shot -- --ignored --
 | `WINDOW_SHOT_SCALE` | Picture pixels per logical pixel. Defaults to 1 |
 | `WINDOW_SHOT_LAYOUT` | `default` puts the panels where a new project has them |
 
-`plugin_gallery` does the same for the plugin editors: `cargo run -p studio-panels --example plugin_gallery -- <folder> [id words]`.
+[design.md](design.md) has the measurements to hold a capture against. `plugin_gallery` does the same for the plugin editors: `cargo run -p studio-panels --example plugin_gallery -- <folder> [id words]`.
 
 ## Single views
 
