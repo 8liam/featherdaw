@@ -131,10 +131,10 @@ Each row is one GPUI view (`Entity<T>` implementing `Render`) or one stateless c
 | Toolbar | `Toolbar` view | `crates/panels/src/toolbar/` | Hint panel, menus, transport, tempo LCD, song position, pattern selector, snap, shortcut buttons, CPU |
 | Hint bar | `HintBar` view | `crates/panels/src/hint_bar/` | Reads `WorkspaceState::hint` |
 | Browser | `Browser` view | `crates/panels/src/browser/` | Virtualized tree with `gpui::uniform_list`, search input, preview waveform |
-| Channel rack | `ChannelRack` view | `crates/panels/src/channel_rack/` | Rows are `RenderOnce` components; step grid painted with `canvas` |
+| Channel rack | `ChannelRack` view | `crates/panels/src/channel_rack/` | Rows are built by the view; knobs, light and step grid of a row are cached views, the grid painted with `canvas`. The steps of all rows share one sideways scroll position, the controls stay |
 | Piano roll | `PianoRoll` view | `crates/editors/src/piano_roll/` | Keyboard, grid, notes, velocity lane: all painted with `canvas`; playhead in a separate small view |
 | Playlist | `Playlist` view | `crates/editors/src/playlist/` | Ruler, track headers, clip canvas, pattern picker; playhead overlay view |
-| Mixer | `Mixer` view | `crates/panels/src/mixer/` | Horizontal strip list; meters painted by `meter` widget |
+| Mixer | `Mixer` view | `crates/panels/src/mixer/` | Horizontal strip list; the `meter` widget is a cached view of its own, laid over the strip beside the fader |
 | Floating panel frame | `FloatingPanel` view | `crates/ui/src/floating_panel/` | Generic container for rack, piano roll, mixer |
 | Knob, fader, meter, LCD, step button, waveform | `RenderOnce` components | `crates/ui/src/<name>/` | Custom painted with `canvas` |
 

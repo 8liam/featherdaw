@@ -300,7 +300,7 @@ Files: `crates/panels/src/channel_rack/`. Panel 530x254.
 | Mute light | 13 | 10x10 | |
 | Pan knob | 27 | 16 | `KnobSize::Compact` |
 | Volume knob | 45 | 16 | `KnobSize::Compact` |
-| Mixer track | 68 | 35x26 | Number at the right |
+| Mixer track | 68 | 35x26 | Number at the right, in the size it had |
 | Name | 111 | 98x27 | Corners 5. Channel type icon at the left, name centered in the rest |
 | Selector | 219 | 10x28 | |
 | Steps | 238 | 14x20 | Pitch 17, corners 4. Sixteen steps end at 507 |
@@ -308,21 +308,9 @@ Files: `crates/panels/src/channel_rack/`. Panel 530x254.
 
 The list starts 18 px under the title bar. The first row's center is then at `ry` 63.
 
-Footer, `ry` 226-254: 28 high, a 20 px "+" without a face centered under the name column (`rx` 162), the horizontal scrollbar from 234 on.
+Footer, `ry` 226-254: 28 high, a 20 px "+" without a face centered under the name column (`rx` 160), the horizontal scrollbar from 234 on. That scrollbar shows only when the pattern has more steps than fit.
 
-### What to change
-
-| Now | Target | File |
-| --- | --- | --- |
-| Title first, then triangle, filter, swing, length, graph | Triangle, filter over the names, title, then the rest | `header.rs`; empty title in `crates/app/src/components/workspace/panels.rs` |
-| Small 22 px knobs | Compact 16 px knobs | `channel_row.rs`; the cached width is `knob_small * 2 + GAP` there |
-| Mixer track field 24x16 | 35x26 | `channel_row.rs` |
-| Name 106x22 | 98x27 | `config.rs`, `NAME_WIDTH`, `NAME_HEIGHT` |
-| Selector 7x22 | 10x28 | `config.rs`, `SELECT_WIDTH`, `SELECT_HEIGHT` |
-| 2 px between steps | 3 px | `config.rs`, `STEP_GAP`. `graph.rs` and `step_grid.rs` read it too |
-| Rows start right under the title bar | 18 px of space first | `component.rs`, `rack-scroll` |
-| Footer 44 high with a 32 px button in the middle of the panel | 28 high, "+" under the names | `component.rs`, `footer` and `add_menu` |
-| No scrollbars | Vertical at the right, horizontal in the footer | `component.rs` |
+The steps scroll sideways on their own, in all rows at once. The controls left of them stay in place. The scrollbar column is kept free, so no part of step 17 shows at the default width.
 
 The graph editor lane under the selected channel keeps its height (56) and lines up with the steps.
 
@@ -368,17 +356,7 @@ It is not in the reference. It stays at the right end of the mixer, 210 wide, th
 | Sends | 20 for the heading, 20 per row | |
 | Inputs | 20 for the heading, 20 per row | Scrolls with the sends |
 
-### What to change
-
-| Now | Target | File |
-| --- | --- | --- |
-| Meter above the switches, 56 long | Beside the fader, as long as the fader | `component.rs`, `strip`; `strip.rs`, `height` and `render`; `config.rs`, `METER_LENGTH` |
-| Four switches of 13 px run into the next strip | 12 px with 1 px gaps | `config.rs`, `strip.rs`, `record_row` |
-| Small 22 px knobs | Compact 16 px knobs | `strip.rs` |
-| Inspector 220 wide, slots at a 26 px pitch | 210 wide, 24 px pitch | `config.rs`, `EFFECTS_WIDTH`, `SLOT_GAP` |
-| Title first, then inspector toggle and menu | Menu, title, toggle at the right | `header.rs`; empty title in `panels.rs` |
-
-The meter is a cached view of its own, laid over the strip, so that levels do not redraw the controls. Keep that. `fit_faders` has to stretch the meter with the fader. The narrow (52) and wide (72) strip presets stay, and the four switches have to fit the narrow one.
+The meter is a cached view of its own, laid over the strip, so that levels do not redraw the controls. `fit_faders` stretches it with the fader. The narrow (52) and wide (72) strips use the same rows, and the four switches fit the narrow one.
 
 ## Controls the reference does not have
 
