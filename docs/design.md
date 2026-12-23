@@ -199,7 +199,7 @@ The reference has a song overview above its ruler, which we do not have. Without
 
 ### Pattern picker item
 
-140x30, corners 4. Type icon 11 px at 9 from the left, name from 20, both on the center line of the top 20 px. The bottom 8 px show the notes as in a clip preview, using `PatternPreview`. The color bar we have stays at the left edge. The current pattern keeps the selected background.
+140x30, corners 4. Type icon 11 px at 6 from the left, name from 21, both on the center line of the top 20 px. Audio and automation items have no notes, so their icon and name sit on the center line of the whole item. The bottom 8 px show the notes as in a clip preview, using `PatternPreview`. The color bar we have stays at the left edge. The current pattern keeps the selected background, the others get `panel_header`.
 
 ### Track header
 
@@ -207,7 +207,7 @@ The chip is 102x51 at `x` 387-489, corners 4, with a 3 px gap to the next one an
 
 ### Clip
 
-Fills the track height less 3 px, and its length less 2 px. Corners 4. Caption 15 high with an 11 px type icon at 4 from the left and the name from 16. The clip menu, which is the triangle in the caption now, takes the place of that icon: a click on the icon opens it. The body starts 2 px under the caption.
+Fills the track height less 3 px, and its length less 2 px. Corners 4. Caption 15 high with an 11 px type icon at 4 from the left and the name from 16. A click on the icon opens the clip menu. Clips narrower than 20 px have no icon. On an audio clip the fade in handle sits between the icon and the name, so its name starts at 24. The body starts 2 px under the caption.
 
 ### Zoom of a new playlist
 
@@ -218,13 +218,13 @@ Fills the track height less 3 px, and its length less 2 px. Corners 4. Caption 1
 | Now | Target | File |
 | --- | --- | --- |
 | Picker 104 wide | 162 | `shared/config.rs`, `PATTERN_PICKER_WIDTH` |
-| Picker rows are plain lines at 24 | 140x30 blocks at 32, with icon and notes | `pattern_picker.rs`, `row` |
+| Picker rows are plain lines at 24 | 140x30 blocks at 32, with icon and notes | `pattern_picker.rs`, `block` |
 | Picker tabs at the left, audio first | Spread over the width, patterns first | `pattern_picker.rs`, `ClipTab::ALL` and `picker` |
 | No "+" in the picker | A 22 px row at the bottom | `pattern_picker.rs` |
-| Track header is flush and square | A chip with gaps and corners | `shared/types/drawing.rs`, `paint_rows` |
+| Track header is flush and square | A chip with gaps and corners | `shared/types/drawing/rows.rs`, `paint_track` |
 | Empty corner above the headers | "+" that inserts a track | `shared/types/editor/controls.rs` |
-| Marker names sit in the ruler and hide bar numbers | A lane of their own under the ruler. Clicks and drags on markers use the lane, the ruler keeps seeking and selecting | `shared/types/drawing.rs`, `shared/types/editor/arrangement.rs`, and `Layout` in `shared/types.rs` |
-| Clips are square and 1 px apart | Corners 4, 2 px apart. Keep the single quad path: a quad with corner radii is still one quad | `paint.rs`, `surface`; `config.rs`, `CLIP_SEAM` |
+| Marker names sit in the ruler and hide bar numbers | A lane of their own under the ruler. A right-click on a flag or name in the lane opens the marker's menu. The ruler keeps seeking and selecting, and so does the lane. Markers cannot be dragged | `shared/types/drawing.rs`, `shared/types/editor/arrangement.rs`, and `Layout` in `shared/types/layout.rs` |
+| Clips are square and 1 px apart | Corners 4, 2 px apart. The renderer draws a quad with corner radii as five, so only the clip's body and caption get them | `paint.rs`, `surface`; `config.rs`, `CLIP_SEAM` |
 | Triangle in the caption | Type icon that opens the same menu | `paint.rs`, `config.rs` |
 | 57.6 px per bar | 23 px per bar | `shared/config.rs`, `PLAYLIST_INITIAL_SCALE` |
 
@@ -267,15 +267,15 @@ Zoom of a new piano roll: 400 px per bar, 1.04 px per tick. Notes keep a 1 px ga
 | Now | Target | File |
 | --- | --- | --- |
 | Rows 14 high | 19 | `shared/config.rs`, `PIANO_ROW_HEIGHT` |
-| Lane 76 high, fixed | 186, or a third of the body | `shared/config.rs`, `VELOCITY_LANE_HEIGHT`; the cap in `shared/types/editor.rs`, `Surface` |
-| Lane target menu and color swatch in the title bar | Lane header and top left corner | `shared/header.rs`, `piano_items`; `shared/types/editor/controls.rs` |
-| Lane name painted over the lane header | Replaced by the button | `shared/types/drawing.rs`, `paint_velocity` |
+| Lane 76 high, fixed | 186, or a third of the body | `shared/config.rs`, `VELOCITY_LANE_HEIGHT`; the cap in `shared/types/layout.rs`, `lane_limit` |
+| Lane target menu and color swatch in the title bar | Lane header and top left corner | `piano_roll/side_controls.rs`; `shared/types/editor/controls.rs` |
+| Lane name painted over the lane header | Replaced by the button | `shared/types/drawing/lane.rs`, `paint_velocity` |
 | Ghost toggle at the far right, cut off when the panel is narrow | After the tools | `shared/header.rs` |
 | Portamento and slide as words | Icons | `piano_roll/menus.rs`, `glide_toggle` |
 | 173 px per bar | 400 px per bar | `shared/config.rs`, `PIANO_INITIAL_SCALE` |
 | Black keys 0.68 of the keyboard | 0.64 | `shared/config.rs`, `BLACK_KEY_SHARE` |
 
-The divider that resizes the lane and the scrollbar are new controls. Do them after the rest and leave them out if they need more than the editor's own state.
+The divider that resizes the lane and the scrollbar are new controls. Both use only the editor's own state, so the lane height is not saved with the project.
 
 ## Channel rack
 
@@ -372,7 +372,7 @@ The meter is a cached view of its own, laid over the strip, so that levels do no
 | Browser collapse, refresh and add folder | Browser title bar, at the right |
 | Browser preview strip and status | Above the search bar |
 | Time ruler toggle | Playlist title bar, after the title |
-| Clip menu | The type icon in the clip's caption, and right-click as now |
+| Clip menu | The type icon in the clip's caption |
 | Portamento, slide, note color | Piano roll title bar and top left corner |
 | Scale and chord menus | Piano roll title bar, after snap |
 | Graph editor target | Rack title bar, while the graph shows |
