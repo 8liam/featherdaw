@@ -1,14 +1,16 @@
 //! gpui tests for the parts around the grid: picker items, track chips, the
 //! marker lane, the event lane's divider and the scrollbar.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use gpui::{
     AppContext as _, Entity, Modifiers, MouseButton, Pixels, Point, TestAppContext,
     VisualTestContext, point, px, size,
 };
-use studio_core::{Edit, Pattern, Tick};
+use studio_core::{
+    Edit, EngineCommand, EngineControl, EngineSendError, EngineState, Pattern, Tick,
+};
 use studio_state::AppState;
 use studio_state::actions::NextEmptyPattern;
 
@@ -191,22 +193,49 @@ fn a_long_channel_name_leaves_the_piano_roll_title_bar_whole(cx: &mut TestAppCon
     assert!(title.right() <= px(NARROW_HEADER), "{title:?}");
 }
 
+/// Engine that keeps the positions it is sent.
+struct SeekLog {
+    seeks: Rc<RefCell<Vec<Tick>>>,
+    state: EngineState,
+}
+
+impl EngineControl for SeekLog {
+    fn send(&mut self, command: EngineCommand) -> Result<(), EngineSendError> {
+        if let EngineCommand::SetPosition(at) = command {
+            self.seeks.borrow_mut().push(at);
+        }
+        Ok(())
+    }
+
+    fn latest_state(&mut self) -> &EngineState {
+        &self.state
+    }
+
+    fn collect_garbage(&mut self) -> usize {
+        0
+    }
+}
+
 #[gpui::test]
 fn the_ruler_and_the_marker_lane_move_the_playhead(cx: &mut TestAppContext) {
     init(cx);
+    let seeks = Rc::new(RefCell::new(Vec::new()));
+    let engine = SeekLog {
+        seeks: seeks.clone(),
+        state: EngineState::default(),
+    };
+    cx.update(|cx| AppState::init(cx, Some(Box::new(engine))));
     let (editor, cx) = open(Kind::Playlist, cx);
     let layout = editor.read_with(cx, |editor, _| editor.layout.get());
-    let x = editor.read_with(cx, |editor, _| px(editor.viewport.x(Tick(768))));
+    let bar = Tick(1536);
+    let x = editor.read_with(cx, |editor, _| px(editor.viewport.x(bar)));
+    let items = editor.read_with(cx, |editor, _| editor.model.items.len());
     for lane in [layout.ruler_bounds(), layout.marker_lane()] {
         let at = point(lane.left() + x + px(1.0), lane.center().y);
-        let items = editor.read_with(cx, |editor, _| editor.model.items.len());
         cx.simulate_click(at, Modifiers::default());
+        assert_eq!(seeks.take(), [bar]);
         editor.read_with(cx, |editor, _| {
-            assert_eq!(
-                editor.model.items.len(),
-                items,
-                "a click over the grid draws nothing"
-            );
+            assert_eq!(editor.model.items.len(), items);
             assert!(editor.gesture.is_none());
         });
     }
