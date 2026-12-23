@@ -32,6 +32,7 @@ mod mpe;
 mod samples;
 mod scenario;
 mod to_midi;
+mod window_shot;
 
 type Commands = Rc<RefCell<Vec<EngineCommand>>>;
 

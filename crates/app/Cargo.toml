@@ -53,6 +53,9 @@ studio-engine = { workspace = true, features = ["test-support"] }
 gpui = { workspace = true, features = ["test-support"] }
 studio-utils = { workspace = true, features = ["test-support"] }
 
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+gpui-apple.workspace = true
+
 [[bench]]
 name = "dense_demo"
 harness = false

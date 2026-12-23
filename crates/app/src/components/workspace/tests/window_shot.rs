@@ -1,0 +1,162 @@
+//! Draws the whole main window to a PNG file without opening one, for
+//! looking over a layout change before and after.
+//!
+//! `WINDOW_SHOT=/tmp/window.png cargo test -p featherdaw window_shot --
+//! --ignored --nocapture`
+//!
+//! | Variable | Sets |
+//! | --- | --- |
+//! | `WINDOW_SHOT` | The PNG file to write |
+//! | `WINDOW_SHOT_PANELS` | Open panels as in `playlist,browser,mixer` |
+//! | `WINDOW_SHOT_THEME` | `dark`, `light`, `classic` or `lagoon` |
+//! | `WINDOW_SHOT_SIZE` | Window size in logical pixels, as in `1440x900` |
+//! | `WINDOW_SHOT_SCALE` | Picture pixels per logical pixel |
+//! | `WINDOW_SHOT_LAYOUT` | `default` for the panel positions of a new project |
+
+use std::sync::Arc;
+
+use gpui::{HeadlessAppContext, PlatformTextSystem, platform};
+use studio_core::ThemeChoice;
+use studio_state::ChannelSelection;
+
+use super::*;
+
+mod demo;
+
+const OUT: &str = "WINDOW_SHOT";
+const PANELS: &str = "WINDOW_SHOT_PANELS";
+const THEME: &str = "WINDOW_SHOT_THEME";
+const SIZE: &str = "WINDOW_SHOT_SIZE";
+const SCALE: &str = "WINDOW_SHOT_SCALE";
+const LAYOUT: &str = "WINDOW_SHOT_LAYOUT";
+const DEFAULT_LAYOUT: &str = "default";
+const DEFAULT_SIZE: (f32, f32) = (2000.0, 1125.0);
+/// Lets the engine bridge poll and the window settle.
+const SETTLE: Duration = Duration::from_millis(100);
+const SETTLE_ROUNDS: usize = 5;
+
+/// Panels shown when `WINDOW_SHOT_PANELS` is not set.
+const SHOWN: [PanelKind; 4] = [
+    PanelKind::Playlist,
+    PanelKind::Browser,
+    PanelKind::ChannelRack,
+    PanelKind::PianoRoll,
+];
+/// Panel corners and sizes inside the desk of a 2000x1125 window: the rack
+/// over the bottom left, the piano roll at the right, the mixer between.
+const PLACED: [(PanelKind, [f32; 4]); 3] = [
+    (PanelKind::ChannelRack, [44.0, 590.0, 530.0, 254.0]),
+    (PanelKind::PianoRoll, [940.0, 80.0, 800.0, 716.0]),
+    (PanelKind::Mixer, [44.0, 560.0, 1200.0, 440.0]),
+];
+
+fn option(name: &str) -> Option<String> {
+    std::env::var(name).ok().filter(|value| !value.is_empty())
+}
+
+/// The choice whose name is `word`, in any case.
+fn named<T: std::fmt::Debug + Copy>(choices: &[T], word: &str) -> T {
+    *choices
+        .iter()
+        .find(|choice| format!("{choice:?}").eq_ignore_ascii_case(word.trim()))
+        .expect("a panel or theme name")
+}
+
+/// The text system of the platform. The macOS platform only starts on the main
+/// thread, which the test runner keeps, so its text system is built directly.
+fn text_system() -> Arc<dyn PlatformTextSystem> {
+    #[cfg(target_os = "macos")]
+    return Arc::new(gpui_apple::AppleTextSystem::new());
+    #[cfg(not(target_os = "macos"))]
+    return platform::current_platform(true).text_system();
+}
+
+#[test]
+#[ignore = "developer tool; set WINDOW_SHOT to a PNG path"]
+fn window_shot() {
+    let out = option(OUT).expect("WINDOW_SHOT names the PNG file to write");
+    let kinds = DEFAULT_PANELS.map(|panel| panel.kind);
+    let shown: Vec<PanelKind> = option(PANELS).map_or(SHOWN.to_vec(), |list| {
+        list.split(',').map(|word| named(&kinds, word)).collect()
+    });
+    let theme = option(THEME).map_or(ThemeChoice::Dark, |word| named(&ThemeChoice::ALL, &word));
+    let (width, height) = option(SIZE).map_or(DEFAULT_SIZE, |size| {
+        let (width, height) = size.split_once('x').expect("a size like 2000x1125");
+        (width.parse().unwrap(), height.parse().unwrap())
+    });
+    let scale = option(SCALE).map_or(1.0, |scale| scale.parse().unwrap());
+    let placed: &[_] = if option(LAYOUT).as_deref() == Some(DEFAULT_LAYOUT) {
+        &[]
+    } else {
+        &PLACED
+    };
+
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("window-shot.osp");
+    studio_project::save_project(&demo::project(placed, &shown), &path).unwrap();
+
+    let mut cx = HeadlessAppContext::with_platform(
+        text_system(),
+        Arc::new(studio_ui::Assets),
+        platform::current_headless_renderer,
+    );
+    cx.update(|cx| {
+        gpui::init(cx);
+        studio_ui::init(cx);
+        studio_ui::set_theme(theme, cx);
+        studio_utils::paths::isolate_config_dir();
+        let engine = Recorder {
+            commands: Commands::default(),
+            state: EngineState::default(),
+        };
+        AppState::init(cx, Some(Box::new(engine)));
+        cx.bind_keys(keymap::key_bindings());
+    });
+    let window = cx
+        .open_window(gpui::size(px(width), px(height)), |window, cx| {
+            let launch = Launch {
+                options: LaunchOptions {
+                    project: Some(path),
+                    song: true,
+                    ..LaunchOptions::default()
+                },
+                started: Instant::now(),
+                settings: AppSettings::default(),
+                audio_error: None,
+                midi: Rc::new(crate::audio::midi::Midir),
+                autosave: None,
+            };
+            let workspace = cx.new(|cx| Workspace::new(launch, window, cx));
+            let host = studio_ui::TooltipHost::mount(workspace, window, cx);
+            cx.new(|cx| Root::new(host, window, cx))
+        })
+        .unwrap();
+    cx.simulate_window_scale_factor_change(window.into(), scale);
+    let settle = |cx: &mut HeadlessAppContext| {
+        for _ in 0..SETTLE_ROUNDS {
+            cx.advance_clock(SETTLE);
+            cx.run_until_parked();
+        }
+    };
+    settle(&mut cx);
+    cx.update(|cx| {
+        let state = AppState::global(cx);
+        let project = state.project.read(cx).project();
+        assert!(
+            !project.playlist.clips.is_empty(),
+            "the demo song did not open"
+        );
+        let last = project.patterns.last().unwrap();
+        let (pattern, channel) = (last.id, last.lanes[0].channel);
+        state.workspace.clone().update(cx, |workspace, cx| {
+            workspace.set_current_pattern(pattern, cx);
+            workspace.set_selected_channels(ChannelSelection::from_slice(&[channel]), cx);
+        });
+    });
+    settle(&mut cx);
+    cx.capture_screenshot(window.into())
+        .unwrap()
+        .save(&out)
+        .unwrap();
+    println!("wrote {out}");
+}
