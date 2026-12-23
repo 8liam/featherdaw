@@ -59,7 +59,7 @@ impl Workspace {
             ),
             (
                 PanelKind::ChannelRack,
-                CHANNEL_RACK_TITLE.into(),
+                SharedString::default(),
                 self.channel_rack.clone().into(),
                 Some(ChannelRack::header_controls(&self.channel_rack, cx)),
                 self.channel_rack.focus_handle(cx),

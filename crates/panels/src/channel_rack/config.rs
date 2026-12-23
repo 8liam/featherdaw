@@ -83,8 +83,6 @@ pub(super) const MENU_GROUP_RENAME: &str = "Rename";
 pub(super) const MENU_GROUP_DELETE: &str = "Delete group";
 pub(super) const RENAME_GROUP: &str = "Rename filter group";
 pub(super) const DELETE_GROUP: &str = "Delete filter group";
-/// Width of the group name field in the rack title bar.
-pub(super) const GROUP_NAME_WIDTH: f32 = 110.0;
 /// Filter groups the channel menu always offers, besides groups in use.
 pub(super) const GROUP_CHOICES: [&str; 6] = ["Drums", "Bass", "Keys", "Leads", "FX", "Vocals"];
 pub(super) const SET_COLOR: &str = "Color channels";
@@ -146,29 +144,69 @@ pub(super) const MENU_SHIFT_LEFT: &str = "Shift steps left";
 pub(super) const MENU_SHIFT_RIGHT: &str = "Shift steps right";
 pub(super) const NO_FREE_MIXER_TRACKS: &str = "There are too few free mixer tracks.";
 
-pub(super) const PADDING: f32 = 6.0;
 pub(super) const GAP: f32 = 4.0;
-pub(super) const NAME_WIDTH: f32 = 106.0;
-pub(super) const NAME_HEIGHT: f32 = 22.0;
-pub(super) const NAME_CORNER: f32 = 3.0;
+/// Space above the first row.
+pub(super) const LIST_PADDING: f32 = 18.0;
+/// Columns of a row, left to right: mute light, knobs, mixer track, name,
+/// selector and steps. Each gap is the space before the column it names.
+pub(super) const ROW_PADDING: f32 = 12.0;
+pub(super) const KNOBS_GAP: f32 = 4.0;
+/// Diameter of `KnobSize::Compact`.
+pub(super) const KNOB_SIZE: f32 = 16.0;
+/// Space between the pan and the volume knob.
+pub(super) const KNOB_GAP: f32 = 2.0;
+pub(super) const TRACK_GAP: f32 = 7.0;
+pub(super) const TRACK_WIDTH: f32 = 35.0;
+pub(super) const TRACK_HEIGHT: f32 = 26.0;
+pub(super) const NAME_GAP: f32 = 8.0;
+pub(super) const NAME_WIDTH: f32 = 98.0;
+pub(super) const NAME_HEIGHT: f32 = 27.0;
+pub(super) const NAME_CORNER: f32 = 5.0;
+pub(super) const SELECT_GAP: f32 = 10.0;
+/// Left edge of the name column.
+pub(super) const NAME_LEFT: f32 = ROW_PADDING
+    + MUTE_SIZE
+    + KNOBS_GAP
+    + KNOB_SIZE * 2.0
+    + KNOB_GAP
+    + TRACK_GAP
+    + TRACK_WIDTH
+    + NAME_GAP;
+/// Space before the area the steps scroll in, and inside it before the first.
+pub(super) const STEPS_GAP: f32 = 5.0;
+pub(super) const STEPS_PADDING: f32 = 4.0;
+/// Left edge of the area the steps scroll in, level with the scrollbar in the
+/// footer.
+pub(super) const STEPS_LEFT: f32 = NAME_LEFT + NAME_WIDTH + SELECT_GAP + SELECT_WIDTH + STEPS_GAP;
+/// Right of the steps: a gap, the vertical scrollbar and the panel edge. The
+/// default panel has room for 16 steps and no part of the next.
+pub(super) const STEPS_RIGHT: f32 = 19.0;
+pub(super) const SCROLLBAR_WIDTH: f32 = 9.0;
+pub(super) const SCROLLBAR_EDGE: f32 = 4.0;
+/// Bar inside the scrollbar track, and the space on its outer side.
+pub(super) const SCROLLBAR_THUMB: f32 = 7.0;
+pub(super) const SCROLLBAR_INSET: f32 = 1.0;
+/// Bar below the list with the "+" and the horizontal scrollbar.
+pub(super) const FOOTER_HEIGHT: f32 = 28.0;
 pub(super) const TYPE_GLYPH_SIZE: f32 = 11.0;
 pub(super) const MUTE_SIZE: f32 = 10.0;
 /// Channel selector: a thin upright pill right of the name.
-pub(super) const SELECT_WIDTH: f32 = 7.0;
-pub(super) const SELECT_HEIGHT: f32 = 22.0;
+pub(super) const SELECT_WIDTH: f32 = 10.0;
+pub(super) const SELECT_HEIGHT: f32 = 28.0;
 pub(super) const SELECT_CORNER: f32 = 3.0;
 pub(super) const SELECT_INSET: f32 = 2.0;
 pub(super) const SOLO_RING: f32 = 2.0;
 pub(super) const MUTED_OPACITY: f32 = 0.5;
 pub(super) const LED_THRESHOLD: f32 = 0.001;
-pub(super) const STEP_BORDER: f32 = 1.0;
+/// Mute light outline and graph editor lines.
+pub(super) const LINE_WIDTH: f32 = 1.0;
 /// Line around the step the keyboard edits.
 pub(super) const STEP_CURSOR_WIDTH: f32 = 2.0;
 /// Hint bar text for the step under the cursor, before its number and state.
 pub(super) const STEP_CURSOR_HINT: &str = "Step";
 pub(super) const STEP_IS_ON: &str = "on";
 pub(super) const STEP_IS_OFF: &str = "off";
-pub(super) const STEP_GAP: f32 = 2.0;
+pub(super) const STEP_GAP: f32 = 3.0;
 /// Steps past a channel's loop are drawn faded.
 pub(super) const STEP_OUTSIDE_LOOP_OPACITY: f32 = 0.35;
 pub(super) const NAME_TEXT: f32 = 13.0;
@@ -178,14 +216,29 @@ pub(super) const MINI_NOTE_HEIGHT: f32 = 4.0;
 pub(super) const MIDI_MAX: u8 = 127;
 pub(super) const STEP_VELOCITY: f32 = 1.0;
 
-/// Title bar header controls; they must fit the bar.
-pub(super) const HEADER_GAP: f32 = 4.0;
-pub(super) const HEADER_BUTTON_SIZE: f32 = 18.0;
+/// Title bar header controls. The title bar puts them this far from the left
+/// edge of the rack.
+pub(super) const HEADER_LEFT: f32 = 6.0;
+pub(super) const HEADER_GAP: f32 = 6.0;
 pub(super) const HEADER_GLYPH_SIZE: f32 = 11.0;
-pub(super) const LENGTH_CHARS: usize = 3;
+/// Graph editor toggle and "+" of the footer.
+pub(super) const TOOL_GLYPH_SIZE: f32 = 14.0;
+/// Display filter and pattern length.
+pub(super) const HEADER_FIELD_HEIGHT: f32 = 24.0;
+pub(super) const LENGTH_WIDTH: f32 = 36.0;
+/// Space between the display filter and what follows it.
+pub(super) const TITLE_GAP: f32 = 23.0;
+/// From the left edge of the title to the swing knob.
+pub(super) const TITLE_WIDTH: f32 = 94.0;
+/// Narrowest display filter; below that the title bar clips its end, and the
+/// panel menu has the graph editor and its target.
+pub(super) const FILTER_MIN_WIDTH: f32 = 36.0;
+/// How readily the title and then the gaps give way in a narrow panel,
+/// against 1 for the display filter.
+pub(super) const TITLE_SHRINK: f32 = 1000.0;
+pub(super) const SPACE_SHRINK: f32 = 30.0;
 /// Graph editor lane under the selected channel.
 pub(super) const GRAPH_HEIGHT: f32 = 56.0;
-pub(super) const GRAPH_BAR_INSET: f32 = 1.0;
 /// Velocity a reset step gets, and the pan it centers on.
 pub(super) const GRAPH_DEFAULT_PAN: f32 = 0.0;
 /// Semitones from the root key to the top or bottom of the note lane.

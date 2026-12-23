@@ -51,7 +51,6 @@ pub(super) const CYCLE: [PanelKind; 5] = [
     PanelKind::Performance,
 ];
 
-pub(super) const CHANNEL_RACK_TITLE: &str = "Channel rack";
 pub(super) const PERFORMANCE_TITLE: &str = "Performance";
 
 /// Project file extension.

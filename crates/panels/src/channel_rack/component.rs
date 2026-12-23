@@ -5,10 +5,14 @@ use std::hash::{BuildHasher as _, Hasher as _};
 use std::rc::Rc;
 use studio_ui::TooltipExt as _;
 
+use gpui::component::Sizable as _;
+use gpui::component::button::ButtonVariants as _;
 use gpui::component::menu::{DropdownMenu as _, PopupMenuItem};
+use gpui::component::scroll::{Scrollbar, ScrollbarMode};
 use gpui::{
     App, Context, FocusHandle, Focusable, InteractiveElement as _, IntoElement, ParentElement as _,
-    Render, StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, canvas, div, px,
+    Pixels, Point, Render, StatefulInteractiveElement as _, Styled as _, WeakEntity, Window,
+    canvas, div, px,
 };
 use studio_core::config::DEFAULT_PATTERN_STEPS;
 use studio_core::rack::StepTransform;
@@ -102,6 +106,7 @@ impl ChannelRack {
             grid_revision: 0,
             step_cursor: None,
             reveal: Default::default(),
+            steps_scroll: Default::default(),
             clipboard: Vec::new(),
             solo: None,
             graph: Default::default(),
@@ -162,6 +167,22 @@ impl ChannelRack {
             .map_or(DEFAULT_PATTERN_STEPS, |pattern| {
                 pattern_steps(pattern, project.time_signature)
             })
+    }
+
+    /// Scrolls the steps sideways for a wheel at `x` over the controls, which
+    /// do not scroll that way themselves. Returns whether they moved.
+    fn scroll_steps(&self, x: Pixels, delta: Point<Pixels>) -> bool {
+        if x >= self.steps_scroll.bounds().left() || delta.x.abs() <= delta.y.abs() {
+            return false;
+        }
+        let mut offset = self.steps_scroll.offset();
+        let x = (offset.x + delta.x)
+            .max(-self.steps_scroll.max_offset().x)
+            .min(px(0.0));
+        let moved = x != offset.x;
+        offset.x = x;
+        self.steps_scroll.set_offset(offset);
+        moved
     }
 
     /// Whether the current pattern's length follows its notes.
@@ -238,13 +259,26 @@ impl Render for ChannelRack {
             })
             .map(|(index, channel)| self.render_channel(channel, index, steps, &engine, cx))
             .collect::<Vec<_>>();
+        let tool = palette.sizes.title_tool;
         let footer = div()
+            .relative()
+            .flex_none()
+            .h(px(FOOTER_HEIGHT))
             .flex()
             .items_center()
-            .justify_center()
-            .p(px(PADDING))
+            // Centers the "+" under the names.
+            .pl(px(NAME_LEFT) + (px(NAME_WIDTH) - tool) / 2.0)
             .bg(colors.panel_header)
-            .child(add_menu(cx.weak_entity()));
+            .child(add_menu(cx.weak_entity(), tool))
+            .child(
+                div()
+                    .absolute()
+                    .left(px(STEPS_LEFT))
+                    .right(px(STEPS_RIGHT))
+                    .bottom_0()
+                    .h(px(SCROLLBAR_WIDTH))
+                    .child(styled_bar(Scrollbar::horizontal(&self.steps_scroll))),
+            );
         let mouse_rack = cx.weak_entity();
 
         div()
@@ -265,8 +299,8 @@ impl Render for ChannelRack {
                 cx.stop_propagation();
             }))
             .on_scroll(cx.listener(move |this, event: &gpui::ScrollEvent, _, cx| {
+                let offset = event.delta.pixel_delta(palette.sizes.channel_row_height);
                 if event.modifiers.shift {
-                    let offset = event.delta.pixel_delta(palette.sizes.channel_row_height);
                     let delta = if offset.y == px(0.0) {
                         offset.x
                     } else {
@@ -277,6 +311,9 @@ impl Render for ChannelRack {
                         this.move_channels(if delta > px(0.0) { -1 } else { 1 }, cx);
                         cx.stop_propagation();
                     }
+                } else if this.scroll_steps(event.position.x, offset) {
+                    cx.notify();
+                    cx.stop_propagation();
                 }
             }))
             .size_full()
@@ -288,13 +325,34 @@ impl Render for ChannelRack {
             .text_color(colors.text)
             .child(
                 div()
-                    .id("rack-scroll")
+                    .relative()
                     .flex_1()
                     .min_h_0()
-                    .min_w_0()
-                    .overflow_scroll()
-                    .track_scroll(self.reveal.scroll())
-                    .child(div().flex().flex_col().min_w_full().children(rows)),
+                    .child(
+                        div()
+                            .id("rack-scroll")
+                            .size_full()
+                            .overflow_y_scroll()
+                            .restrict_scroll_to_axis()
+                            .track_scroll(self.reveal.scroll())
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_col()
+                                    .w_full()
+                                    .pt(px(LIST_PADDING))
+                                    .children(rows),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .absolute()
+                            .top_0()
+                            .bottom_0()
+                            .right(px(SCROLLBAR_EDGE))
+                            .w(px(SCROLLBAR_WIDTH))
+                            .child(styled_bar(Scrollbar::vertical(self.reveal.scroll()))),
+                    ),
             )
             .child(footer)
             .child(
@@ -310,10 +368,33 @@ impl Render for ChannelRack {
     }
 }
 
+/// A bar that shows as long as there is something to scroll to, as long as
+/// the element around it.
+fn styled_bar(bar: Scrollbar) -> Scrollbar {
+    let thumb = |style: gpui::component::scroll::ScrollbarThumbStyle| {
+        style
+            .width(px(SCROLLBAR_THUMB))
+            .inset(px(SCROLLBAR_INSET))
+            .radius(px(SCROLLBAR_THUMB / 2.0))
+    };
+    bar.viewport_from_layout()
+        .mode(ScrollbarMode::Always)
+        .styles(|styles| {
+            styles
+                .track(|track| track.width(px(SCROLLBAR_WIDTH)))
+                .thumb(thumb)
+                .thumb_hover(thumb)
+                .thumb_active(thumb)
+        })
+}
+
 /// The "+" button: a sampler or any registered instrument.
-fn add_menu(rack: WeakEntity<ChannelRack>) -> impl IntoElement {
+fn add_menu(rack: WeakEntity<ChannelRack>, size: Pixels) -> impl IntoElement {
     studio_ui::button("add-channel")
-        .child(FlGlyph::new(FlIcon::Add).size(px(HEADER_GLYPH_SIZE)))
+        .ghost()
+        .xsmall()
+        .size(size)
+        .child(FlGlyph::new(FlIcon::Add).size(px(TOOL_GLYPH_SIZE)))
         .tip(ADD_CHANNEL)
         .dropdown_menu(move |menu, window, cx| {
             let sampler = rack.clone();

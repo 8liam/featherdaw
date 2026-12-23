@@ -1017,3 +1017,120 @@ fn auto_length_follows_the_last_note_in_whole_bars(cx: &mut TestAppContext) {
     rack.update(cx, |rack, cx| rack.toggle_auto_length(cx));
     assert_eq!(shown(cx), (32, false));
 }
+
+/// The size of the rack's content in its default panel.
+fn default_size(cx: &mut gpui::VisualTestContext) {
+    cx.simulate_resize(gpui::size(px(528.0), px(222.0)));
+    cx.run_until_parked();
+}
+
+fn set_steps(steps: u32, cx: &mut gpui::VisualTestContext) {
+    cx.update(|_, cx| {
+        let project = AppState::global(cx).project.read(cx).project();
+        let id = project.patterns[0].id;
+        let field = PatternField::Length(PatternLength::Steps(steps));
+        apply(Edit::SetPattern { id, field }, cx);
+    });
+    cx.run_until_parked();
+}
+
+fn scroll(at: gpui::Point<gpui::Pixels>, x: f32, y: f32, cx: &mut gpui::VisualTestContext) {
+    cx.simulate_mouse_move(at, None, Modifiers::default());
+    cx.simulate_event(gpui::ScrollEvent {
+        position: at,
+        delta: gpui::ScrollDelta::Pixels(point(px(x), px(y))),
+        ..Default::default()
+    });
+    cx.run_until_parked();
+}
+
+#[gpui::test]
+fn sixteen_steps_fit_the_default_panel(cx: &mut TestAppContext) {
+    let (rack, cx) = rack_window(cx);
+    default_size(cx);
+    let mute = cx.debug_bounds("rack-mute-0").unwrap();
+    let name = cx.debug_bounds("rack-name-0").unwrap();
+    let select = cx.debug_bounds("rack-select-0").unwrap();
+    let grid = cx.debug_bounds("rack-grid-0").unwrap();
+    assert_eq!(mute.left(), px(ROW_PADDING));
+    assert_eq!(name.left(), px(NAME_LEFT));
+    assert_eq!(select.left(), name.right() + px(SELECT_GAP));
+    assert_eq!(grid.left(), px(STEPS_LEFT + STEPS_PADDING));
+    assert_eq!(grid.size.width, px(16.0 * (14.0 + STEP_GAP)));
+    assert!(grid.right() <= px(528.0 - STEPS_RIGHT));
+    rack.read_with(cx, |rack, _| {
+        assert_eq!(rack.steps_scroll.max_offset().x, px(0.0));
+    });
+}
+
+#[gpui::test]
+fn steps_scroll_under_the_controls_of_every_row(cx: &mut TestAppContext) {
+    let (rack, cx) = rack_window(cx);
+    default_size(cx);
+    rack.update(cx, |rack, cx| {
+        while AppState::global(cx)
+            .project
+            .read(cx)
+            .project()
+            .channels
+            .len()
+            < 60
+        {
+            rack.add_channel(cx);
+        }
+    });
+    set_steps(64, cx);
+    let left = |name, cx: &mut gpui::VisualTestContext| cx.debug_bounds(name).unwrap().left();
+    let (name, grid) = (left("rack-name-1", cx), left("rack-grid-1", cx));
+
+    // A wheel over the steps and one over the names both move the steps.
+    let over_steps = cx.debug_bounds("rack-select-1").unwrap().center() + point(px(60.0), px(0.0));
+    scroll(over_steps, -100.0, 0.0, cx);
+    assert_eq!(left("rack-grid-1", cx), grid - px(100.0));
+    let over_name = cx.debug_bounds("rack-name-1").unwrap().center();
+    scroll(over_name, -70.0, 0.0, cx);
+    let shift = px(170.0);
+    for row in ["rack-grid-0", "rack-grid-1", "rack-grid-3"] {
+        assert_eq!(left(row, cx), grid - shift, "{row}");
+    }
+    assert_eq!(left("rack-name-1", cx), name);
+
+    // Step 10 is the first one in view. A drag that ends on the controls
+    // leaves the steps under them alone.
+    let first = cx.debug_bounds("rack-grid-0").unwrap();
+    let at = |step: f32| point(first.left() + px(17.0 * (step + 0.4)), first.center().y);
+    let before = first_lane(cx).len();
+    let modifiers = Modifiers::default();
+    cx.simulate_mouse_move(at(12.0), None, modifiers);
+    cx.simulate_mouse_down(at(12.0), MouseButton::Left, modifiers);
+    cx.simulate_mouse_move(at(11.0), MouseButton::Left, modifiers);
+    cx.simulate_mouse_move(at(3.0), MouseButton::Left, modifiers);
+    cx.simulate_mouse_up(at(3.0), MouseButton::Left, modifiers);
+    assert_eq!(first_lane(cx).len(), before + 2);
+
+    // The far ends of both directions are in reach.
+    scroll(over_name, -5_000.0, 0.0, cx);
+    let end = cx.debug_bounds("rack-grid-1").unwrap().right();
+    assert_eq!(end, px(528.0 - STEPS_RIGHT));
+    scroll(over_steps, 0.0, -5_000.0, cx);
+    let last = cx.debug_bounds("rack-name-59").unwrap();
+    assert!(last.bottom() <= px(222.0 - FOOTER_HEIGHT), "{last:?}");
+}
+
+#[gpui::test]
+fn a_rack_of_one_channel_keeps_its_columns(cx: &mut TestAppContext) {
+    let (rack, cx) = rack_window(cx);
+    default_size(cx);
+    let name = cx.debug_bounds("rack-name-0").unwrap();
+    cx.update(|_, cx| {
+        let rest = AppState::global(cx).project.read(cx).project().channels[1..]
+            .iter()
+            .map(|channel| channel.id)
+            .collect();
+        super::super::types::select(rest, cx);
+    });
+    rack.update(cx, |rack, cx| rack.delete_channels(cx));
+    cx.run_until_parked();
+    assert_eq!(cx.debug_bounds("rack-name-0").unwrap(), name);
+    assert!(cx.debug_bounds("rack-name-1").is_none());
+}

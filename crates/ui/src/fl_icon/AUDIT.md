@@ -30,7 +30,7 @@ Search used: `IconName::`, `svg`, non-ASCII string literals, and short `&str` co
 | 15 | `crates/panels/src/browser/config.rs:47` (`PRESET_GLYPH`) | `FlIcon::Save` | `FlIcon::Preset` |
 | 16 | `crates/panels/src/browser/config.rs:48` (`PROJECT_GLYPH`) | `FlIcon::Playlist` | `FlIcon::ProjectFile` |
 | 17 | `crates/panels/src/browser/config.rs:45` (`FOLDER_GLYPH`) | `FlIcon::Folder` for every folder | `FlIcon::FolderOpen` when the row is expanded, `FlIcon::Folder` otherwise |
-| 18 | `crates/panels/src/channel_rack/header.rs` (`options_menu`) | wired: `FlIcon::ChannelOptions` | done |
+| 18 | `crates/panels/src/channel_rack/header.rs` (`options_menu`) | wired: `FlIcon::MenuTriangle`, as in the other title bars | done |
 | 19 | `crates/panels/src/toolbar/config.rs:48` (`UNDO`, tooltip "Undo / redo") | `FlIcon::Undo` only | add a redo button with `FlIcon::Redo` |
 | 20 | `crates/panels/src/toolbar/config.rs:50` (`RENDER`, "Export WAV") | `FlIcon::Render` | keep, or `FlIcon::Export` for a generic export menu |
 | 21 | `crates/editors/src/playlist/pattern_picker.rs:47` (Patterns list) | `FlIcon::PatternClip` (done; `FlIcon::Slip` is also wired in the playlist toolbar) | done |

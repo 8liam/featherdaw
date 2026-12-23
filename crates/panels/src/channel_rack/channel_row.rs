@@ -7,7 +7,7 @@ use studio_ui::TooltipExt as _;
 use gpui::{
     App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement, MouseButton,
     ParentElement as _, Render, Role, StatefulInteractiveElement as _, StyleRefinement,
-    Styled as _, Window, div, prelude::FluentBuilder as _, px,
+    Styled as _, Window, div, prelude::FluentBuilder as _, px, size,
 };
 use studio_core::config::{CHANNEL_VOLUME_MAX, DEFAULT_CHANNEL_VOLUME, MAX_MIXER_TRACKS};
 use studio_core::rack::channel_steps;
@@ -18,8 +18,8 @@ use studio_core::{
 use studio_plugin::{ProcessorConfig, ProcessorState};
 use studio_state::{AppState, DraggedSample, EngineBridge, EngineEvent};
 use studio_ui::{
-    ControlExt as _, FlGlyph, FlIcon, Knob, Lcd, LcdSize, focus_after_click, format_db, format_pan,
-    theme,
+    ControlExt as _, FlGlyph, FlIcon, Knob, KnobSize, Lcd, LcdSize, focus_after_click, format_db,
+    format_pan, theme,
 };
 
 use super::channel_menu::channel_menu;
@@ -74,7 +74,7 @@ impl Render for RowKnobs {
             .size_full()
             .flex()
             .items_center()
-            .gap(px(GAP))
+            .gap(px(KNOB_GAP))
             .child(knob(self.id, &self.kind, ChannelParam::Pan, self.pan).tab_stop(self.selected))
             .child(
                 knob(self.id, &self.kind, ChannelParam::Volume, self.volume)
@@ -178,7 +178,7 @@ impl ChannelRack {
             .border(px(if soloed || locked {
                 SOLO_RING
             } else {
-                STEP_BORDER
+                LINE_WIDTH
             }))
             .border_color(match (soloed, locked) {
                 (true, _) => colors.accent,
@@ -224,13 +224,13 @@ impl ChannelRack {
                 "{} {}: {track_name}",
                 MIXER_TRACK, channel.mixer_track.0
             ))
-            .min_chars(2)
             .tab_stop(selected)
             .size(LcdSize::Compact)
+            .face(size(px(TRACK_WIDTH), px(TRACK_HEIGHT)))
             .on_drag(move |delta, _, cx| change_route(id, delta, cx))
             .on_step(move |delta, _, cx| change_route(id, delta, cx));
         let glyph = type_glyph(&channel, name_ink);
-        let name = div().w(px(NAME_WIDTH)).flex_none();
+        let name = div().ml(px(NAME_GAP)).w(px(NAME_WIDTH)).flex_none();
         let name = if let Some((_, input, _)) = self
             .rename
             .as_ref()
@@ -251,7 +251,7 @@ impl ChannelRack {
                         }
                         cx.stop_propagation();
                     }))
-                    .child(Input::new(input)),
+                    .child(Input::new(input).h(px(NAME_HEIGHT))),
             )
         } else {
             let initial_name = channel.name.clone();
@@ -328,22 +328,25 @@ impl ChannelRack {
             .flex()
             .flex_none()
             .items_center()
-            .gap(px(GAP))
+            .w(px(STEPS_LEFT))
+            .pl(px(ROW_PADDING))
             .h(height)
             .child(mute)
             .child(
                 knobs.cached(
                     StyleRefinement::default()
                         .flex_none()
-                        .w(palette.sizes.knob_small * 2.0 + px(GAP))
+                        .ml(px(KNOBS_GAP))
+                        .w(px(KNOB_SIZE * 2.0 + KNOB_GAP))
                         .h(height),
                 ),
             )
-            .child(route)
+            .child(div().flex_none().ml(px(TRACK_GAP)).child(route))
             .child(name)
             .child(
                 div()
                     .debug_selector(move || format!("rack-select-{index}"))
+                    .ml(px(SELECT_GAP))
                     .child(select_led(id, selected, led, colors, cx)),
             );
 
@@ -354,8 +357,7 @@ impl ChannelRack {
         let row = if selected { self.reveal.item(row) } else { row };
         row.flex()
             .items_start()
-            .gap(px(GAP))
-            .px(px(PADDING))
+            .w_full()
             .bg(if selected {
                 colors.selected
             } else {
@@ -379,12 +381,26 @@ impl ChannelRack {
             )
             .child(controls)
             .child(
+                // Every row shares the scroll position, so the steps move
+                // under the controls as one grid.
                 div()
+                    .id("steps")
+                    .flex_1()
+                    .min_w_0()
+                    .mr(px(STEPS_RIGHT))
                     .flex()
-                    .flex_col()
-                    .flex_none()
-                    .child(grid_cell)
-                    .children(graph),
+                    .overflow_x_scroll()
+                    .restrict_scroll_to_axis()
+                    .track_scroll(&self.steps_scroll)
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .flex_none()
+                            .pl(px(STEPS_PADDING))
+                            .child(grid_cell)
+                            .children(graph),
+                    ),
             )
     }
 
@@ -627,7 +643,7 @@ pub(super) fn knob(id: ChannelId, kind: &ChannelKind, param: ChannelParam, value
     let convert = spec.value;
     let text = spec.text;
     let field = spec.field;
-    let mut knob = Knob::new(spec.label, value);
+    let mut knob = Knob::new(spec.label, value).size(KnobSize::Compact);
     let mut linkable = None;
     for (label, param) in knob_automation(kind, param).into_iter().flatten() {
         let target = AutomationTarget::Channel { channel: id, param };

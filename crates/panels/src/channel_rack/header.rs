@@ -6,8 +6,8 @@ use gpui::component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
 use gpui::component::{Selectable as _, Sizable as _};
 use gpui::{
     AnyView, App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, SharedString, Styled as _, Subscription, WeakEntity, Window, div,
-    prelude::FluentBuilder as _, px,
+    ParentElement as _, Pixels, Render, SharedString, Styled as _, Subscription, WeakEntity,
+    Window, div, px, size,
 };
 use studio_core::{Edit, SWING_MAX};
 use studio_state::{AppState, ProjectEvent};
@@ -51,7 +51,8 @@ impl ChannelRack {
 
 impl Render for ChannelRackHeader {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let colors = theme(cx).colors;
+        let palette = *theme(cx);
+        let (colors, tool) = (palette.colors, palette.sizes.title_tool);
         let (steps, auto, graph, filter) = self
             .rack
             .upgrade()
@@ -78,13 +79,12 @@ impl Render for ChannelRackHeader {
             .size_full()
             .flex()
             .items_center()
-            .gap(px(HEADER_GAP))
             // FL: Shift+wheel on the rack title bar changes the pattern.
-            .on_scroll(|event: &gpui::ScrollEvent, _, cx| {
+            .on_scroll(move |event: &gpui::ScrollEvent, _, cx| {
                 if !event.modifiers.shift {
                     return;
                 }
-                let offset = event.delta.pixel_delta(px(HEADER_BUTTON_SIZE));
+                let offset = event.delta.pixel_delta(tool);
                 let delta = if offset.y == px(0.0) {
                     offset.x
                 } else {
@@ -103,35 +103,85 @@ impl Render for ChannelRackHeader {
                 });
                 cx.stop_propagation();
             })
-            .child(options_menu(self.rack.clone(), auto, colors.text))
-            .child(match renaming {
-                Some(input) => div()
-                    .w(px(GROUP_NAME_WIDTH))
-                    .child(Input::new(&input).xsmall())
-                    .into_any_element(),
-                None => filter_menu(self.rack.clone(), filter, choices).into_any_element(),
-            })
-            .child(swing_knob(swing))
+            .child(options_menu(
+                self.rack.clone(),
+                Options {
+                    auto_length: auto,
+                    filter: filter.clone(),
+                    choices: choices.clone(),
+                    target: graph.target,
+                },
+                tool,
+                colors.text,
+            ))
+            // The filter sits over the names.
+            .child(space(px(NAME_LEFT - HEADER_LEFT) - tool))
             .child(
-                Lcd::new("pattern-steps", steps.to_string().into())
-                    .size(LcdSize::Compact)
-                    .min_chars(LENGTH_CHARS)
-                    .tip(if auto {
-                        PATTERN_LENGTH_AUTO
-                    } else {
-                        PATTERN_LENGTH
-                    })
-                    .on_drag(move |delta, _, cx| {
-                        let _ = drag.update(cx, |this, cx| this.change_length(delta, cx));
-                    })
-                    .on_step(move |delta, _, cx| {
-                        let _ = step.update(cx, |this, cx| this.change_length(delta, cx));
+                div()
+                    .w(px(NAME_WIDTH))
+                    .min_w(px(FILTER_MIN_WIDTH))
+                    .child(match renaming {
+                        Some(input) => Input::new(&input)
+                            .xsmall()
+                            .h(px(HEADER_FIELD_HEIGHT))
+                            .into_any_element(),
+                        None => filter_menu(self.rack.clone(), filter, choices).into_any_element(),
                     }),
             )
-            .child(graph_toggle(self.rack.clone(), graph, colors))
-            .when(graph.visible, |header| {
-                header.child(graph_target(self.rack.clone(), graph.target))
-            })
+            .child(space(px(TITLE_GAP)))
+            // The graph editor's target needs the room of the title.
+            .children((!graph.visible).then(|| {
+                div()
+                    .w(px(TITLE_WIDTH))
+                    .min_w_0()
+                    .flex_shrink(TITLE_SHRINK)
+                    .truncate()
+                    .child(PANEL_LABEL)
+            }))
+            .child(div().flex_none().child(swing_knob(swing)))
+            .child(
+                div().flex_none().ml(px(HEADER_GAP)).child(
+                    Lcd::new("pattern-steps", steps.to_string().into())
+                        .size(LcdSize::Compact)
+                        .face(size(px(LENGTH_WIDTH), px(HEADER_FIELD_HEIGHT)))
+                        .tip(if auto {
+                            PATTERN_LENGTH_AUTO
+                        } else {
+                            PATTERN_LENGTH
+                        })
+                        .on_drag(move |delta, _, cx| {
+                            let _ = drag.update(cx, |this, cx| this.change_length(delta, cx));
+                        })
+                        .on_step(move |delta, _, cx| {
+                            let _ = step.update(cx, |this, cx| this.change_length(delta, cx));
+                        }),
+                ),
+            )
+            .child(div().flex_none().ml(px(HEADER_GAP)).child(graph_toggle(
+                self.rack.clone(),
+                graph,
+                tool,
+                colors,
+            )))
+            .children(graph.visible.then(|| {
+                div()
+                    .flex_none()
+                    .ml(px(GAP))
+                    .child(graph_target(self.rack.clone(), graph.target))
+            }))
+    }
+}
+
+/// An empty stretch that gives way before the controls do.
+fn space(width: Pixels) -> impl IntoElement {
+    div().w(width).min_w_0().flex_shrink(SPACE_SHRINK)
+}
+
+fn filter_label(filter: Option<&RackFilter>) -> SharedString {
+    match filter {
+        None => FILTER_ALL.into(),
+        Some(RackFilter::Unsorted) => FILTER_UNSORTED.into(),
+        Some(RackFilter::Group(name)) => name.clone(),
     }
 }
 
@@ -141,42 +191,41 @@ fn filter_menu(
     current: Option<RackFilter>,
     choices: Vec<Option<RackFilter>>,
 ) -> impl IntoElement {
-    let label: SharedString = match &current {
-        None => FILTER_ALL.into(),
-        Some(RackFilter::Unsorted) => FILTER_UNSORTED.into(),
-        Some(RackFilter::Group(name)) => name.clone(),
-    };
     studio_ui::button("rack-filter")
         .ghost()
         .xsmall()
-        .h(px(HEADER_BUTTON_SIZE))
-        .label(label)
+        .w_full()
+        .h(px(HEADER_FIELD_HEIGHT))
+        .label(filter_label(current.as_ref()))
         .dropdown_caret(true)
         .tip(DISPLAY_FILTER)
-        .dropdown_menu(move |menu, _, _| {
-            let menu =
-                choices.iter().cloned().fold(menu, |menu, choice| {
-                    let label: SharedString = match &choice {
-                        None => FILTER_ALL.into(),
-                        Some(RackFilter::Unsorted) => FILTER_UNSORTED.into(),
-                        Some(RackFilter::Group(name)) => name.clone(),
-                    };
-                    let checked = choice == current;
-                    let rack = rack.clone();
-                    menu.item(PopupMenuItem::new(label).checked(checked).on_click(
-                        move |_, _, cx| {
-                            let choice = choice.clone();
-                            let _ = rack.update(cx, |this, cx| this.set_filter(choice, cx));
-                        },
-                    ))
-                });
-            match &current {
-                Some(RackFilter::Group(group)) => {
-                    group_items(menu.separator(), rack.clone(), group.clone())
-                }
-                _ => menu,
-            }
-        })
+        .dropdown_menu(move |menu, _, _| filter_items(menu, &rack, current.as_ref(), &choices))
+}
+
+/// One item per filter and, for a channel group, its operations.
+fn filter_items(
+    menu: PopupMenu,
+    rack: &WeakEntity<ChannelRack>,
+    current: Option<&RackFilter>,
+    choices: &[Option<RackFilter>],
+) -> PopupMenu {
+    let menu = choices.iter().cloned().fold(menu, |menu, choice| {
+        let rack = rack.clone();
+        menu.item(
+            PopupMenuItem::new(filter_label(choice.as_ref()))
+                .checked(choice.as_ref() == current)
+                .on_click(move |_, _, cx| {
+                    let choice = choice.clone();
+                    let _ = rack.update(cx, |this, cx| this.set_filter(choice, cx));
+                }),
+        )
+    });
+    match current {
+        Some(RackFilter::Group(group)) => {
+            group_items(menu.separator(), rack.clone(), group.clone())
+        }
+        _ => menu,
+    }
 }
 
 /// The global swing knob. It commits on release as one undo step.
@@ -198,6 +247,7 @@ fn swing_knob(swing: f32) -> Knob {
 fn graph_toggle(
     rack: WeakEntity<ChannelRack>,
     graph: GraphView,
+    size: Pixels,
     colors: studio_ui::ThemeColors,
 ) -> impl IntoElement {
     let color = if graph.visible {
@@ -208,7 +258,7 @@ fn graph_toggle(
     studio_ui::button("rack-graph-toggle")
         .ghost()
         .xsmall()
-        .size(px(HEADER_BUTTON_SIZE))
+        .size(size)
         .selected(graph.visible)
         .action_tip(
             GRAPH_TOGGLE,
@@ -216,7 +266,7 @@ fn graph_toggle(
         )
         .child(
             FlGlyph::new(FlIcon::GraphEditor)
-                .size(px(HEADER_GLYPH_SIZE))
+                .size(px(TOOL_GLYPH_SIZE))
                 .color(color),
         )
         .on_click(move |_, _, cx| {
@@ -229,40 +279,58 @@ fn graph_target(rack: WeakEntity<ChannelRack>, current: GraphTarget) -> impl Int
     studio_ui::button("rack-graph-target")
         .ghost()
         .xsmall()
-        .h(px(HEADER_BUTTON_SIZE))
+        .h(px(HEADER_FIELD_HEIGHT))
         .label(current.label())
         .dropdown_caret(true)
         .tip(GRAPH_TARGET)
-        .dropdown_menu(move |menu, _, _| {
-            GraphTarget::ALL.into_iter().fold(menu, |menu, target| {
-                let rack = rack.clone();
-                menu.item(
-                    PopupMenuItem::new(target.label())
-                        .checked(target == current)
-                        .on_click(move |_, _, cx| {
-                            let _ = rack.update(cx, |this, cx| this.set_graph_target(target, cx));
-                        }),
-                )
-            })
-        })
+        .dropdown_menu(move |menu, _, _| target_items(menu, &rack, current))
 }
 
-/// The menu arrow: channel options built from the rack commands.
+fn target_items(
+    menu: PopupMenu,
+    rack: &WeakEntity<ChannelRack>,
+    current: GraphTarget,
+) -> PopupMenu {
+    GraphTarget::ALL.into_iter().fold(menu, |menu, target| {
+        let rack = rack.clone();
+        menu.item(
+            PopupMenuItem::new(target.label())
+                .checked(target == current)
+                .on_click(move |_, _, cx| {
+                    let _ = rack.update(cx, |this, cx| this.set_graph_target(target, cx));
+                }),
+        )
+    })
+}
+
+/// What the channel options menu shows as checked.
+struct Options {
+    auto_length: bool,
+    filter: Option<RackFilter>,
+    choices: Vec<Option<RackFilter>>,
+    target: GraphTarget,
+}
+
+/// The menu arrow: channel options built from the rack commands, and the
+/// title bar controls a narrow panel cuts off.
 fn options_menu(
     rack: WeakEntity<ChannelRack>,
-    auto_length: bool,
+    options: Options,
+    size: Pixels,
     color: gpui::Hsla,
 ) -> impl IntoElement {
-    let glyph = FlGlyph::new(FlIcon::ChannelOptions)
+    let options = std::rc::Rc::new(options);
+    let glyph = FlGlyph::new(FlIcon::MenuTriangle)
         .size(px(HEADER_GLYPH_SIZE))
         .color(color);
     studio_ui::button("rack-options")
         .ghost()
         .xsmall()
-        .size(px(HEADER_BUTTON_SIZE))
+        .flex_none()
+        .size(size)
         .tip(CHANNEL_OPTIONS)
         .child(glyph)
-        .dropdown_menu(move |menu, _, _| {
+        .dropdown_menu(move |menu, window, cx| {
             let sampler = rack.clone();
             let menu = menu
                 .item(
@@ -307,18 +375,26 @@ fn options_menu(
             let length = rack.clone();
             let menu = menu.separator().item(
                 PopupMenuItem::new(MENU_AUTO_LENGTH)
-                    .checked(auto_length)
+                    .checked(options.auto_length)
                     .on_click(move |_, window, cx| {
                         let _ = length.update(cx, |this, cx| {
                             this.command(&RackCommand::AutoLength, window, cx)
                         });
                     }),
             );
-            command_item(
+            let menu = command_item(
                 menu.separator(),
                 &rack,
                 (MENU_GRAPH_EDITOR, RackCommand::ToggleGraph),
-            )
+            );
+            let (targets, filters) = (rack.clone(), rack.clone());
+            let (shown, filter) = (options.clone(), options.clone());
+            menu.submenu(GRAPH_TARGET, window, cx, move |menu, _, _| {
+                target_items(menu, &targets, shown.target)
+            })
+            .submenu(DISPLAY_FILTER, window, cx, move |menu, _, _| {
+                filter_items(menu, &filters, filter.filter.as_ref(), &filter.choices)
+            })
         })
 }
 

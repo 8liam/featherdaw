@@ -5,7 +5,9 @@ use std::collections::HashMap;
 use std::ops::RangeInclusive;
 
 use gpui::component::input::InputState;
-use gpui::{App, Context, Entity, FocusHandle, MouseButton, SharedString, Subscription};
+use gpui::{
+    App, Context, Entity, FocusHandle, MouseButton, ScrollHandle, SharedString, Subscription,
+};
 use studio_core::config::{CHANNEL_VOLUME_MAX, DEFAULT_CHANNEL_VOLUME};
 use studio_core::{ChannelId, ChannelKind, Edit, EditLabel, Note, PatternId};
 use studio_state::{AppState, ChannelSelection, ProjectStore, StateError};
@@ -31,6 +33,8 @@ pub struct ChannelRack {
     pub(super) step_cursor: Option<u32>,
     /// Scrolls to the channel the arrow keys select.
     pub(super) reveal: studio_ui::Reveal,
+    /// Sideways scroll position of the steps, shared by every row.
+    pub(super) steps_scroll: ScrollHandle,
     pub(super) clipboard: Vec<Vec<Note>>,
     pub(super) solo: Option<Solo>,
     /// Graph editor visibility and target.
