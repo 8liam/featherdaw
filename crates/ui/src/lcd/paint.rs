@@ -30,6 +30,25 @@ fn metrics(size: LcdSize) -> (f32, f32, f32, f32, f32) {
     }
 }
 
+/// Digits alone, in cells as wide as those of [`face`].
+pub(super) fn digits(
+    min_chars: usize,
+    text: SharedString,
+    style: LcdStyle,
+    size: LcdSize,
+    colors: ThemeColors,
+) -> gpui::Div {
+    let (_, cell, ..) = metrics(size);
+    let chars = min_chars.max(text.chars().count()) as f32;
+    face(min_chars, text, style, size, colors)
+        .w(px(cell * chars))
+        .min_w_0()
+        .px_0()
+        .border_0()
+        .bg(gpui::transparent_black())
+        .justify_end()
+}
+
 pub(super) fn face(
     min_chars: usize,
     text: SharedString,

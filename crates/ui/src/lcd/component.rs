@@ -10,7 +10,11 @@ use gpui::{
     Styled as _, Window, canvas,
 };
 
-use super::{config::*, paint::face, types::Lcd};
+use super::{
+    config::*,
+    paint::{digits, face},
+    types::Lcd,
+};
 use crate::control::{ValueKeys, slider};
 use crate::theme::theme;
 
@@ -35,7 +39,8 @@ impl RenderOnce for Lcd {
             .read(cx)
             .clone();
         let colors = theme(cx).colors;
-        let mut element = face(
+        let draw = if self.flush { digits } else { face };
+        let mut element = draw(
             self.min_chars,
             self.text.clone(),
             self.style,

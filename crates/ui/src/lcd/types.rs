@@ -38,6 +38,7 @@ pub struct Lcd {
     pub(crate) tooltip: Option<SharedString>,
     pub(crate) label: Option<SharedString>,
     pub(crate) tab_stop: bool,
+    pub(crate) flush: bool,
     pub(crate) on_drag: Option<StepHandler>,
     pub(crate) on_step: Option<StepHandler>,
 }
@@ -54,6 +55,7 @@ impl Lcd {
             tooltip: None,
             label: None,
             tab_stop: true,
+            flush: false,
             on_drag: None,
             on_step: None,
         }
@@ -92,6 +94,13 @@ impl Lcd {
     /// Whether Tab stops here. Defaults to true.
     pub fn tab_stop(mut self, tab_stop: bool) -> Self {
         self.tab_stop = tab_stop;
+        self
+    }
+
+    /// Only the digits, set right, without a face, outline or padding. For
+    /// displays that share one recess.
+    pub fn flush(mut self) -> Self {
+        self.flush = true;
         self
     }
 
