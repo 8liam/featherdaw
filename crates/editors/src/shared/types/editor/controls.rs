@@ -4,14 +4,18 @@ use std::sync::Arc;
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    Context, DispatchPhase, InteractiveElement as _, IntoElement, MouseButton, MouseDownEvent,
-    MouseMoveEvent, MouseUpEvent, ParentElement as _, Styled as _, Window, canvas, div, px,
+    AnyElement, Context, DispatchPhase, InteractiveElement as _, IntoElement, MouseButton,
+    MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement as _, Styled as _, Window, canvas,
+    div, px, relative,
 };
 use studio_core::{SampleId, SnapRound, WaveformPeaks};
 use studio_state::{AppState, DraggedPattern, DraggedSample};
-use studio_ui::theme;
+use studio_ui::{FlIcon, ToolButton, ToolStyle, theme};
 
 use super::Editor;
+use crate::piano_roll::config::{COLOR_SWATCH_LEFT, COLOR_SWATCH_TOP};
+use crate::piano_roll::side_controls::{color_swatch, lane_target};
+use crate::playlist::config::INSERT_TRACK;
 use crate::playlist::interaction::{drop_audio, drop_pattern};
 use crate::shared::header::header_items;
 use crate::shared::{config::*, types::Kind};
@@ -34,6 +38,50 @@ impl Editor {
             .children(header_items(&state, cx))
     }
 
+    /// Buttons over the canvas in the space left of the grid.
+    fn side_controls(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let sizes = theme(cx).sizes;
+        let editor = cx.entity().downgrade();
+        if self.kind == Kind::Playlist {
+            let top = (sizes.ruler_height - sizes.title_tool) / 2.0;
+            let insert = ToolButton::new(INSERT_TRACK_BUTTON_ID, FlIcon::Add, false)
+                .style(ToolStyle::Flat)
+                .tip(INSERT_TRACK.into())
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.insert_track(this.selected_row, cx);
+                }));
+            let place = div().absolute().left(px(INSERT_TRACK_INSET)).top(top);
+            return vec![place.child(insert).into_any_element()];
+        }
+        let swatch = div()
+            .absolute()
+            .left(px(COLOR_SWATCH_LEFT))
+            .top(px(COLOR_SWATCH_TOP))
+            .child(color_swatch(self.piano, editor.clone(), cx));
+        let mut controls = vec![swatch.into_any_element()];
+        if self.velocity {
+            // Sized as `Layout` sizes the event lane, so the button stays at
+            // its top while the panel resizes.
+            let lane = div()
+                .h(px(self.lane_height))
+                .max_h(relative(VELOCITY_LANE_SHARE))
+                .overflow_hidden()
+                .child(lane_target(self.piano, editor));
+            let column = div()
+                .absolute()
+                .left(px(PIANO_MARGIN_LEFT))
+                .top(sizes.ruler_height)
+                .bottom(px(PIANO_MARGIN_BOTTOM))
+                .w(sizes.piano_key_width)
+                .flex()
+                .flex_col()
+                .justify_end()
+                .child(lane);
+            controls.push(column.into_any_element());
+        }
+        controls
+    }
+
     pub(super) fn render_timeline(
         &self,
         _window: &mut Window,
@@ -46,7 +94,9 @@ impl Editor {
             .min_h_0()
             .overflow_hidden()
             .when(self.resize_hover, |this| this.cursor_ew_resize())
+            .when(self.divider_hover, |this| this.cursor_ns_resize())
             .child(self.layers())
+            .children(self.side_controls(cx))
             .on_any_mouse_down(cx.listener(|this, event: &MouseDownEvent, window, cx| {
                 if matches!(
                     event.button,

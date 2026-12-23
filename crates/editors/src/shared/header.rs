@@ -20,15 +20,10 @@ use studio_ui::{FlGlyph, FlIcon, ToolButton, ToolStyle, theme};
 use super::actions::Command;
 use super::config::*;
 use super::types::{Editor, Kind, Settings};
-use crate::piano_roll::config::{
-    COLOR_BUTTON_ID, COLOR_SWATCH_SIZE, COLOR_TOOLTIP, LANE_TARGET_BUTTON_ID, LANE_TARGET_MENU,
-    LANE_TARGET_TOOLTIP,
-};
+use crate::piano_roll::config::LANE_TARGET_MENU;
 use crate::piano_roll::menus::{
-    chord_items, color_items, ghost_toggle, glide_toggle, item, lane_items, notes_items,
-    scale_items,
+    chord_items, ghost_toggle, glide_toggle, item, lane_items, notes_items, scale_items,
 };
-use crate::piano_roll::paint::group_color;
 use crate::piano_roll::view::PianoView;
 use crate::playlist::config::{
     EDIT_PATTERNS_IN, PATTERN_EDIT_TARGETS, RULER_BUTTON_ID, RULER_TIME_LABEL, RULER_TOOLTIP,
@@ -182,6 +177,9 @@ fn channel_menu(editor: WeakEntity<Editor>, settings: Settings, cx: &App) -> Any
         .compact()
         .xsmall()
         .h(px(GLYPH_BUTTON_SIZE))
+        // A long channel name is cut off instead of pushing past the title bar.
+        .min_w_0()
+        .flex_shrink(1.0)
         .label(piano_title(settings, cx))
         .tip(CHANNEL_TIP)
         .dropdown_caret(true)
@@ -207,6 +205,9 @@ fn channel_menu(editor: WeakEntity<Editor>, settings: Settings, cx: &App) -> Any
         });
     div()
         .id(CHANNEL_WHEEL_ID)
+        .debug_selector(|| CHANNEL_WHEEL_ID.into())
+        .flex()
+        .min_w_0()
         .on_scroll(move |event, window, cx| {
             let lines = event.delta.pixel_delta(px(CHANNEL_WHEEL_LINE)).y;
             if lines == px(0.0) {
@@ -219,54 +220,6 @@ fn channel_menu(editor: WeakEntity<Editor>, settings: Settings, cx: &App) -> Any
             cx.stop_propagation();
         })
         .child(button)
-        .into_any_element()
-}
-
-/// FL's event editor target selector: the lane's property with a menu of the others.
-fn lane_target_menu(view: PianoView, editor: WeakEntity<Editor>) -> AnyElement {
-    studio_ui::button(LANE_TARGET_BUTTON_ID)
-        .ghost()
-        .compact()
-        .xsmall()
-        .h(px(GLYPH_BUTTON_SIZE))
-        .label(view.lane.label())
-        .action_tip(
-            LANE_TARGET_TOOLTIP,
-            Some(std::rc::Rc::new(
-                crate::piano_roll::actions::CycleEventTarget,
-            )),
-        )
-        .dropdown_caret(true)
-        .dropdown_menu(move |menu, _, _| lane_items(menu, view, &editor))
-        .into_any_element()
-}
-
-/// FL's note color selector: a swatch of the group new notes get.
-fn color_menu(view: PianoView, editor: WeakEntity<Editor>, cx: &App) -> AnyElement {
-    let colors = theme(cx).colors;
-    let probe = studio_core::Note {
-        id: studio_core::NoteId(0),
-        start: studio_core::Tick::ZERO,
-        length: studio_core::Tick::ZERO,
-        key: 0,
-        velocity: 1.0,
-        pan: 0.0,
-        muted: false,
-        expr: view.new_expression(),
-    };
-    studio_ui::button(COLOR_BUTTON_ID)
-        .ghost()
-        .compact()
-        .xsmall()
-        .size(px(GLYPH_BUTTON_SIZE))
-        .tip(COLOR_TOOLTIP)
-        .child(
-            div()
-                .size(px(COLOR_SWATCH_SIZE))
-                .rounded_sm()
-                .bg(group_color(&probe, colors.note)),
-        )
-        .dropdown_menu(move |menu, _, _| color_items(menu, view, &editor))
         .into_any_element()
 }
 
@@ -393,18 +346,15 @@ fn piano_items(state: &HeaderState, cx: &App) -> Vec<AnyElement> {
     ];
     items.extend(tool_buttons(state));
     items.push(gap());
-    items.push(channel_menu(state.editor.clone(), settings, cx));
-    items.push(lane_target_menu(view, state.editor.clone()));
+    items.push(ghost_toggle(settings.ghosts, state.editor.clone()).into_any_element());
     items.extend(
         [Glide::Portamento, Glide::Slide]
             .into_iter()
             .filter_map(|glide| glide_toggle(view, glide, state.editor.clone()))
-            .map(|button| button.h(px(GLYPH_BUTTON_SIZE)).into_any_element()),
+            .map(IntoElement::into_any_element),
     );
-    items.push(color_menu(view, state.editor.clone(), cx));
-    // Pushes ghost to the right in the full-width editor row; collapses in the panel header.
-    items.push(div().flex_1().into_any_element());
-    items.push(ghost_toggle(settings.ghosts, state.editor.clone()).into_any_element());
+    items.push(gap());
+    items.push(channel_menu(state.editor.clone(), settings, cx));
     items
 }
 
@@ -477,6 +427,8 @@ fn playlist_items(state: &HeaderState, cx: &App) -> Vec<AnyElement> {
             cx,
             move |menu, _, _| snap_items(menu, settings),
         ),
+        // The menus stand further from the tools than the tools' own groups.
+        gap(),
         gap(),
     ];
     items.extend(tool_buttons(state));
@@ -488,6 +440,7 @@ fn playlist_items(state: &HeaderState, cx: &App) -> Vec<AnyElement> {
             .child(PLAYLIST_TITLE)
             .into_any_element(),
     );
+    items.push(gap());
     let editor = state.editor.clone();
     items.push(
         studio_ui::button(RULER_BUTTON_ID)

@@ -228,8 +228,13 @@ impl Model {
         start.min(self.row_count())..end.min(self.row_count())
     }
 
+    /// Height of all rows.
+    pub(super) fn content_height(&self) -> f32 {
+        self.rows.last().copied().unwrap_or(0.0)
+    }
+
     pub(super) fn max_scroll(&self, layout: Layout) -> f32 {
-        (self.rows.last().copied().unwrap_or(0.0) - f32::from(layout.grid().size.height)).max(0.0)
+        (self.content_height() - f32::from(layout.grid().size.height)).max(0.0)
     }
 
     pub(super) fn row_top(&self, row: usize, view: Viewport, grid: Bounds<Pixels>) -> Pixels {
@@ -257,14 +262,17 @@ impl Model {
         let grid = layout.grid();
         let y = self.row_top(item.row(), view, grid);
         let width = (view.x(item.end()) - view.x(item.start())).max(ITEM_MIN_WIDTH);
+        // A clip lines up with its track's chip. A note keeps clear of the
+        // line at the bottom of its row and of the one above.
+        let (above, below) = match item {
+            Item::Clip { .. } => (0.0, TRACK_GAP),
+            Item::Note(_) => (NOTE_ROW_GAP, NOTE_ROW_GAP + LINE),
+        };
         Bounds::new(
-            point(
-                grid.origin.x + px(view.x(item.start())),
-                y + px(ITEM_PADDING),
-            ),
+            point(grid.origin.x + px(view.x(item.start())), y + px(above)),
             size(
                 px(width),
-                (self.row_height(item.row()) - px(ITEM_PADDING * 2.0)).max(px(LINE)),
+                (self.row_height(item.row()) - px(above + below)).max(px(LINE)),
             ),
         )
     }
@@ -359,7 +367,7 @@ mod tests {
             bounds: Bounds::new(point(px(50.0), px(10.0)), size(px(100.0), px(100.0))),
             header: px(20.0),
             ruler: px(15.0),
-            velocity: px(0.0),
+            ..Layout::default()
         };
         let view = Viewport {
             left: 8.0,

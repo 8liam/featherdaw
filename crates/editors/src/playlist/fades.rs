@@ -6,8 +6,8 @@ use gpui::{Bounds, ContentMask, Hsla, PathBuilder, Pixels, Point, Window, fill, 
 use studio_core::{Clip, ClipFades, ClipSource, Tick, fade_gain};
 
 use super::config::{
-    CAPTION_HEIGHT, CLIP_MENU_INSET, CLIP_MENU_MIN_WIDTH, CLIP_MENU_SIZE, FADE_HANDLE_SIZE,
-    FADE_HANDLE_SLOP, FADE_LINE_WIDTH, FADE_SHADE_ALPHA, FADE_STEP,
+    CAPTION_HEIGHT, CLIP_ICON_ZONE, CLIP_SEAM, FADE_HANDLE_INSET, FADE_HANDLE_MIN_CLIP,
+    FADE_HANDLE_SIZE, FADE_HANDLE_SLOP, FADE_LINE_WIDTH, FADE_SHADE_ALPHA, FADE_STEP,
 };
 
 /// Which fade a handle sets.
@@ -59,25 +59,22 @@ fn width_of(ticks: Tick, clip: &Clip, bounds: Bounds<Pixels>) -> Pixels {
 }
 
 /// Centers of the fade in and fade out handles. The fade in handle sits
-/// right of the clip menu glyph when the fade is shorter than the glyph.
+/// right of the clip's type icon when the fade is shorter than the icon.
 fn handle_centers(clip: &Clip, bounds: Bounds<Pixels>) -> Option<(Point<Pixels>, Point<Pixels>)> {
     let ClipSource::Audio { audio, .. } = clip.source else {
         return None;
     };
-    if bounds.size.width < px(CLIP_MENU_MIN_WIDTH) {
+    if bounds.size.width < px(FADE_HANDLE_MIN_CLIP) {
         return None;
     }
     let half = px(FADE_HANDLE_SIZE / 2.0);
-    let menu = px(CLIP_MENU_INSET * 2.0 + CLIP_MENU_SIZE);
-    let y = bounds.top() + px(CLIP_MENU_INSET) + half;
+    let icon = px(CLIP_ICON_ZONE);
+    let y = bounds.top() + px(FADE_HANDLE_INSET) + half;
+    let last = bounds.right() - px(CLIP_SEAM) - half;
     let fade_in =
-        (bounds.left() + width_of(audio.fade_in, clip, bounds)).max(bounds.left() + menu + half);
-    let fade_out =
-        (bounds.right() - width_of(audio.fade_out, clip, bounds) - half).max(fade_in + half * 2.0);
-    Some((
-        point(fade_in, y),
-        point(fade_out.min(bounds.right() - half), y),
-    ))
+        (bounds.left() + width_of(audio.fade_in, clip, bounds)).max(bounds.left() + icon + half);
+    let fade_out = (last - width_of(audio.fade_out, clip, bounds)).max(fade_in + half * 2.0);
+    Some((point(fade_in, y), point(fade_out.min(last), y)))
 }
 
 /// The fade handle under `position`, if any.
@@ -261,13 +258,16 @@ mod tests {
     #[test]
     fn handles_sit_in_the_caption_and_follow_the_fades() {
         let bounds = Bounds::new(point(px(0.0), px(0.0)), size(px(200.0), px(40.0)));
-        let y = px(CLIP_MENU_INSET + FADE_HANDLE_SIZE / 2.0);
+        let y = px(FADE_HANDLE_INSET + FADE_HANDLE_SIZE / 2.0);
         assert_eq!(
             hit(&clip(), bounds, point(px(197.0), y)),
             Some(FadeEdge::Out)
         );
-        let menu = CLIP_MENU_INSET * 2.0 + CLIP_MENU_SIZE + FADE_HANDLE_SIZE / 2.0;
-        assert_eq!(hit(&clip(), bounds, point(px(menu), y)), Some(FadeEdge::In));
+        let first = CLIP_ICON_ZONE + FADE_HANDLE_SIZE / 2.0;
+        assert_eq!(
+            hit(&clip(), bounds, point(px(first), y)),
+            Some(FadeEdge::In)
+        );
         assert_eq!(hit(&clip(), bounds, point(px(100.0), y)), None);
         assert_eq!(hit(&clip(), bounds, point(px(197.0), px(30.0))), None);
         let long = faded(clip(), FadeEdge::In, Tick(200));

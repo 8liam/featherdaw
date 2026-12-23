@@ -17,6 +17,7 @@ use crate::piano_roll::curve_lane;
 use crate::piano_roll::velocity_lane;
 use crate::playlist::config::GAIN;
 use crate::shared::resize::{ResizeEdge, edge_at};
+use crate::shared::scrollbar;
 use crate::shared::{
     config::*,
     types::{Change, Gesture, Item, Kind, Mode, Preview},
@@ -138,6 +139,10 @@ impl Editor {
                 last: position,
                 mode: Mode::Pan,
             });
+            self.redraw(cx);
+            return;
+        }
+        if event.button == MouseButton::Left && self.press_frame(position) {
             self.redraw(cx);
             return;
         }
@@ -459,6 +464,48 @@ impl Editor {
         self.update_gesture(position, event.modifiers, cx);
     }
 
+    /// Starts a drag of the event lane's divider or of the scrollbar.
+    /// Returns whether `position` is on either.
+    fn press_frame(&mut self, position: Point<Pixels>) -> bool {
+        let layout = self.layout.get();
+        let mode = if self.on_lane_divider(position) {
+            Mode::LaneHeight {
+                height: f32::from(layout.velocity),
+            }
+        } else if self.kind == Kind::PianoRoll && layout.scrollbar().contains(&position) {
+            let (track, content) = (layout.scrollbar(), self.model.content_height());
+            let Some(thumb) = scrollbar::thumb(track, content, self.viewport.scroll_y) else {
+                return true;
+            };
+            if !thumb.contains(&position) {
+                // A press beside the thumb brings it under the pointer.
+                let jump = f32::from(position.y - thumb.center().y);
+                self.viewport.scroll_y = (self.viewport.scroll_y
+                    + scrollbar::scroll_by(track, content, jump))
+                .clamp(0.0, self.model.max_scroll(layout));
+            }
+            Mode::Scroll {
+                from: self.viewport.scroll_y,
+            }
+        } else {
+            return false;
+        };
+        self.gesture = Some(Gesture {
+            button: MouseButton::Left,
+            origin: position,
+            last: position,
+            mode,
+        });
+        true
+    }
+
+    fn on_lane_divider(&self, position: Point<Pixels>) -> bool {
+        self.layout
+            .get()
+            .lane_divider()
+            .is_some_and(|divider| divider.contains(&position))
+    }
+
     /// Selects `item` for a drag, keeping a selection that already has it.
     fn grab(&mut self, item: &Item) {
         if let Item::Note(note) = item {
@@ -499,10 +546,12 @@ impl Editor {
         Some((item, edge_at(bounds, position.x)?))
     }
 
-    /// Whether `position` is on a playlist track header's mute switch.
-    fn on_mute_switch(&self, position: Point<Pixels>) -> bool {
+    /// Whether `position`, beside a playlist track, is on the mute switch at
+    /// the right end of the track's chip.
+    pub(super) fn on_mute_switch(&self, position: Point<Pixels>) -> bool {
+        let chip = self.layout.get().track_chip(px(0.0), px(0.0));
         self.kind == Kind::Playlist
-            && position.x >= self.layout.get().grid().left() - px(TRACK_MUTE_WIDTH)
+            && (chip.right() - px(TRACK_MUTE_WIDTH)..chip.right()).contains(&position.x)
     }
 
     /// Ids of track `row`, or of every track in its group with `group`.
@@ -701,8 +750,9 @@ impl Editor {
             let hover = self
                 .resize_target(event.position, event.modifiers, cx)
                 .is_some();
-            if self.resize_hover != hover {
-                self.resize_hover = hover;
+            let divider = self.on_lane_divider(event.position);
+            if (self.resize_hover, self.divider_hover) != (hover, divider) {
+                (self.resize_hover, self.divider_hover) = (hover, divider);
                 cx.notify();
             }
         }

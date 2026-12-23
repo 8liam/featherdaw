@@ -1,18 +1,52 @@
-//! Playlist arrangement overlays: the time selection, time markers and the
-//! clip menu glyph.
+//! Playlist arrangement overlays: the time selection and the time markers.
 
-use gpui::{App, Bounds, Hsla, PathBuilder, Pixels, Window, point, px, size};
+use gpui::{App, Bounds, PathBuilder, Pixels, Window, point, px, size};
+use studio_core::TimeMarker;
 use studio_state::AppState;
 use studio_ui::Theme;
 
 use super::{Editor, Label, Layout, quad};
 use crate::playlist::config::{
-    CLIP_MENU_GLYPH_DEPTH, CLIP_MENU_INSET, CLIP_MENU_MIN_WIDTH, CLIP_MENU_SIZE, LOOP_GRID_ALPHA,
-    LOOP_RULER_ALPHA, MARKER_FLAG_WIDTH, MARKER_LABEL_WIDTH,
+    LOOP_GRID_ALPHA, LOOP_RULER_ALPHA, MARKER_FLAG_WIDTH, MARKER_LABEL_WIDTH, MARKER_NAME_INSET,
 };
 use crate::shared::config::LINE;
 
+/// Width of the name of a marker at `x`, up to the `next` marker and the
+/// grid's right edge at `end`.
+fn marker_label_width(x: f32, next: Option<f32>, end: f32) -> f32 {
+    MARKER_LABEL_WIDTH.min(next.unwrap_or(end).min(end) - x)
+}
+
 impl Editor {
+    /// The markers in view with the space each takes in the marker lane.
+    /// Painting and clicks both use it.
+    pub(in crate::shared::types) fn marker_cells<'a>(
+        &'a self,
+        markers: &'a [TimeMarker],
+    ) -> impl Iterator<Item = (&'a TimeMarker, Bounds<Pixels>)> + 'a {
+        let layout = self.layout.get();
+        let lane = layout.marker_lane();
+        markers
+            .iter()
+            .enumerate()
+            .filter_map(move |(index, marker)| {
+                let x = self.viewport.x(marker.at);
+                if x < 0.0 || x >= layout.width() {
+                    return None;
+                }
+                let next = markers[index + 1..]
+                    .iter()
+                    .find(|next| next.at > marker.at)
+                    .map(|next| self.viewport.x(next.at));
+                let width = marker_label_width(x, next, layout.width());
+                let cell = Bounds::new(
+                    point(lane.left() + px(x.floor()), lane.top()),
+                    size(px(width), lane.size.height),
+                );
+                Some((marker, cell))
+            })
+    }
+
     /// The time selection band and shade, then the marker flags and names.
     pub(super) fn paint_arrangement(
         &self,
@@ -23,10 +57,7 @@ impl Editor {
         labels: &mut Vec<Label>,
     ) {
         let grid = layout.grid();
-        let ruler = Bounds::new(
-            point(grid.left(), layout.bounds.top()),
-            size(grid.size.width, layout.ruler),
-        );
+        let ruler = layout.ruler_bounds();
         let playlist = &AppState::global(cx).project.read(cx).project().playlist;
         let region = match self.gesture.as_ref().map(|gesture| &gesture.mode) {
             Some(crate::shared::types::Mode::RulerSelect { .. }) => self.preview.loop_region,
@@ -50,27 +81,21 @@ impl Editor {
                 );
             }
         }
-        for marker in &playlist.markers {
-            let x = self.viewport.x(marker.at);
-            if x < 0.0 || x >= layout.width() {
-                continue;
-            }
-            let left = grid.left() + px(x.floor());
+        for (marker, cell) in self.marker_cells(&playlist.markers) {
             let color = palette.colors.text;
             quad(
                 window,
-                Bounds::new(point(left, ruler.top()), size(px(LINE), ruler.size.height)),
+                Bounds::new(cell.origin, size(px(LINE), cell.size.height)),
                 color,
             );
             let mut flag = PathBuilder::fill();
-            flag.move_to(point(left, ruler.top()));
-            flag.line_to(point(left + px(MARKER_FLAG_WIDTH), ruler.top()));
-            flag.line_to(point(left, ruler.top() + px(MARKER_FLAG_WIDTH)));
+            flag.move_to(cell.origin);
+            flag.line_to(cell.origin + point(px(MARKER_FLAG_WIDTH), px(0.0)));
+            flag.line_to(cell.origin + point(px(0.0), px(MARKER_FLAG_WIDTH)));
             flag.close();
             if let Ok(path) = flag.build() {
                 window.paint_path(path, color);
             }
-            let width = px(MARKER_LABEL_WIDTH).min(grid.right() - left);
             let text = match marker.signature {
                 Some(signature) => format!(
                     "{} {}/{}",
@@ -78,35 +103,20 @@ impl Editor {
                 ),
                 None => marker.name.clone(),
             };
-            labels.push(Label::new(
-                text,
-                Bounds::new(point(left, ruler.top()), size(width, ruler.size.height)),
-                color,
-            ));
+            labels.push(Label::new(text, cell, color).inset(MARKER_NAME_INSET));
         }
     }
+}
 
-    /// Paints the menu triangle in a clip's top-left corner and returns how
-    /// far the title must move right to clear it.
-    pub(super) fn clip_menu_glyph(
-        &self,
-        clip: Bounds<Pixels>,
-        color: Hsla,
-        window: &mut Window,
-    ) -> Pixels {
-        if clip.size.width < px(CLIP_MENU_MIN_WIDTH) {
-            return px(0.0);
-        }
-        let origin = clip.origin + point(px(CLIP_MENU_INSET), px(CLIP_MENU_INSET));
-        let side = px(CLIP_MENU_SIZE);
-        let mut path = PathBuilder::fill();
-        path.move_to(origin);
-        path.line_to(origin + point(side, px(0.0)));
-        path.line_to(origin + point(side / 2.0, side * CLIP_MENU_GLYPH_DEPTH));
-        path.close();
-        if let Ok(path) = path.build() {
-            window.paint_path(path, color);
-        }
-        px(CLIP_MENU_INSET * 2.0 + CLIP_MENU_SIZE)
+#[cfg(test)]
+mod tests {
+    use super::marker_label_width;
+    use crate::playlist::config::MARKER_LABEL_WIDTH;
+
+    #[test]
+    fn a_marker_name_ends_at_the_next_marker_and_at_the_grid() {
+        assert_eq!(marker_label_width(10.0, None, 1000.0), MARKER_LABEL_WIDTH);
+        assert_eq!(marker_label_width(10.0, Some(50.0), 1000.0), 40.0);
+        assert_eq!(marker_label_width(980.0, None, 1000.0), 20.0);
     }
 }

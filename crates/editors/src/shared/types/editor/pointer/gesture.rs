@@ -11,6 +11,7 @@ use crate::piano_roll::view::PianoView;
 use crate::shared::{
     config::*,
     resize::{ContentScale, ResizeEdge, resized},
+    scrollbar,
     snap::cell_size,
     tools::{rectangle, split},
     types::{Change, Item, Kind, Mode, Preview, pattern_length},
@@ -182,6 +183,20 @@ impl Editor {
             Mode::RulerSelect { anchor } => {
                 self.preview.loop_region = self.ruler_selection(*anchor, position, modifiers.alt);
             }
+            Mode::LaneHeight { height } => {
+                let limit = f32::from(layout.lane_limit());
+                self.lane_height = (*height + f32::from(origin.y - position.y))
+                    .min(limit)
+                    .max(VELOCITY_LANE_MIN);
+            }
+            Mode::Scroll { from } => {
+                let moved = scrollbar::scroll_by(
+                    layout.scrollbar(),
+                    self.model.content_height(),
+                    f32::from(position.y - origin.y),
+                );
+                self.viewport.scroll_y = (*from + moved).clamp(0.0, self.model.max_scroll(layout));
+            }
             Mode::Slip(item) => {
                 self.preview.items = vec![self.slipped(item, origin, position, cx)];
                 self.preview.hidden.insert(item.id());
@@ -331,7 +346,7 @@ impl Editor {
             ..
         } = std::mem::take(&mut self.preview);
         match gesture.mode {
-            Mode::Pan | Mode::Select { .. } => {}
+            Mode::Pan | Mode::Select { .. } | Mode::LaneHeight { .. } | Mode::Scroll { .. } => {}
             Mode::Move {
                 originals,
                 clone,

@@ -10,6 +10,12 @@ use studio_core::{Edit, PanelKind, PatternField, PatternLength, PlayMode, Tick};
 use studio_state::{AppState, EditTool, ProjectEvent, ProjectStore};
 
 use super::{Editor, Kind};
+use crate::playlist::config::{
+    PICKER_ITEM_GAP, PICKER_ITEM_HEIGHT, PICKER_ITEM_WIDTH, PICKER_LIST_INSET, PICKER_TABS_HEIGHT,
+};
+use crate::shared::config::{
+    PATTERN_PICKER_GAP, PATTERN_PICKER_WIDTH, TRACK_LED_INSET, TRACK_LED_SIZE,
+};
 
 pub(super) fn init(cx: &mut TestAppContext) -> Entity<ProjectStore> {
     cx.update(|cx| {
@@ -37,6 +43,38 @@ pub(super) fn position(
     cx: &mut VisualTestContext,
 ) -> Point<Pixels> {
     cx.update(|_, cx| at(editor.read(cx), tick, row))
+}
+
+/// Zoom levels that tests of snapped drags count on.
+const CLIP_ZOOM: f64 = 0.15;
+const NOTE_ZOOM: f64 = 0.45;
+
+fn zoom(editor: &Entity<Editor>, scale: f64, cx: &mut VisualTestContext) {
+    editor.update(cx, |editor, cx| {
+        editor.viewport.scale = scale;
+        cx.notify();
+    });
+    cx.run_until_parked();
+}
+
+/// The mute switch at the right end of track `row`'s chip.
+pub(super) fn mute_switch(editor: &Editor, row: usize) -> Point<Pixels> {
+    let layout = editor.layout.get();
+    let top = editor.model.row_top(row, editor.viewport, layout.grid());
+    let chip = layout.track_chip(top, editor.model.row_height(row));
+    let light = TRACK_LED_INSET + TRACK_LED_SIZE / 2.0;
+    chip.bottom_right() - point(px(light), px(light))
+}
+
+/// The middle of the picker's item `index`, counted from the top of the list.
+pub(super) fn picker_item(editor: &Editor, index: usize) -> Point<Pixels> {
+    let canvas = editor.layout.get().bounds;
+    let left = canvas.left() - px(PATTERN_PICKER_GAP + PATTERN_PICKER_WIDTH);
+    let pitch = PICKER_ITEM_HEIGHT + PICKER_ITEM_GAP;
+    point(
+        left + px(PICKER_LIST_INSET + PICKER_ITEM_WIDTH / 2.0),
+        canvas.top() + px(PICKER_TABS_HEIGHT + pitch * index as f32 + PICKER_ITEM_HEIGHT / 2.0),
+    )
 }
 
 pub(super) fn count_items(editor: &Entity<Editor>, cx: &mut VisualTestContext) -> usize {
@@ -290,11 +328,7 @@ fn playlist_clip_tools_change_project_and_track_state(cx: &mut TestAppContext) {
     cx.simulate_mouse_up(right_side, MouseButton::Right, plain);
     assert_eq!(count_items(&editor, cx), 2);
 
-    let mute = cx.update(|_, cx| {
-        let this = editor.read(cx);
-        let grid = this.layout.get().grid();
-        point(grid.left() - px(10.0), at(this, 0, 1).y)
-    });
+    let mute = cx.update(|_, cx| mute_switch(editor.read(cx), 1));
     cx.simulate_click(mute, plain);
     cx.update(|_, cx| assert!(project.read(cx).project().playlist.tracks[1].muted));
 }
@@ -361,6 +395,7 @@ fn dragging_a_clip_start_keeps_the_pattern_in_place(cx: &mut TestAppContext) {
     let project = init(cx);
     let (editor, cx) = cx.add_window_view(|window, cx| Editor::new(Kind::Playlist, window, cx));
     let plain = Modifiers::default();
+    zoom(&editor, CLIP_ZOOM, cx);
     let place = position(&editor, 390, 0, cx);
     cx.simulate_click(place, plain);
     let placed = times(&editor, cx);
@@ -375,7 +410,7 @@ fn dragging_a_clip_start_keeps_the_pattern_in_place(cx: &mut TestAppContext) {
             (clip.start.0, clip.length.0, offset)
         })
     };
-    // Below the caption, clear of the clip menu glyph.
+    // Below the caption, clear of the type icon.
     let low = |tick, cx: &mut VisualTestContext| {
         let at = position(&editor, tick, 0, cx);
         point(at.x, at.y + px(8.0))
@@ -423,6 +458,7 @@ fn piano_roll_paint_selection_and_velocity_are_editable(cx: &mut TestAppContext)
     init(cx);
     let (editor, cx) = cx.add_window_view(|window, cx| Editor::new(Kind::PianoRoll, window, cx));
     let plain = Modifiers::default();
+    zoom(&editor, NOTE_ZOOM, cx);
     let start = position(&editor, 27, 63, cx);
     let end = position(&editor, 105, 63, cx);
     cx.simulate_click(start, plain);
@@ -577,13 +613,7 @@ fn dragging_pattern_picker_places_clip_on_target_track(cx: &mut TestAppContext) 
     let (editor, cx) = cx.add_window_view(|window, cx| Editor::new(Kind::Playlist, window, cx));
     let plain = Modifiers::default();
     let target = position(&editor, 174, 3, cx);
-    let start = cx.update(|_, cx| {
-        let layout = editor.read(cx).layout.get();
-        point(
-            layout.bounds.left() - px(65.0),
-            layout.bounds.top() + px(43.0),
-        )
-    });
+    let start = cx.update(|_, cx| picker_item(editor.read(cx), 0));
     cx.simulate_mouse_down(start, MouseButton::Left, plain);
     cx.simulate_mouse_move(point(start.x + px(8.0), start.y), MouseButton::Left, plain);
     cx.update(|_, cx| assert!(cx.has_active_drag()));
@@ -785,6 +815,7 @@ fn quantize_and_humanize_keys_edit_all_notes_without_selection(cx: &mut TestAppC
     let (editor, cx) = cx.add_window_view(|window, cx| Editor::new(Kind::PianoRoll, window, cx));
     let plain = Modifiers::default();
     let alt = Modifiers { alt: true, ..plain };
+    zoom(&editor, NOTE_ZOOM, cx);
     for tick in [30, 130] {
         let place = position(&editor, tick, 63, cx);
         cx.simulate_click(place, alt);

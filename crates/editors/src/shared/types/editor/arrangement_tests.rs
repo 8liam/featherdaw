@@ -13,9 +13,10 @@ use studio_core::{
 use studio_state::steps::PatternEditTarget;
 use studio_state::{AppState, EditTool, ProjectStore};
 
-use super::tests::{count_items, double_click, init, position};
+use super::tests::{count_items, double_click, init, mute_switch, position};
 use super::{Editor, Kind};
 use crate::playlist::PlaceSource;
+use crate::playlist::config::MARKER_NAME_INSET;
 
 fn playlist(
     cx: &mut TestAppContext,
@@ -46,12 +47,29 @@ fn place_clip(editor: &Entity<Editor>, row: usize, cx: &mut VisualTestContext) -
 fn ruler(editor: &Entity<Editor>, tick: u64, cx: &mut VisualTestContext) -> Point<Pixels> {
     cx.update(|_, cx| {
         let this = editor.read(cx);
-        let grid = this.layout.get().grid();
+        let ruler = this.layout.get().ruler_bounds();
         point(
-            grid.left() + px(this.viewport.x(Tick(tick))),
-            grid.top() - px(4.0),
+            ruler.left() + px(this.viewport.x(Tick(tick))),
+            ruler.center().y,
         )
     })
+}
+
+/// A point in the marker lane under `tick` on the ruler.
+fn marker_lane(editor: &Entity<Editor>, tick: u64, cx: &mut VisualTestContext) -> Point<Pixels> {
+    cx.update(|_, cx| {
+        let this = editor.read(cx);
+        let lane = this.layout.get().marker_lane();
+        point(
+            lane.left() + px(this.viewport.x(Tick(tick))),
+            lane.center().y,
+        )
+    })
+}
+
+fn right_click(at: Point<Pixels>, cx: &mut VisualTestContext) {
+    cx.simulate_mouse_down(at, MouseButton::Right, Modifiers::default());
+    cx.simulate_mouse_up(at, MouseButton::Right, Modifiers::default());
 }
 
 fn has_menu(editor: &Entity<Editor>, cx: &mut VisualTestContext) -> bool {
@@ -124,9 +142,14 @@ fn marker_menu_and_loop_to_next_marker(cx: &mut TestAppContext) {
         })
     });
     let first = cx.update(|_, cx| project.read(cx).project().playlist.markers[0].id);
-    let on_marker = ruler(&editor, 192, cx);
-    cx.simulate_mouse_down(on_marker, MouseButton::Right, Modifiers::default());
-    cx.simulate_mouse_up(on_marker, MouseButton::Right, Modifiers::default());
+    let above = ruler(&editor, 192, cx);
+    right_click(above, cx);
+    assert!(
+        !has_menu(&editor, cx),
+        "the ruler over a marker has no menu"
+    );
+    let on_name = marker_lane(&editor, 192, cx) + point(px(MARKER_NAME_INSET), px(0.0));
+    right_click(on_name, cx);
     assert!(has_menu(&editor, cx));
 
     cx.update(|_, cx| editor.update(cx, |editor, cx| editor.loop_to_next_marker(first, cx)));
@@ -469,13 +492,7 @@ fn mute_switch_solos_and_locks_like_fl(cx: &mut TestAppContext) {
     let (project, editor, cx) = playlist(cx);
     let _ = position(&editor, 0, 0, cx);
     let switch = |row: usize, cx: &mut VisualTestContext| {
-        let cell = position(&editor, 0, row, cx);
-        cx.update(|_, cx| {
-            point(
-                editor.read(cx).layout.get().grid().left() - px(10.0),
-                cell.y,
-            )
-        })
+        cx.update(|_, cx| mute_switch(editor.read(cx), row))
     };
     let mutes = |cx: &mut VisualTestContext| -> Vec<bool> {
         cx.update(|_, cx| {
@@ -539,13 +556,7 @@ fn track_menu_groups_auto_names_and_alt_mutes_the_group(cx: &mut TestAppContext)
         assert!(project.playlist.tracks[1].grouped);
     });
 
-    let cell = position(&editor, 0, 0, cx);
-    let switch = cx.update(|_, cx| {
-        point(
-            editor.read(cx).layout.get().grid().left() - px(10.0),
-            cell.y,
-        )
-    });
+    let switch = cx.update(|_, cx| mute_switch(editor.read(cx), 0));
     cx.simulate_click(switch, Modifiers::alt());
     cx.update(|_, cx| {
         let tracks = &project.read(cx).project().playlist.tracks;
@@ -666,8 +677,7 @@ fn time_signature_markers_change_the_playlist_bars(cx: &mut TestAppContext) {
             Tick(384 + 288)
         );
     });
-    let on_marker = ruler(&editor, 384, cx);
-    cx.simulate_mouse_down(on_marker, MouseButton::Right, Modifiers::default());
-    cx.simulate_mouse_up(on_marker, MouseButton::Right, Modifiers::default());
+    let on_marker = marker_lane(&editor, 384, cx);
+    right_click(on_marker, cx);
     assert!(has_menu(&editor, cx));
 }
