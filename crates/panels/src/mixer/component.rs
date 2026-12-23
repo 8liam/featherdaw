@@ -15,9 +15,8 @@ use super::actions::{
     SelectPreviousTrack, SoloTrack,
 };
 use super::config::{
-    CLIP_GAP, CLIP_HEIGHT, DOCK_GAP, DROP_OPACITY, EFFECTS_WIDTH, KEY_CONTEXT, LUFS_ROW_HEIGHT,
-    METER_LENGTH, METER_PAD, MIXER_TITLE, NAME_HEIGHT, NUMBER_HEIGHT, STRETCH_EPSILON, STRIP_WIDTH,
-    TITLE_SEPARATOR,
+    DOCK_GAP, DROP_OPACITY, EFFECTS_WIDTH, FADER_TOP, KEY_CONTEXT, LUFS_ROW_HEIGHT, METER_GAP,
+    MIXER_TITLE, STRETCH_EPSILON, STRIP_BORDER, STRIP_WIDTH, TITLE_SEPARATOR,
 };
 use super::effects::{effect_column, effect_name, rename_slot};
 use super::types::{Inspector, LoudnessReadout, Mixer, SlotRename, TrackControls, TrackMeter};
@@ -94,7 +93,7 @@ impl Mixer {
         }
     }
 
-    /// "Mixer - <selected track>", for the floating panel title.
+    /// "Mixer - <selected track>", for the title bar.
     pub fn panel_title(&self, cx: &App) -> SharedString {
         let project = AppState::global(cx).project.read(cx).project();
         match project.mixer_track(self.selected) {
@@ -226,6 +225,12 @@ impl Mixer {
                 cx.notify();
             });
         }
+        for meter in self.meters.iter().chain([&self.current_meter]) {
+            meter.update(cx, |meter, cx| {
+                meter.fader_stretch = stretch;
+                cx.notify();
+            });
+        }
         cx.notify();
     }
 
@@ -243,10 +248,12 @@ impl Mixer {
     ) -> AnyElement {
         let height = TrackControls::height(palette, stretch);
         let frame = StyleRefinement::default().w(width).h(height);
-        let meter_width = palette.sizes.meter_width;
-        let light = px(CLIP_HEIGHT + CLIP_GAP);
+        let (fader_width, meter_width) = (palette.sizes.fader_width, palette.sizes.meter_width);
+        // The controls leave this room beside their fader.
+        let fader_left = (width - px(STRIP_BORDER + METER_GAP) - fader_width - meter_width) / 2.0;
         div()
             .id(("mixer-strip-drop", usize::from(index.0)))
+            .debug_selector(move || format!("mixer-strip-{index}", index = index.0))
             .relative()
             .w(width)
             .h(height)
@@ -266,14 +273,15 @@ impl Mixer {
             .child(strip.clone().cached(frame))
             .child(
                 div()
+                    .debug_selector(move || format!("mixer-meter-{index}", index = index.0))
                     .absolute()
-                    .left((width - meter_width) / 2.0)
-                    .top(px(NUMBER_HEIGHT + NAME_HEIGHT + METER_PAD))
+                    .left(fader_left + fader_width + px(METER_GAP))
+                    .top(px(FADER_TOP))
                     .child(
                         meter.clone().cached(
                             StyleRefinement::default()
                                 .w(meter_width)
-                                .h(px(METER_LENGTH) + light),
+                                .h(palette.sizes.fader_height + stretch),
                         ),
                     ),
             )
@@ -303,12 +311,7 @@ impl Mixer {
                 .update(cx, |inspector, cx| inspector.show(selected, cx));
             self.inspector
                 .clone()
-                .cached(
-                    StyleRefinement::default()
-                        .flex_1()
-                        .min_h_0()
-                        .w(px(EFFECTS_WIDTH)),
-                )
+                .cached(StyleRefinement::default().flex_1().min_h_0().w_full())
                 .into_any_element()
         };
         div()

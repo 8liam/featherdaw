@@ -14,7 +14,8 @@ use super::component::edits::unmute_all;
 use super::config::*;
 use super::types::Mixer;
 
-/// The mixer menu arrow, shown in the panel title bar.
+/// The mixer menu arrow, the title and the inspector toggle, shown in the
+/// panel title bar.
 pub struct MixerHeader {
     mixer: WeakEntity<Mixer>,
     _subscription: Subscription,
@@ -41,8 +42,13 @@ type MixerCommand = fn(&mut Mixer, &mut Window, &mut Context<Mixer>);
 
 impl Render for MixerHeader {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let colors = theme(cx).colors;
+        let palette = *theme(cx);
+        let (colors, tool) = (palette.colors, palette.sizes.title_tool);
         let mixer = self.mixer.clone();
+        let title = self
+            .mixer
+            .upgrade()
+            .map(|mixer| mixer.read(cx).panel_title(cx));
         let inspector = self
             .mixer
             .upgrade()
@@ -51,12 +57,12 @@ impl Render for MixerHeader {
         let inspector_button = studio_ui::button("mixer-inspector")
             .ghost()
             .xsmall()
-            .size(px(HEADER_BUTTON_SIZE))
+            .size(tool)
             .selected(inspector)
             .tip(INSPECTOR_HINT)
             .child(
                 FlGlyph::new(FlIcon::FxSlot)
-                    .size(px(HEADER_GLYPH_SIZE))
+                    .size(px(INSPECTOR_GLYPH_SIZE))
                     .color(if inspector {
                         colors.accent
                     } else {
@@ -69,7 +75,7 @@ impl Render for MixerHeader {
         let menu_button = studio_ui::button("mixer-menu")
             .ghost()
             .xsmall()
-            .size(px(HEADER_BUTTON_SIZE))
+            .size(tool)
             .tip(MIXER_MENU)
             .child(
                 FlGlyph::new(FlIcon::MenuTriangle)
@@ -121,9 +127,10 @@ impl Render for MixerHeader {
             .size_full()
             .flex()
             .items_center()
-            .gap_1()
-            .child(inspector_button)
+            .gap(px(HEADER_GAP))
             .child(menu_button)
+            .child(div().flex_1().min_w_0().truncate().children(title))
+            .child(inspector_button)
     }
 }
 

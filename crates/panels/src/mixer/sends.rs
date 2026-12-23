@@ -111,21 +111,17 @@ pub(super) fn send_section(index: MixerTrackIndex, cx: &App) -> AnyElement {
         .flex_shrink_0()
         .flex()
         .flex_col()
-        .gap_1()
-        .pt_1()
         .border_t_1()
         .border_color(colors.border)
         .child(
-            div()
-                .text_xs()
+            list_line()
                 .truncate()
                 .text_color(colors.text_muted)
                 .child(format!("{SENDS_TITLE}: {}", track.name)),
         )
         .when(rows.is_empty(), |section| {
             section.child(
-                div()
-                    .text_xs()
+                list_line()
                     .text_color(colors.text_muted)
                     .child(NO_SENDS_LABEL),
             )
@@ -133,6 +129,15 @@ pub(super) fn send_section(index: MixerTrackIndex, cx: &App) -> AnyElement {
         .children(rows)
         .child(add_send_button(index, colors))
         .into_any_element()
+}
+
+/// A line of text in the sends or inputs, as high as their rows.
+pub(super) fn list_line() -> gpui::Div {
+    div()
+        .h(px(LIST_ROW_HEIGHT))
+        .flex_none()
+        .line_height(px(LIST_ROW_HEIGHT))
+        .text_xs()
 }
 
 fn send_row(
@@ -144,7 +149,7 @@ fn send_row(
     let to = send.to;
     div()
         .id(("send", u64::from(to.0)))
-        .h(px(EFFECT_ROW_HEIGHT))
+        .h(px(LIST_ROW_HEIGHT))
         .flex()
         .items_center()
         .gap_1()
@@ -186,7 +191,7 @@ fn send_row(
 fn level_knob(from: MixerTrackIndex, to: MixerTrackIndex, level: f32) -> Knob {
     Knob::new("send-level", level / MIXER_SEND_LEVEL_MAX)
         .default_value(DEFAULT_MIXER_SEND_LEVEL / MIXER_SEND_LEVEL_MAX)
-        .size(KnobSize::Small)
+        .size(KnobSize::Compact)
         .label(SEND_LEVEL_LABEL.into())
         .value_text(|value| format_db(send_level(value)).into())
         .on_change(move |value, _, cx| {

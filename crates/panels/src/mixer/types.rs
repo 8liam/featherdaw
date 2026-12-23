@@ -66,6 +66,8 @@ pub(crate) struct TrackMeter {
     /// Whether the last draw was on screen. A meter out of view keeps its
     /// readings and leaves out the redraws.
     pub in_view: Rc<Cell<bool>>,
+    /// Height added to the meter, which is as long as the fader beside it.
+    pub fader_stretch: Pixels,
 }
 
 /// The master's momentary loudness, above the inspector.

@@ -13,3 +13,6 @@ mod types;
 pub use actions::key_bindings;
 pub use header::MixerHeader;
 pub use types::*;
+
+#[cfg(all(test, debug_assertions))]
+mod tests;

@@ -35,7 +35,8 @@ fn tab_order(kind: PanelKind) -> isize {
 
 impl Workspace {
     pub(super) fn build_floating(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        // The piano roll header carries its own title, so its title text is empty.
+        // The rack, the piano roll and the mixer draw their title in their header,
+        // so their title text is empty.
         let parts: [(
             PanelKind,
             SharedString,
@@ -73,7 +74,7 @@ impl Workspace {
             ),
             (
                 PanelKind::Mixer,
-                self.mixer.read(cx).panel_title(cx),
+                SharedString::default(),
                 self.mixer.clone().into(),
                 Some(Mixer::header_controls(&self.mixer, cx)),
                 self.mixer.focus_handle(cx),
@@ -102,14 +103,6 @@ impl Workspace {
                     this.panel_event(kind, frame, *event, window, cx);
                 });
             self._subscriptions.push(subscription);
-            if kind == PanelKind::Mixer {
-                let titled = frame.clone();
-                self._subscriptions
-                    .push(cx.observe(&self.mixer, move |_, mixer, cx| {
-                        let title = mixer.read(cx).panel_title(cx);
-                        titled.update(cx, |frame, cx| frame.set_title(title, cx));
-                    }));
-            }
             if kind == PanelKind::AudioEditor {
                 let titled = frame.clone();
                 self._subscriptions

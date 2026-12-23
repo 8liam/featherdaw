@@ -15,7 +15,7 @@ use studio_state::{AppState, EngineEvent};
 use studio_ui::{ClipIndicator, ControlExt as _, Meter, TooltipExt as _, format_db, labeled};
 
 use crate::mixer::config::{
-    CLIP_GAP, CLIP_LEVEL, LUFS_HINT, LUFS_LABEL, LUFS_TITLE, METER_LENGTH, METER_RESET_HINT,
+    CLIP_GAP, CLIP_HEIGHT, CLIP_LEVEL, LUFS_HINT, LUFS_LABEL, LUFS_TITLE, METER_RESET_HINT,
     PEAK_LABEL, RMS_LABEL, format_lufs,
 };
 use crate::mixer::types::{LoudnessReadout, MeterReading, TrackMeter};
@@ -41,6 +41,7 @@ impl TrackMeter {
             clipped: false,
             resets: 0,
             in_view: Rc::default(),
+            fader_stretch: px(0.0),
         };
         meter.observe(reading);
         meter
@@ -110,8 +111,9 @@ impl MeterReading {
 
 impl Render for TrackMeter {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let length = px(METER_LENGTH);
-        let colors = studio_ui::theme(cx).colors;
+        let palette = studio_ui::theme(cx);
+        let colors = palette.colors;
+        let length = palette.sizes.fader_height + self.fader_stretch - px(CLIP_HEIGHT + CLIP_GAP);
         let tooltip = SharedString::from(self.tooltip());
         let in_view = self.in_view.clone();
         let clip = cx.weak_entity();
@@ -210,6 +212,7 @@ mod tests {
             clipped: false,
             resets: 0,
             in_view: Rc::default(),
+            fader_stretch: px(0.0),
         }
     }
 

@@ -3,8 +3,9 @@
 pub(crate) const KEY_CONTEXT: &str = "Mixer";
 pub(crate) const BINDING_CONTEXT: &str = "Mixer && !Input";
 
-// Strip, top to bottom: number cell, name, peak meter, phase, swap and FX
-// switches, mute LED, pan and separation, fader, readout, send switch.
+// Strip, top to bottom: number cell, name, phase, swap and FX switches,
+// recording switches, pan and separation, mute LED, fader with the peak meter
+// beside it, readout, send switch.
 pub(crate) const STRIP_WIDTH: f32 = 56.0;
 /// Strip width presets of the mixer menu: label and width. The normal
 /// width is `STRIP_WIDTH`; wide gives long names room, narrow fits more
@@ -16,21 +17,32 @@ pub(crate) const STRIP_WIDTHS: [(&str, f32); 3] = [
 ];
 pub(crate) const NUMBER_HEIGHT: f32 = 16.0;
 pub(crate) const NAME_HEIGHT: f32 = 18.0;
-/// Space above and below the peak meter.
-pub(crate) const METER_PAD: f32 = 4.0;
-/// Length of the peak meter bars.
-pub(crate) const METER_LENGTH: f32 = 56.0;
-/// Row of the phase, swap and FX master switches.
+/// Line at the right edge of a strip.
+pub(crate) const STRIP_BORDER: f32 = 1.0;
+/// Space between the groups of a strip.
+pub(crate) const GROUP_GAP: f32 = 2.0;
+/// Top of the fader, below everything else but the readout and the send switch.
+pub(crate) const FADER_TOP: f32 = NUMBER_HEIGHT
+    + NAME_HEIGHT
+    + TOOLS_ROW_HEIGHT * 2.0
+    + PAN_ROW_HEIGHT
+    + LED_ROW_HEIGHT
+    + GROUP_GAP * 4.0;
+/// Space between the fader and the peak meter.
+pub(crate) const METER_GAP: f32 = 6.0;
+/// Row of the phase, swap and FX master switches, and of the recording ones.
 pub(crate) const TOOLS_ROW_HEIGHT: f32 = 16.0;
 pub(crate) const TOOL_SIZE: f32 = 13.0;
 pub(crate) const TOOL_GAP: f32 = 2.0;
+/// The four recording switches, small enough for a narrow strip.
+pub(crate) const RECORD_SIZE: f32 = 12.0;
+pub(crate) const RECORD_GAP: f32 = 1.0;
 pub(crate) const TOOL_GLYPH_SIZE: f32 = 9.0;
-pub(crate) const LED_ROW_HEIGHT: f32 = 16.0;
+pub(crate) const LED_ROW_HEIGHT: f32 = 14.0;
 pub(crate) const MUTE_SIZE: f32 = 10.0;
 pub(crate) const SOLO_RING: f32 = 2.0;
-pub(crate) const PAN_ROW_HEIGHT: f32 = 26.0;
-/// Room around the theme fader height.
-pub(crate) const FADER_PAD: f32 = 8.0;
+pub(crate) const PAN_ROW_HEIGHT: f32 = 20.0;
+pub(crate) const PAN_GAP: f32 = 6.0;
 pub(crate) const READOUT_HEIGHT: f32 = 14.0;
 pub(crate) const SEND_ROW_HEIGHT: f32 = 18.0;
 pub(crate) const SEND_SIZE: f32 = 14.0;
@@ -126,19 +138,25 @@ pub(crate) const MENU_SELECT_ALL: &str = "Select all tracks";
 pub(crate) const MENU_UNMUTE_ALL: &str = UNMUTE_ALL_LABEL;
 pub(crate) const MENU_INSPECTOR: &str = "Show track inspector";
 pub(crate) const INSPECTOR_HINT: &str = "Show or hide the track inspector";
-pub(crate) const HEADER_BUTTON_SIZE: f32 = 18.0;
 pub(crate) const HEADER_GLYPH_SIZE: f32 = 11.0;
+pub(crate) const INSPECTOR_GLYPH_SIZE: f32 = 14.0;
+pub(crate) const HEADER_GAP: f32 = 5.0;
 
 // Track inspector.
-pub(crate) const EFFECTS_WIDTH: f32 = 220.0;
+pub(crate) const EFFECTS_WIDTH: f32 = 210.0;
 pub(crate) const SLOT_HEIGHT: f32 = 22.0;
-pub(crate) const SLOT_GAP: f32 = 4.0;
+/// Space between two slots.
+pub(crate) const SLOT_GAP: f32 = 2.0;
+/// Space between the controls of a slot.
+pub(crate) const SLOT_CONTROL_GAP: f32 = 4.0;
 pub(crate) const SLOT_LED_SIZE: f32 = 8.0;
 pub(crate) const SLOT_MENU_SIZE: f32 = 16.0;
 pub(crate) const SLOT_GLYPH_SIZE: f32 = 9.0;
 /// Opacity of a bypassed effect name.
 pub(crate) const BYPASSED_OPACITY: f32 = 0.45;
-pub(crate) const EFFECT_ROW_HEIGHT: f32 = 26.0;
+pub(crate) const OUTPUT_HEIGHT: f32 = 24.0;
+/// Headings and rows of the sends and inputs.
+pub(crate) const LIST_ROW_HEIGHT: f32 = 20.0;
 pub(crate) const SLOT_PREFIX: &str = "Slot";
 pub(crate) const SLOT_MENU: &str = "Slot menu";
 pub(crate) const OPEN_EDITOR_LABEL: &str = "Open editor";
@@ -158,7 +176,7 @@ pub(crate) const LUFS_SILENT: &str = "-inf LUFS";
 pub(crate) const LUFS_TITLE: &str = "Master loudness";
 pub(crate) const LUFS_HINT: &str = "Momentary loudness of the master output (400 ms)";
 /// Height of the loudness row above the inspector.
-pub(crate) const LUFS_ROW_HEIGHT: f32 = 18.0;
+pub(crate) const LUFS_ROW_HEIGHT: f32 = 20.0;
 pub(crate) const METER_RESET_HINT: &str = "Click to reset peak and clip";
 
 /// Momentary loudness for display, one decimal.
@@ -192,7 +210,6 @@ pub(crate) const INPUT_HINT_SELECT: &str = "Select this track";
 /// Tags of the ways a track can feed another.
 pub(crate) const INPUT_ROUTE_TAG: &str = "Out";
 pub(crate) const INPUT_SEND_TAG: &str = "Send";
-pub(crate) const INPUT_ROW_HEIGHT: f32 = 18.0;
 
 /// Strip opacity while a browser sample is dragged over it.
 pub(crate) const DROP_OPACITY: f32 = 0.6;

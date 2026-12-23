@@ -73,7 +73,7 @@ pub(super) fn pan(index: MixerTrackIndex, pan: f32) -> Knob {
     Knob::new("pan", (pan + 1.0) * 0.5)
         .default_value(0.5)
         .bipolar(true)
-        .size(KnobSize::Small)
+        .size(KnobSize::Compact)
         .label(PAN_LABEL.into())
         .value_text(|value| format_pan(pan_value(value)).into())
         .context_action(automate(index, MixerAutomation::Pan))
@@ -93,7 +93,7 @@ pub(super) fn separation(index: MixerTrackIndex, separation: f32) -> Knob {
     Knob::new("separation", (separation - STEREO_SEPARATION_MIN) / span)
         .default_value((DEFAULT_STEREO_SEPARATION - STEREO_SEPARATION_MIN) / span)
         .bipolar(true)
-        .size(KnobSize::Small)
+        .size(KnobSize::Compact)
         .label(SEPARATION_LABEL.into())
         .value_text(move |value| format_separation(separation_value(value)).into())
         .on_commit(move |value, _, cx| {
