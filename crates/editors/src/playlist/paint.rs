@@ -1,8 +1,8 @@
 //! Clip surface, miniature notes and sample waveform.
 
 use gpui::{
-    Bounds, ContentMask, Corners, Hsla, PathBuilder, Pixels, SharedString, Window, fill, point, px,
-    size,
+    BorderStyle, Bounds, ContentMask, Corners, Edges, Hsla, PathBuilder, Pixels, SharedString,
+    Window, fill, outline, point, px, size,
 };
 use std::sync::Arc;
 
@@ -187,16 +187,35 @@ pub(crate) fn type_icon(
         bounds.origin + point(px(CLIP_ICON_INSET), top),
         size(side, side),
     );
-    if icon.intersects(&visible) {
-        type_glyph(source).paint(icon, color, window);
+    if !icon.intersects(&visible) {
+        return;
+    }
+    match source {
+        ClipSource::Pattern { .. } => pattern_icon(icon, color, window),
+        ClipSource::Audio { .. } => FlIcon::Sample.paint(icon, color, window),
+        ClipSource::Automation { .. } => FlIcon::GraphEditor.paint(icon, color, window),
     }
 }
 
-fn type_glyph(source: ClipSource) -> FlIcon {
-    match source {
-        ClipSource::Pattern { .. } => FlIcon::PatternClip,
-        ClipSource::Audio { .. } => FlIcon::Sample,
-        ClipSource::Automation { .. } => FlIcon::GraphEditor,
+/// `FlIcon::PatternClip` out of quads. Most clips are patterns, and the
+/// glyph's paths would take most of the time a playlist repaint has.
+fn pattern_icon(icon: Bounds<Pixels>, color: Hsla, window: &mut Window) {
+    let scale = icon.size.width / PATTERN_ICON_GRID;
+    let part = |[left, top, right, bottom]: [f32; 4]| {
+        Bounds::from_corners(
+            icon.origin + point(scale * left, scale * top),
+            icon.origin + point(scale * right, scale * bottom),
+        )
+    };
+    let border = Edges {
+        top: scale * PATTERN_ICON_BAR,
+        ..Edges::all(px(LINE))
+    };
+    window.paint_quad(
+        outline(part(PATTERN_ICON_FRAME), color, BorderStyle::Solid).border_widths(border),
+    );
+    for step in PATTERN_ICON_STEPS {
+        quad(window, part(step), color);
     }
 }
 

@@ -22,6 +22,17 @@ pub(super) const CLIP_BODY_GAP: f32 = 2.0;
 /// Side of the type icon in the caption, which opens the clip menu.
 pub(super) const CLIP_ICON_SIZE: f32 = 11.0;
 pub(super) const CLIP_ICON_INSET: f32 = 4.0;
+/// The pattern clip glyph on its 16 unit grid: left, top, right and bottom of
+/// the frame, and of each step inside it.
+pub(super) const PATTERN_ICON_GRID: f32 = 16.0;
+pub(super) const PATTERN_ICON_FRAME: [f32; 4] = [1.0, 2.5, 15.0, 13.5];
+pub(super) const PATTERN_ICON_STEPS: [[f32; 4]; 3] = [
+    [3.5, 7.5, 6.5, 8.75],
+    [9.5, 7.5, 12.5, 8.75],
+    [6.5, 10.0, 9.5, 11.25],
+];
+/// Height of the frame's title bar, on the same grid.
+pub(super) const PATTERN_ICON_BAR: f32 = 3.0;
 /// Left part of the caption the type icon takes. The name follows it.
 pub(crate) const CLIP_ICON_ZONE: f32 = 16.0;
 /// Darkest caption strip, so every project color reads as a tint.
