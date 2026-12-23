@@ -14,13 +14,13 @@ use studio_state::{AppState, ChangeScope, EngineEvent, ProjectEvent};
 
 use studio_ui::{ToolButton, theme};
 
-use super::buttons::{action_button, unavailable};
+use super::buttons::{action_button, raised, unavailable};
 use super::config::*;
 use super::pattern_selector::pattern_selector;
 use super::snap_selector::snap_selector;
-use super::tempo::TempoDisplay;
+use super::tempo::{TempoDisplay, tap_button};
 use super::time_signature::TimeSignatureDisplay;
-use super::transport::transport;
+use super::transport::{record_control, transport};
 use super::types::{Cpu, OutputMonitor, Position, Toolbar, ToolbarControls};
 use crate::HintBar;
 
@@ -87,83 +87,109 @@ impl Toolbar {
             .on_click(move |_, window, cx| window.dispatch_action(action.boxed_clone(), cx))
     }
 
-    /// Menu words, recording panel, time, output, CPU, then undo, redo, save
-    /// and render.
-    fn top_row(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let controls = self.controls;
-        row()
-            .child(menu_bar::menu_bar(cx))
-            .child(
-                group(cx)
-                    .child(action_button(
-                        METRONOME,
-                        controls.metronome,
-                        ToggleMetronome,
-                    ))
-                    .child(unavailable(WAIT_FOR_INPUT))
-                    .child(action_button(COUNT_IN, controls.count_in, ToggleCountIn))
-                    .child(unavailable(STEP_EDIT))
-                    .child(unavailable(BLEND))
-                    .child(action_button(
-                        TYPING_KEYBOARD,
-                        controls.typing_piano,
-                        ToggleTypingPiano,
-                    )),
-            )
-            .child(cached(self.position.clone().into(), TIME_PANEL_WIDTH))
-            .child(cached(self.monitor.clone().into(), MONITOR_WIDTH))
-            .child(cached(self.cpu.clone().into(), CPU_WIDTH))
-            .child(
-                group(cx)
-                    .child(action_button(UNDO, false, Undo))
-                    .child(action_button(REDO, false, Redo))
-                    .child(action_button(SAVE, false, Save))
-                    .child(action_button(RENDER, false, ExportWav)),
-            )
-    }
-
-    /// Hint panel, transport, tempo, snap, pattern and the window buttons.
-    fn bottom_row(&self, labels: bool, cx: &mut Context<Self>) -> impl IntoElement {
+    /// Hint panel, transport, tempo, recording buttons, time, output, CPU, then
+    /// undo, redo, save and export.
+    fn top_row(&self, left: f32, cx: &mut Context<Self>) -> impl IntoElement {
         let controls = self.controls;
         row()
             .child(
                 div()
-                    .w(px(LEFT_PANEL_WIDTH))
-                    .min_w_0()
+                    .debug_selector(|| "toolbar-hint".into())
+                    .w(px(left))
+                    .h_full()
+                    .flex_shrink_0()
                     .rounded(px(RECESS_CORNER))
                     .overflow_hidden()
                     .child(self.hint.clone()),
             )
-            .child(transport(
-                controls.mode,
-                self.playing,
-                controls.record_armed,
-                cx,
+            .child(after(PANEL_GAP, transport(controls.mode, self.playing, cx)))
+            .child(after(
+                NEAR_GAP,
+                raised(record_control(controls.record_armed, cx), cx),
             ))
-            .child(group(cx).child(self.tempo.clone()))
-            .child(group(cx).child(self.time_signature.clone()))
-            .child(snap_selector(controls.snap, cx))
-            .child(group(cx).child(pattern_selector(controls.pattern, cx)))
-            .child(
-                group(cx)
+            .child(after(NEAR_GAP, self.tempo.clone()))
+            .child(after(
+                WIDE_GAP,
+                buttons()
+                    .debug_selector(|| "toolbar-recording".into())
+                    .child(raised(
+                        action_button(METRONOME, controls.metronome, ToggleMetronome),
+                        cx,
+                    ))
+                    .child(raised(unavailable(WAIT_FOR_INPUT), cx))
+                    .child(raised(
+                        action_button(COUNT_IN, controls.count_in, ToggleCountIn),
+                        cx,
+                    ))
+                    .child(raised(unavailable(BLEND), cx)),
+            ))
+            .child(after(
+                PANEL_GAP,
+                cached(self.position.clone().into(), TIME_PANEL_WIDTH),
+            ))
+            .child(after(
+                PANEL_GAP,
+                cached(self.monitor.clone().into(), MONITOR_WIDTH),
+            ))
+            .child(after(PANEL_GAP, cached(self.cpu.clone().into(), CPU_WIDTH)))
+            .child(after(
+                PANEL_GAP,
+                buttons()
+                    .debug_selector(|| "toolbar-file".into())
+                    .child(raised(action_button(UNDO, false, Undo), cx))
+                    .child(raised(action_button(REDO, false, Redo), cx))
+                    .child(raised(action_button(SAVE, false, Save), cx))
+                    .child(raised(action_button(RENDER, false, ExportWav), cx)),
+            ))
+    }
+
+    /// Menu words, time signature, tap tempo, typing keyboard, step editing,
+    /// snap, pattern and the window buttons. The first parts sit in the columns
+    /// of the row above.
+    fn bottom_row(&self, left: f32, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let controls = self.controls;
+        row()
+            .child(menu_bar::menu_bar(left, window, cx))
+            .child(after(
+                PANEL_GAP,
+                div()
+                    .w(px(TRANSPORT_WIDTH))
+                    .child(self.time_signature.clone()),
+            ))
+            .child(after(NEAR_GAP, raised(tap_button(&self.tempo), cx)))
+            .child(after(
+                NEAR_GAP + TEMPO_WIDTH + WIDE_GAP,
+                buttons()
+                    .debug_selector(|| "toolbar-input".into())
+                    .child(raised(
+                        action_button(TYPING_KEYBOARD, controls.typing_piano, ToggleTypingPiano),
+                        cx,
+                    ))
+                    .child(raised(unavailable(STEP_EDIT), cx))
+                    .child(snap_selector(controls.snap, cx)),
+            ))
+            .child(after(WIDE_GAP, pattern_selector(controls.pattern, cx)))
+            .child(after(
+                WIDE_GAP,
+                buttons()
                     .debug_selector(|| "toolbar-panels".into())
-                    .child(self.window_button(PLAYLIST, TogglePlaylist).labeled(labels))
-                    .child(
-                        self.window_button(CHANNEL_RACK, ToggleChannelRack)
-                            .labeled(labels),
-                    )
-                    .child(
-                        self.window_button(PIANO_ROLL, TogglePianoRoll)
-                            .labeled(labels),
-                    )
-                    .child(self.window_button(BROWSER, ToggleBrowser).labeled(labels))
-                    .child(self.window_button(MIXER, ToggleMixer).labeled(labels))
-                    .child(
-                        self.window_button(PERFORMANCE, TogglePerformance)
-                            .labeled(labels),
-                    )
-                    .child(action_button(PLUGIN_PICKER, false, ShowPluginPicker).labeled(labels)),
-            )
+                    .child(raised(self.window_button(PLAYLIST, TogglePlaylist), cx))
+                    .child(raised(
+                        self.window_button(CHANNEL_RACK, ToggleChannelRack),
+                        cx,
+                    ))
+                    .child(raised(self.window_button(PIANO_ROLL, TogglePianoRoll), cx))
+                    .child(raised(self.window_button(BROWSER, ToggleBrowser), cx))
+                    .child(raised(self.window_button(MIXER, ToggleMixer), cx))
+                    .child(raised(
+                        self.window_button(PERFORMANCE, TogglePerformance),
+                        cx,
+                    ))
+                    .child(raised(
+                        action_button(PLUGIN_PICKER, false, ShowPluginPicker),
+                        cx,
+                    )),
+            ))
     }
 }
 
@@ -174,19 +200,25 @@ fn row() -> gpui::Div {
         .flex()
         .flex_shrink_0()
         .items_center()
-        .gap(px(PANEL_GAP))
 }
 
-/// Buttons packed together inside a row.
-pub(super) fn group(cx: &App) -> gpui::Div {
+/// `part` of a row, `gap` after the one before it.
+fn after(gap: f32, part: impl IntoElement) -> gpui::Div {
+    div().flex_shrink_0().ml(px(gap)).child(part)
+}
+
+/// Raised buttons side by side.
+fn buttons() -> gpui::Div {
     div()
         .flex()
         .flex_shrink_0()
         .items_center()
         .gap(px(BUTTON_GAP))
-        .rounded(px(RECESS_CORNER))
-        .bg(theme(cx).colors.tool_face)
-        .h(px(ROW_HEIGHT))
+}
+
+/// Width of the left column: all of it if the buttons leave the room.
+fn left_width(viewport: f32) -> f32 {
+    (viewport - 2.0 * TOOLBAR_PADDING - FIXED_WIDTH).clamp(LEFT_PANEL_MIN_WIDTH, LEFT_PANEL_WIDTH)
 }
 
 /// A live readout that re-renders without the rest of the toolbar.
@@ -209,6 +241,7 @@ impl Render for Toolbar {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let palette = theme(cx);
         let colors = palette.colors;
+        let left = left_width(f32::from(window.viewport_size().width));
         div()
             .id("studio-toolbar")
             .debug_selector(|| "studio-toolbar".into())
@@ -227,72 +260,37 @@ impl Render for Toolbar {
             .overflow_x_scroll()
             .bg(colors.panel_header)
             .text_color(colors.text)
-            .child(self.top_row(cx))
-            .child(self.bottom_row(labels_fit(window), cx))
+            .child(self.top_row(left, cx))
+            .child(self.bottom_row(left, window, cx))
     }
-}
-
-// The LCD fields use fixed digit cells. Measure the labels in the current font.
-fn labels_fit(window: &Window) -> bool {
-    let names = [
-        PLAYLIST.2,
-        CHANNEL_RACK.2,
-        PIANO_ROLL.2,
-        BROWSER.2,
-        MIXER.2,
-        PERFORMANCE.2,
-        PLUGIN_PICKER.2,
-    ];
-    let button_step = 30. + BUTTON_GAP;
-    let transport = PLAY_MODE_WIDTH + 3. * button_step;
-    let tempo = 48. + 39. + 30.;
-    let signature = 30. + 24. + 30.;
-    let snap = button_step + SNAP_WIDTH;
-    let pattern = 2. * button_step + PATTERN_WIDTH;
-    let mut width = 2. * TOOLBAR_PADDING
-        + LEFT_PANEL_WIDTH
-        + 6. * PANEL_GAP
-        + transport
-        + tempo
-        + signature
-        + snap
-        + pattern
-        + 6. * BUTTON_GAP;
-    for name in names {
-        let run = gpui::TextRun {
-            len: name.len(),
-            font: window.text_style().font(),
-            color: window.text_style().color,
-            background_color: None,
-            underline: None,
-            strikethrough: None,
-        };
-        let line = window
-            .text_system()
-            .shape_line(name.into(), px(11.), &[run], None);
-        width += 2. * 7. + 16. + 5. + f32::from(line.width).ceil();
-    }
-    window.viewport_size().width >= px(width)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    #[gpui::test]
-    fn panel_labels_follow_the_window(cx: &mut gpui::TestAppContext) {
+    fn open(cx: &mut gpui::TestAppContext) -> &mut gpui::VisualTestContext {
         cx.update(|cx| {
             gpui::init(cx);
             studio_ui::init(cx);
             studio_utils::paths::isolate_config_dir();
             AppState::init_demo(cx);
         });
-        let (_, cx) = cx.add_window_view(Toolbar::new);
-        for (width, labeled) in [(1600., true), (1100., false), (1000., false), (1600., true)] {
-            cx.simulate_resize(gpui::size(px(width), px(800.)));
-            cx.update(|window, cx| {
-                let _ = window.draw(cx);
-            });
+        cx.add_window_view(Toolbar::new).1
+    }
+
+    fn resize(width: f32, cx: &mut gpui::VisualTestContext) {
+        cx.simulate_resize(gpui::size(px(width), px(800.)));
+        cx.update(|window, cx| {
+            let _ = window.draw(cx);
+        });
+    }
+
+    #[gpui::test]
+    fn both_rows_fit_the_window_and_share_columns(cx: &mut gpui::TestAppContext) {
+        let cx = open(cx);
+        for width in [2000., 1440., 1260., 1200., 1100., 1000., 1440.] {
+            resize(width, cx);
             let toolbar = cx.debug_bounds("studio-toolbar").unwrap();
             assert_eq!(
                 toolbar.size.height,
@@ -300,13 +298,57 @@ mod tests {
             );
             let panels = cx.debug_bounds("toolbar-panels").unwrap();
             assert_eq!(panels.size.height, px(ROW_HEIGHT));
-            assert!(panels.right() <= toolbar.right() - px(TOOLBAR_PADDING));
-            let icons = px(7. * 30. + 6. * BUTTON_GAP);
-            if labeled {
-                assert!(panels.size.width > icons);
-            } else {
-                assert_eq!(panels.size.width, icons);
+            assert_eq!(panels.size.width, px(buttons_width(7.)));
+            let file = cx.debug_bounds("toolbar-file").unwrap();
+            for row in [panels, file] {
+                assert!(
+                    row.right() <= toolbar.right() - px(TOOLBAR_PADDING),
+                    "{width}"
+                );
             }
+            let recording = cx.debug_bounds("toolbar-recording").unwrap();
+            let input = cx.debug_bounds("toolbar-input").unwrap();
+            assert_eq!(recording.left(), input.left(), "{width}");
+            let hint = cx.debug_bounds("toolbar-hint").unwrap();
+            let menu = cx.debug_bounds("toolbar-menu").unwrap();
+            assert_eq!(hint.size, menu.size, "{width}");
+            assert_eq!(hint.left(), menu.left(), "{width}");
         }
+    }
+
+    /// The menu panel, `spare` wider than its words need.
+    struct Menus {
+        spare: f32,
+    }
+
+    impl Render for Menus {
+        fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            menu_bar::menu_bar(menu_bar::words_width(window) + self.spare, window, cx)
+        }
+    }
+
+    #[gpui::test]
+    fn menus_move_into_one_button_when_the_words_do_not_fit(cx: &mut gpui::TestAppContext) {
+        let cx = open(cx);
+        resize(1000., cx);
+        assert!(cx.debug_bounds("toolbar-menu-button").is_some());
+        for (spare, shown) in [(0., "toolbar-menu-words"), (-1., "toolbar-menu-button")] {
+            let (_, cx) = cx.add_window_view(|_, _| Menus { spare });
+            resize(2000., cx);
+            let menu = cx.debug_bounds("toolbar-menu").unwrap();
+            let shown = cx.debug_bounds(shown).unwrap();
+            assert!(shown.right() <= menu.right(), "{shown:?} in {menu:?}");
+        }
+    }
+
+    #[test]
+    fn the_left_column_shrinks_only_in_a_narrow_window() {
+        assert_eq!(left_width(2000.), LEFT_PANEL_WIDTH);
+        assert_eq!(left_width(1440.), LEFT_PANEL_WIDTH);
+        assert_eq!(
+            left_width(1000.),
+            1000. - 2. * TOOLBAR_PADDING - FIXED_WIDTH
+        );
+        assert_eq!(left_width(100.), LEFT_PANEL_MIN_WIDTH);
     }
 }

@@ -1,23 +1,24 @@
-//! Tempo editing, with separate whole and fractional controls, a tap button
-//! and preset tempos on right-click.
+//! Tempo editing: whole beats and thousandths in one recess, each with its
+//! own drag and steps, the tap button, and preset tempos on right-click.
 
 use std::collections::VecDeque;
 use std::time::Instant;
 
-use gpui::component::menu::{ContextMenuExt as _, PopupMenuItem};
+use gpui::component::menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem};
 use gpui::{
-    Context, DispatchPhase, IntoElement, MouseButton, MouseUpEvent, ParentElement as _, Render,
-    Styled as _, Window, canvas, div,
+    Context, DispatchPhase, Entity, InteractiveElement as _, IntoElement, MouseButton,
+    MouseUpEvent, ParentElement as _, Render, Styled as _, WeakEntity, Window, canvas, div, px,
 };
 use studio_core::{AutomationTarget, Bpm, Edit, EngineCommand, EngineState};
 use studio_state::{AppState, ChangeScope, EngineEvent, ProjectEvent, create_automation_clip};
 
 use crate::automation_menu::{CREATE_AUTOMATION, LINK_CONTROLLER};
-use studio_ui::{Lcd, LcdStyle, ToolButton};
+use studio_ui::{Lcd, LcdStyle, ToolButton, theme};
 
 use super::config::{
-    SECONDS_PER_MINUTE_F64, TAP, TAP_HINT_PREFIX, TAP_HISTORY, TAP_ITEM, TAP_MIN, TAP_TIMEOUT,
-    TEMPO_FRACTION_LABEL, TEMPO_LABEL, TEMPO_PRECISION, TEMPO_PRESET_SUFFIX, TEMPO_PRESETS,
+    RECESS_CORNER, ROW_HEIGHT, SECONDS_PER_MINUTE_F64, TAP, TAP_HINT_PREFIX, TAP_HISTORY, TAP_ITEM,
+    TAP_MIN, TAP_TIMEOUT, TEMPO_FRACTION_CHARS, TEMPO_FRACTION_LABEL, TEMPO_LABEL, TEMPO_PRECISION,
+    TEMPO_PRESET_SUFFIX, TEMPO_PRESETS, TEMPO_WHOLE_CHARS, TEMPO_WIDTH,
 };
 
 pub(crate) struct TempoDisplay {
@@ -117,16 +118,6 @@ impl TempoDisplay {
         workspace.update(cx, |state, cx| state.set_hint(hint, cx));
     }
 
-    fn tap_button(cx: &Context<Self>) -> ToolButton {
-        let (id, icon, label) = TAP;
-        let view = cx.weak_entity();
-        ToolButton::new(id, icon, false)
-            .tip(label.into())
-            .on_click(move |_, _, cx| {
-                let _ = view.update(cx, Self::tap);
-            })
-    }
-
     fn adjust(&mut self, ticks: i64, cx: &mut Context<Self>) {
         let app = AppState::global(cx);
         let tempo = self
@@ -157,6 +148,7 @@ impl TempoDisplay {
         id: &'static str,
         label: &'static str,
         text: String,
+        chars: usize,
         scale: i64,
         cx: &Context<Self>,
     ) -> Lcd {
@@ -165,7 +157,8 @@ impl TempoDisplay {
         Lcd::new(id, text.into())
             .label(label)
             .style(LcdStyle::Pale)
-            .min_chars(3)
+            .flush()
+            .min_chars(chars)
             .on_drag(move |delta, _, cx| {
                 let _ = drag.update(cx, |this, cx| this.adjust(i64::from(delta) * scale, cx));
             })
@@ -187,17 +180,27 @@ impl Render for TempoDisplay {
         let tempo = millibpm(tempo);
         let whole = tempo / TEMPO_PRECISION;
         let fraction = tempo % TEMPO_PRECISION;
+        let colors = theme(cx).colors;
         let view = cx.weak_entity();
         let menu_view = view.clone();
         div()
+            .debug_selector(|| "toolbar-tempo".into())
             .relative()
             .flex()
             .flex_shrink_0()
             .items_center()
+            .justify_center()
+            .w(px(TEMPO_WIDTH))
+            .h(px(ROW_HEIGHT))
+            .rounded(px(RECESS_CORNER))
+            .border_1()
+            .border_color(colors.border)
+            .bg(colors.pale_field)
             .child(Self::digit_control(
                 "tempo-whole",
                 TEMPO_LABEL,
                 format!("{whole}."),
+                TEMPO_WHOLE_CHARS,
                 TEMPO_PRECISION,
                 cx,
             ))
@@ -205,6 +208,7 @@ impl Render for TempoDisplay {
                 "tempo-fraction",
                 TEMPO_FRACTION_LABEL,
                 format!("{fraction:03}"),
+                TEMPO_FRACTION_CHARS,
                 1,
                 cx,
             ))
@@ -224,40 +228,52 @@ impl Render for TempoDisplay {
                 .absolute()
                 .size_full(),
             )
-            .child(Self::tap_button(cx))
-            .context_menu(move |menu, _, _| {
-                let tap = menu_view.clone();
-                let menu = menu
-                    .item(PopupMenuItem::new(CREATE_AUTOMATION).on_click(|_, _, cx| {
-                        create_automation_clip(AutomationTarget::Tempo, cx);
-                    }))
-                    .item(
-                        PopupMenuItem::new(LINK_CONTROLLER).on_click(|_, window, cx| {
-                            crate::link_dialog::open_link(
-                                AutomationTarget::Tempo.into(),
-                                window,
-                                cx,
-                            );
-                        }),
-                    )
-                    .item(PopupMenuItem::new(TAP_ITEM).on_click(move |_, _, cx| {
-                        let _ = tap.update(cx, Self::tap);
-                    }))
-                    .separator();
-                TEMPO_PRESETS.iter().fold(menu, |menu, &bpm| {
-                    let view = menu_view.clone();
-                    menu.item(
-                        PopupMenuItem::new(format!("{bpm}{TEMPO_PRESET_SUFFIX}")).on_click(
-                            move |_, _, cx| {
-                                let _ = view.update(cx, |_, cx| {
-                                    Self::set_tempo(Bpm(f64::from(bpm)).clamped(), cx);
-                                });
-                            },
-                        ),
-                    )
-                })
-            })
+            .context_menu(move |menu, _, _| tempo_menu(menu, &menu_view))
     }
+}
+
+/// Taps the tempo. It sits apart from the digits and has their menu.
+pub(crate) fn tap_button(tempo: &Entity<TempoDisplay>) -> impl IntoElement + use<> {
+    let (id, icon, label) = TAP;
+    let view = tempo.downgrade();
+    let menu_view = view.clone();
+    div()
+        .child(
+            ToolButton::new(id, icon, false)
+                .tip(label.into())
+                .on_click(move |_, _, cx| {
+                    let _ = view.update(cx, TempoDisplay::tap);
+                }),
+        )
+        .context_menu(move |menu, _, _| tempo_menu(menu, &menu_view))
+}
+
+/// Automation, controller link, tap and preset tempos.
+fn tempo_menu(menu: PopupMenu, view: &WeakEntity<TempoDisplay>) -> PopupMenu {
+    let tap = view.clone();
+    let menu = menu
+        .item(PopupMenuItem::new(CREATE_AUTOMATION).on_click(|_, _, cx| {
+            create_automation_clip(AutomationTarget::Tempo, cx);
+        }))
+        .item(
+            PopupMenuItem::new(LINK_CONTROLLER).on_click(|_, window, cx| {
+                crate::link_dialog::open_link(AutomationTarget::Tempo.into(), window, cx);
+            }),
+        )
+        .item(PopupMenuItem::new(TAP_ITEM).on_click(move |_, _, cx| {
+            let _ = tap.update(cx, TempoDisplay::tap);
+        }))
+        .separator();
+    TEMPO_PRESETS.iter().fold(menu, |menu, &bpm| {
+        let view = view.clone();
+        menu.item(
+            PopupMenuItem::new(format!("{bpm}{TEMPO_PRESET_SUFFIX}")).on_click(move |_, _, cx| {
+                let _ = view.update(cx, |_, cx| {
+                    TempoDisplay::set_tempo(Bpm(f64::from(bpm)).clamped(), cx);
+                });
+            }),
+        )
+    })
 }
 
 fn live_tempo(state: &EngineState) -> Option<Bpm> {

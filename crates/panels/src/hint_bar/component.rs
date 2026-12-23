@@ -7,7 +7,7 @@ use gpui::{
 use studio_state::AppState;
 use studio_ui::theme;
 
-use super::config::{KEY_CONTEXT, LINE_HEIGHT, MAX_LINES, PADDING, TEXT_SIZE};
+use super::config::{CORNER, KEY_CONTEXT, LINE_HEIGHT, MAX_LINES, PADDING, TEXT_SIZE};
 use super::types::HintBar;
 
 impl HintBar {
@@ -45,6 +45,7 @@ impl Render for HintBar {
             .min_h(theme.sizes.hint_bar_height)
             .flex()
             .items_center()
+            .rounded(px(CORNER))
             .bg(theme.colors.panel)
             .text_color(theme.colors.text_muted)
             .text_size(px(TEXT_SIZE))
