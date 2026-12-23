@@ -39,15 +39,12 @@ impl RenderOnce for Lcd {
             .read(cx)
             .clone();
         let colors = theme(cx).colors;
-        let draw = if self.flush { digits } else { face };
-        let mut element = draw(
-            self.min_chars,
-            self.text.clone(),
-            self.style,
-            self.size,
-            self.face,
-            colors,
-        )
+        let (chars, text) = (self.min_chars, self.text.clone());
+        let mut element = if self.flush {
+            digits(chars, text, self.style, self.size, colors)
+        } else {
+            face(chars, text, self.style, self.size, self.face, colors)
+        }
         .id(self.id);
         if let Some(tooltip) = self.tooltip {
             element = element.tip(tooltip.clone());

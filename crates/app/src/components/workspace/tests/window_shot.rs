@@ -12,7 +12,10 @@
 //! | `WINDOW_SHOT_SIZE` | Window size in logical pixels, as in `1440x900` |
 //! | `WINDOW_SHOT_SCALE` | Picture pixels per logical pixel |
 //! | `WINDOW_SHOT_LAYOUT` | `default` for the panel positions of a new project |
+//! | `WINDOW_SHOT_PROJECT` | A project file to show, panels included, instead of the demo |
+//! | `WINDOW_SHOT_PATTERN` | Name of the pattern to select. The last one by default |
 
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use gpui::{HeadlessAppContext, PlatformTextSystem, platform};
@@ -29,6 +32,8 @@ const THEME: &str = "WINDOW_SHOT_THEME";
 const SIZE: &str = "WINDOW_SHOT_SIZE";
 const SCALE: &str = "WINDOW_SHOT_SCALE";
 const LAYOUT: &str = "WINDOW_SHOT_LAYOUT";
+const PROJECT: &str = "WINDOW_SHOT_PROJECT";
+const PATTERN: &str = "WINDOW_SHOT_PATTERN";
 const DEFAULT_LAYOUT: &str = "default";
 const DEFAULT_SIZE: (f32, f32) = (2000.0, 1125.0);
 /// Lets the engine bridge poll and the window settle.
@@ -92,8 +97,15 @@ fn window_shot() {
     };
 
     let folder = tempfile::tempdir().unwrap();
-    let path = folder.path().join("window-shot.osp");
-    studio_project::save_project(&demo::project(placed, &shown), &path).unwrap();
+    let path = option(PROJECT).map_or_else(
+        || {
+            let path = folder.path().join("window-shot.osp");
+            studio_project::save_project(&demo::project(placed, &shown), &path).unwrap();
+            path
+        },
+        PathBuf::from,
+    );
+    let wanted = option(PATTERN);
 
     let mut cx = HeadlessAppContext::with_platform(
         text_system(),
@@ -142,12 +154,14 @@ fn window_shot() {
     cx.update(|cx| {
         let state = AppState::global(cx);
         let project = state.project.read(cx).project();
-        assert!(
-            !project.playlist.clips.is_empty(),
-            "the demo song did not open"
-        );
-        let last = project.patterns.last().unwrap();
-        let (pattern, channel) = (last.id, last.lanes[0].channel);
+        assert!(!project.playlist.clips.is_empty(), "the song did not open");
+        let selected = wanted
+            .as_ref()
+            .map_or(project.patterns.last(), |name| {
+                project.patterns.iter().find(|p| p.name == *name)
+            })
+            .expect("a pattern of that name");
+        let (pattern, channel) = (selected.id, selected.lanes[0].channel);
         state.workspace.clone().update(cx, |workspace, cx| {
             workspace.set_current_pattern(pattern, cx);
             workspace.set_selected_channels(ChannelSelection::from_slice(&[channel]), cx);

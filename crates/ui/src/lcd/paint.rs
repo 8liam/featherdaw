@@ -40,7 +40,7 @@ pub(super) fn digits(
 ) -> gpui::Div {
     let (_, cell, ..) = metrics(size);
     let chars = min_chars.max(text.chars().count()) as f32;
-    face(min_chars, text, style, size, colors)
+    face(min_chars, text, style, size, None, colors)
         .w(px(cell * chars))
         .min_w_0()
         .px_0()
