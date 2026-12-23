@@ -45,6 +45,7 @@ impl RenderOnce for Lcd {
             self.text.clone(),
             self.style,
             self.size,
+            self.face,
             colors,
         )
         .id(self.id);

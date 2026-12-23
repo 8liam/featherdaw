@@ -2,7 +2,7 @@
 
 use std::rc::Rc;
 
-use gpui::{App, ElementId, IntoElement, SharedString, Window};
+use gpui::{App, ElementId, IntoElement, Pixels, SharedString, Size, Window};
 
 /// Called with signed steps.
 pub type StepHandler = Rc<dyn Fn(i32, &mut Window, &mut App)>;
@@ -35,6 +35,7 @@ pub struct Lcd {
     pub(crate) min_chars: usize,
     pub(crate) style: LcdStyle,
     pub(crate) size: LcdSize,
+    pub(crate) face: Option<Size<Pixels>>,
     pub(crate) tooltip: Option<SharedString>,
     pub(crate) label: Option<SharedString>,
     pub(crate) tab_stop: bool,
@@ -52,6 +53,7 @@ impl Lcd {
             min_chars: 0,
             style: LcdStyle::default(),
             size: LcdSize::default(),
+            face: None,
             tooltip: None,
             label: None,
             tab_stop: true,
@@ -76,6 +78,13 @@ impl Lcd {
     /// Regular or compact height.
     pub fn size(mut self, size: LcdSize) -> Self {
         self.size = size;
+        self
+    }
+
+    /// Gives the face a fixed size with the digits at its right end, for a
+    /// column of displays. The digits keep the size set with `size`.
+    pub fn face(mut self, face: Size<Pixels>) -> Self {
+        self.face = Some(face);
         self
     }
 
