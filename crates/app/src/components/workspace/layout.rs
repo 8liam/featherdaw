@@ -9,7 +9,7 @@ use studio_core::PanelKind;
 use studio_state::{AppState, PanelVisibility};
 use studio_ui::{header_slot, title_bar_row};
 
-use super::config::{BROWSER_MAX_WIDTH, BROWSER_MIN_WIDTH, SPLIT_ID};
+use super::config::{BROWSER_MAX_WIDTH, BROWSER_MIN_WIDTH, SPLIT_HALF_GAP, SPLIT_ID};
 use super::types::Workspace;
 
 impl Workspace {
@@ -28,15 +28,19 @@ impl Workspace {
                     let width = state.read(cx).sizes().first().copied();
                     if let Some(width) = width {
                         let _ = workspace.update(cx, |this, _| {
-                            this.browser_width = f32::from(width);
+                            this.browser_width = f32::from(width) - SPLIT_HALF_GAP;
                         });
                     }
                 })
                 .child(
                     resizable_panel()
-                        .size(px(self.browser_width))
-                        .size_range(px(BROWSER_MIN_WIDTH)..px(BROWSER_MAX_WIDTH))
+                        .size(px(self.browser_width + SPLIT_HALF_GAP))
+                        .size_range(
+                            px(BROWSER_MIN_WIDTH + SPLIT_HALF_GAP)
+                                ..px(BROWSER_MAX_WIDTH + SPLIT_HALF_GAP),
+                        )
                         .fixed()
+                        .pr(px(SPLIT_HALF_GAP))
                         .child(
                             Self::focus_on_press(PanelKind::Browser, cx)
                                 .size_full()
@@ -47,7 +51,7 @@ impl Workspace {
                                 ),
                         ),
                 )
-                .child(resizable_panel().child(desk)),
+                .child(resizable_panel().pl(px(SPLIT_HALF_GAP)).child(desk)),
         )
     }
 

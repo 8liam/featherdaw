@@ -94,10 +94,10 @@ impl Browser {
             })
             .flex()
             .items_center()
-            .h(px(ROW_HEIGHT))
+            .h(theme(cx).sizes.browser_row_height)
             .w_full()
             .min_w_0()
-            .pl(px(ROW_GAP + INDENT * f32::from(row.depth)))
+            .pl(px(PADDING + INDENT * f32::from(row.depth)))
             .pr(px(3.))
             .gap(px(ROW_GAP))
             .text_size(px(12.))
@@ -116,15 +116,13 @@ impl Browser {
             .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
                 this.hover(id, *hovered, cx);
             }))
-            .when(folder, |element| {
-                element.child(
-                    div().flex_none().child(
-                        FlGlyph::new(if row.expanded { OPEN } else { CLOSED })
-                            .size(px(11.))
-                            .color(ink),
-                    ),
+            .child(div().flex_none().w(px(CARET)).when(folder, |caret| {
+                caret.child(
+                    FlGlyph::new(if row.expanded { OPEN } else { CLOSED })
+                        .size(px(CARET))
+                        .color(ink),
                 )
-            })
+            }))
             .child(
                 div()
                     .flex_none()
@@ -284,7 +282,7 @@ impl Browser {
         div()
             .flex()
             .items_center()
-            .h(px(ROW_HEIGHT))
+            .h(theme(cx).sizes.browser_row_height)
             .px(px(PADDING))
             .text_xs()
             .text_color(colors.text_muted)
@@ -308,10 +306,10 @@ impl Browser {
                 .id(("browser-plugin", ix))
                 .flex()
                 .items_center()
-                .h(px(ROW_HEIGHT))
+                .h(theme(cx).sizes.browser_row_height)
                 .w_full()
                 .min_w_0()
-                .pl(px(PADDING + INDENT))
+                .pl(px(PADDING + CARET + ROW_GAP))
                 .pr(px(3.))
                 .gap(px(ROW_GAP))
                 .text_size(px(12.))

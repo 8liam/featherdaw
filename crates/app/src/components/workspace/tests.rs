@@ -819,6 +819,34 @@ fn pattern_list_keys_name_insert_delete_and_move(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn the_whole_gap_beside_the_browser_resizes_it(cx: &mut TestAppContext) {
+    let mut app = launch(cx);
+    let gap = super::config::SPLIT_HALF_GAP * 2.0;
+    let modifiers = Modifiers::default();
+    for inset in [1.0, gap - 1.0] {
+        let desk = app.cx.debug_bounds("desk").unwrap();
+        let workspace = app.workspace.clone();
+        let width = |app: &mut Harness| app.cx.update(|_, cx| workspace.read(cx).browser_width);
+        let before = width(&mut app);
+        assert_eq!(desk.left(), px(before + gap));
+        let grab = point(px(before + inset), desk.center().y);
+        app.cx
+            .simulate_mouse_down(grab, MouseButton::Left, modifiers);
+        for step in 1..=4 {
+            let at = point(grab.x + px(step as f32 * 10.0), grab.y);
+            app.cx.simulate_mouse_move(at, MouseButton::Left, modifiers);
+        }
+        let end = point(grab.x + px(40.0), grab.y);
+        app.cx.simulate_mouse_up(end, MouseButton::Left, modifiers);
+        app.settle();
+        let after = width(&mut app);
+        assert!((after - before - 40.0).abs() <= gap, "{before} to {after}");
+        let desk = app.cx.debug_bounds("desk").unwrap();
+        assert_eq!(desk.left(), px(after + gap));
+    }
+}
+
+#[gpui::test]
 fn dragging_a_panel_is_one_undo_step_and_undo_moves_it_back(cx: &mut TestAppContext) {
     let mut app = launch(cx);
     let start = app.geometry(PanelKind::ChannelRack);
