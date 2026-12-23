@@ -88,8 +88,8 @@ FL Studio uses one main window. A toolbar runs across the top: the main menu and
 
 ```
 +------------------------------------------------------------------------------------------+
-| menu | hint text        | PAT/SONG > [] (o) | 130.000 | 001:01:00 | Pattern 1 v | CPU |   |  toolbar
-|      |                  | metronome countin | snap: Step v |  [PL] [PR] [CR] [MX] [BR]    |
+| hint text      | PAT/SONG > [] (o) 130.000 | metronome countin | 001:01:000 | CPU | undo |  toolbar
+| File Edit Add  | 4/4          tap          | keys step snap: Step v | Pat 1 | PL CR PR BR MX |
 +--------------+---------------------------------------------------------------------------+
 | BROWSER      | PLAYLIST (workspace background)                                           |
 |              | +---------+------------------------------------------------------------+ |
@@ -118,7 +118,7 @@ Decisions:
 - Channel rack, Piano roll and Mixer are floating panels inside the main window. FeatherDAW implements them as a `floating_panel` component: title bar with drag to move, close button, resize from the bottom-right corner, click to raise. F6, F7 and F9 toggle visibility. Escape closes the focused panel. F12 closes all. Tab cycles focus between open panels. Panel geometry persists per project, like FL.
 - A corner notice asks for a GitHub star once, 15 minutes into a session. It waits while a dialog or a recording is open. `star_prompt_shown` in settings is written before it appears, so it never comes back.
 - Panels do not snap to each other in v1. That is a deliberate deviation.
-- The macOS native menu bar carries File, Edit, Add, Patterns, View, Options, Tools and Help in FL's order, set with `cx.set_menus`. The toolbar also has a compact menu button at its left for FL muscle memory. Both build from one spec, `studio_state::menu::MAIN_MENU`, so items, labels and check marks match.
+- The macOS native menu bar carries File, Edit, Add, Patterns, View, Options, Tools and Help in FL's order, set with `cx.set_menus`. The toolbar has the same menus as words at its left, or behind one Menu button when the window is too narrow for them. Both build from one spec, `studio_state::menu::MAIN_MENU`, so items, labels and check marks match.
 - Themes: Dark (default), Light, Classic, Lagoon, and System, which follows the operating system between Dark and Light while the app runs. Each is one `Palette` in `crates/ui/src/theme/config.rs`, the only place with hex colors. `set_theme` switches live and repaints every window; the choice is `theme` in settings. Project colors are user data and stay as stored: text and notes on them take `ThemeColors::ink_on`.
 
 ### Mapping to GPUI views
@@ -128,7 +128,7 @@ Each row is one GPUI view (`Entity<T>` implementing `Render`) or one stateless c
 | UI region | GPUI type | Path | Notes |
 | --- | --- | --- | --- |
 | Main window root | `Workspace` view | `crates/app/src/components/workspace/` | Owns layout, panel visibility, focus, key context `Workspace` |
-| Toolbar | `Toolbar` view | `crates/panels/src/toolbar/` | Transport, tempo LCD, song position, pattern selector, snap, shortcut buttons, CPU |
+| Toolbar | `Toolbar` view | `crates/panels/src/toolbar/` | Hint panel, menus, transport, tempo LCD, song position, pattern selector, snap, shortcut buttons, CPU |
 | Hint bar | `HintBar` view | `crates/panels/src/hint_bar/` | Reads `WorkspaceState::hint` |
 | Browser | `Browser` view | `crates/panels/src/browser/` | Virtualized tree with `gpui::uniform_list`, search input, preview waveform |
 | Channel rack | `ChannelRack` view | `crates/panels/src/channel_rack/` | Rows are `RenderOnce` components; step grid painted with `canvas` |

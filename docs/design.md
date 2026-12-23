@@ -92,7 +92,7 @@ Row 1 is `y` 5-37 and row 2 is `y` 47-79. Raised buttons are 4 px apart, which g
 | Hint panel | 5-392 | Same content as now |
 | Pattern/song switch, play, stop | 399-504 | One group. Switch 36 wide, play and stop 33 each |
 | Record | 507-537 | On its own, not in the group |
-| Tempo | 540-611 | One recess. Whole beats, point and thousandths touch. Both parts still drag and scroll on their own |
+| Tempo | 540-611 | One recess. Whole beats, point and thousandths touch. Both parts still drag and step on their own |
 | Metronome | 619-649 | Icon |
 | Wait for input | 653-683 | Icon |
 | Count-in | 687-717 | Icon |
@@ -134,7 +134,7 @@ Row 1 is `y` 5-37 and row 2 is `y` 47-79. Raised buttons are 4 px apart, which g
 | Buttons of the pattern and snap selectors are a literal 28 high | `ROW_HEIGHT`, or 24 for the snap value | `pattern_selector.rs`, `snap_selector.rs` |
 | 10 px between groups | 3 to 8 px, as in the tables | `config.rs`, `PANEL_GAP` |
 
-Narrow windows: below 1265 the left column shrinks from 387 to the width of the menu words, about 350. Below 1160 the menu words become one menu button with the eight menus inside, built from the same `MAIN_MENU` with `fill` in `component/menu.rs`. The window buttons must stay inside the toolbar at 1000 wide. `panel_labels_follow_the_window` tests the labels and that rule: drop the first part, keep the second.
+Narrow windows: below 1262 the left column shrinks from 387 so that both rows keep their columns and fit, down to 125 in a 1000 wide window. The hint panel and the menus always have the same width. Once the menu words, measured in the font of the window, no longer fit in it (at about 1230 on macOS), one menu button takes their place with the eight menus inside, built from the same `MAIN_MENU` with `fill` in `component/menu.rs`. `both_rows_fit_the_window_and_share_columns` tests the columns and that both rows end inside the toolbar at 1000 wide.
 
 ## Browser
 
@@ -144,8 +144,8 @@ Files: `crates/panels/src/browser/`. The split is in `crates/app/src/components/
 | --- | --- | --- | --- |
 | Title bar | 0-210 | 84-108 | Menu triangle at 12, "Browser" from 26. Collapse, refresh and add folder are 20 px tools at the right, last one ending at 204 |
 | Tabs | 4-206 | 110-142 | Five icons of equal width (40), 32 high, never labelled. The active one has the face it has now |
-| Tree | 13-210 | 144-1097 | Rows 24 high from `y` 147. Icon 15 px at `x` 22, name from 40, 14 px indent per level |
-| Preview strip | 0-210 | 1043-1097 | Only while a sample is selected. It takes the space from the tree |
+| Tree | 0-210 | 144-1097 | Rows 24 high from `y` 147, over the full width. Icon 15 px at `x` 22, name from 40, 14 px indent per level. The caret of a folder is left of the icon, at 8, and files keep that column free so icons of one level line up |
+| Preview strip | 0-210 | 1043-1097 | Only for the hovered or last played sample. A name row with the folder and the star at the right, then the waveform. It takes the space from the tree |
 | Status text | 0-210 | above the search bar | Only when there is something to say |
 | Search bar | 0-210 | 1097-1125 | Search field over the full width with 4 px around it |
 
@@ -154,9 +154,10 @@ Files: `crates/panels/src/browser/`. The split is in `crates/app/src/components/
 | Now | Target | File |
 | --- | --- | --- |
 | Title bar 34 high | `docked_title_height`, level with the playlist's | `config.rs`, `TITLE_HEIGHT` |
-| Search box between title and tabs, 45 high with its margins | A 28 px bar along the bottom. `FocusSearch` still puts the cursor in it | `component.rs`, `render` |
+| Search box between title and tabs, 45 high with its margins | A 28 px bar along the bottom, the field 20 high. `FocusSearch` still puts the cursor in it | `component.rs`, `render` |
 | Tabs 30 high plus padding, active tab labelled | 32 high, icons only, equal width. The label stays as tooltip and spoken name | `component.rs`, `tabs` |
 | Rows 28 high | `browser_row_height` (24) | `config.rs`, `ROW_HEIGHT` |
+| Preview strip about 130 high, with a row for folder and format | 54 high. The folder shares the name row, and the file name has the format | `preview.rs` |
 | 7 px between icon and name | 3 px | `config.rs`, `ROW_GAP` |
 | 1 px line between browser and playlist | An 8 px gap in the window background, which is also the resize handle | `layout.rs` |
 
