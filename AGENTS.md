@@ -19,3 +19,7 @@ The MCP server (`crates/mcp`, binary `featherdaw-mcp`) is a first-class way to u
 - Update `docs/mcp.md` (tool tables and design notes) whenever tools are added, removed or changed.
 - Add or update MCP tests for every new or changed tool, in headless mode and against the fake live server.
 - If a feature cannot be exposed over MCP, say why in the PR description.
+
+## Time code with the quick profile
+
+Use `cargo test --profile quick` instead of `--release` while you iterate on speed or run tests that need an optimised build. Use `--release` once, for the final numbers.
