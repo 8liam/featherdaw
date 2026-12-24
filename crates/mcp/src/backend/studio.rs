@@ -260,6 +260,11 @@ impl Studio {
         Ok(loaded.project)
     }
 
+    /// The processors renders made in this server use.
+    pub fn registry(&self) -> Arc<Registry> {
+        hosted_registry()
+    }
+
     /// Library folder list, read fresh from the config file.
     pub fn library_config(&self) -> Result<LibraryConfig, ToolError> {
         Ok(studio_library::load_config()?)

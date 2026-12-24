@@ -4,6 +4,8 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
 use std::sync::mpsc::{Sender, channel};
 
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
 use rmcp::model::{
     CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, Implementation,
     ListToolsResult, PaginatedRequestParams, ServerCapabilities, ServerConfig,
@@ -14,9 +16,9 @@ use serde_json::Value;
 use tokio::sync::oneshot;
 
 use crate::backend::Studio;
-use crate::config::{INSTRUCTIONS, SERVER_NAME, SERVER_VERSION};
+use crate::config::{IMAGE_MIME, INSTRUCTIONS, SERVER_NAME, SERVER_VERSION};
 use crate::error::ToolError;
-use crate::tools::{ToolRegistry, all_tools};
+use crate::tools::{ToolRegistry, all_tools, image_paths};
 
 type Job = Box<dyn FnOnce(&mut Studio) + Send>;
 
@@ -93,7 +95,7 @@ impl ServerHandler for FeatherDawServer {
         let args = request.arguments.map_or(Value::Null, Value::Object);
         tracing::debug!(tool = %name, "tool call");
         let result = match self.run(name.clone(), args).await {
-            Ok(value) => CallToolResult::success(vec![ContentBlock::text(value.to_string())]),
+            Ok(value) => CallToolResult::success(content(&value)),
             Err(error) => {
                 tracing::info!(tool = %name, %error, "tool failed");
                 CallToolResult::error(vec![ContentBlock::text(error.to_string())])
@@ -101,6 +103,18 @@ impl ServerHandler for FeatherDawServer {
         };
         Ok(result.into())
     }
+}
+
+/// The result as text, plus every picture it names as an image.
+fn content(value: &Value) -> Vec<ContentBlock> {
+    let mut blocks = vec![ContentBlock::text(value.to_string())];
+    for path in image_paths(value) {
+        match std::fs::read(path) {
+            Ok(bytes) => blocks.push(ContentBlock::image(STANDARD.encode(bytes), IMAGE_MIME)),
+            Err(error) => tracing::warn!(%error, path = %path.display(), "picture not attached"),
+        }
+    }
+    blocks
 }
 
 #[cfg(test)]

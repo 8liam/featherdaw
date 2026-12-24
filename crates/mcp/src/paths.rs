@@ -10,7 +10,9 @@ use studio_control::{
 };
 use studio_library::LibraryConfig;
 
-use crate::config::{MIDI_EXTENSION, PACKAGE_EXTENSION, PROJECT_EXTENSION, RENDER_EXTENSION};
+use crate::config::{
+    MIDI_EXTENSION, PACKAGE_EXTENSION, PICTURE_EXTENSION, PROJECT_EXTENSION, RENDER_EXTENSION,
+};
 use crate::error::ToolError;
 
 fn path_error(path: &Path, reason: &'static str) -> ToolError {
@@ -64,6 +66,7 @@ pub fn check_output(path: &Path, extension: &'static str) -> Result<(), ToolErro
                 RENDER_EXTENSION => "must end in .wav",
                 MIDI_EXTENSION => "must end in .mid",
                 PACKAGE_EXTENSION => "must end in .zip",
+                PICTURE_EXTENSION => "must end in .png",
                 _ => "must end in .osp",
             },
         ));

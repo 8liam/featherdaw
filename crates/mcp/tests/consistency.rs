@@ -108,3 +108,27 @@ fn note_tools_edit_a_lane_headless() {
     let (_sandbox, mut client) = headless();
     common::checks::note_tools_edit_a_lane(&mut client);
 }
+
+#[test]
+fn check_mix_finds_a_buried_lead_headless() {
+    let (sandbox, mut client) = headless();
+    checks::check_mix_finds_a_buried_lead(&mut client, &sandbox);
+}
+
+#[test]
+fn check_notes_finds_a_clash_headless() {
+    let (sandbox, mut client) = headless();
+    checks::check_notes_finds_a_clash(&mut client, &sandbox);
+}
+
+#[test]
+fn audition_measures_sounds_headless() {
+    let (sandbox, mut client) = headless();
+    checks::audition_measures_sounds(&mut client, &sandbox);
+}
+
+#[test]
+fn view_audio_returns_a_picture_headless() {
+    let (sandbox, mut client) = headless();
+    checks::view_audio_returns_a_picture(&mut client, &sandbox);
+}
