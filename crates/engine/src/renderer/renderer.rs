@@ -23,7 +23,7 @@ use studio_plugin::config::DEADLINE_SHARE;
 
 use self::automation::AppliedAutomation;
 use self::trash::Trash;
-use super::scheduler::{Scheduler, Stage, playhead};
+use super::scheduler::{Scheduler, Stage, exact_playhead, playhead};
 use super::transport::Transport;
 use crate::config::{
     COMMAND_QUEUE_CAPACITY, CPU_LOAD_SMOOTHING, GARBAGE_QUEUE_CAPACITY, MAX_BLOCK_FRAMES,
@@ -332,7 +332,7 @@ impl Renderer {
         TransportInfo {
             playing: self.transport.playing,
             tempo: self.transport.tempo().0,
-            position_beats: playhead(&self.transport, &self.song).0 as f64 / f64::from(PPQ),
+            position_beats: exact_playhead(&self.transport, &self.song) / f64::from(PPQ),
             beats_per_bar: self.song.time_signature.numerator,
         }
     }

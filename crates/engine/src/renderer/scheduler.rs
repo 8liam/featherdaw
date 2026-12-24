@@ -96,6 +96,15 @@ pub(crate) fn playhead(transport: &Transport, song: &RenderSong) -> Tick {
     }
 }
 
+/// The position processors follow, in ticks. It keeps the fraction of a tick
+/// the playhead drops: an effect that reads its place in the song from a
+/// rounded position jumps by up to a tick at every block.
+pub(crate) fn exact_playhead(transport: &Transport, song: &RenderSong) -> f64 {
+    // The whole tick wins when the position sits a rounding error below it.
+    let fraction = (transport.position() - transport.tick().0 as f64).max(0.0);
+    playhead(transport, song).0 as f64 + fraction
+}
+
 /// Song position of note `index` in a pass of a clip, if it still falls inside.
 fn clip_note<'a>(
     clip: &RenderClip,
