@@ -108,3 +108,13 @@ The WAV files in `assets/packs` are synthesized. Regenerate them with:
 ```sh
 python3 scripts/generate-packs.py
 ```
+
+## Plugin pictures
+
+The pictures in `site/src/assets/plugins` are the editors of the built-ins, drawn without a window while a song plays through them. Regenerate them after an editor changes, or when you add a built-in:
+
+```sh
+cargo run -p studio-panels --example plugin_gallery -- site/src/assets/plugins --site
+```
+
+This needs `cwebp`. Add id words at the end to take only some of them. Each picture's preset, tab and sound are set in `crates/panels/examples/plugin_gallery/config.rs`, and the command fails when a built-in has no picture.
