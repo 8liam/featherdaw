@@ -90,6 +90,29 @@ cargo test -p featherdaw --release frame_bench -- --ignored --nocapture
 
 `frame_ms` is root render to the end of paint, the span `--debug-overlay` reports. `tick_ms` is all UI thread work of one 16 ms tick. Nothing is presented to a GPU. Set `FRAME_BENCH_PHASE=play` to run one phase, for example under `/usr/bin/time -l` to count its instructions.
 
+## Window captures
+
+`window_shot` draws the whole main window to a PNG without opening one, so a layout change can be looked over before and after. It loads a demo song with the playlist, browser, channel rack and piano roll open:
+
+```sh
+WINDOW_SHOT=/tmp/window.png cargo test -p featherdaw window_shot -- --ignored --nocapture
+```
+
+| Variable | Sets |
+| --- | --- |
+| `WINDOW_SHOT` | The PNG file to write. Required |
+| `WINDOW_SHOT_PANELS` | Open panels, as in `playlist,browser,mixer`. Names are those of `PanelKind`, in any case |
+| `WINDOW_SHOT_THEME` | `dark` (default), `light`, `classic` or `lagoon` |
+| `WINDOW_SHOT_SIZE` | Window size in logical pixels. Defaults to `2000x1125` |
+| `WINDOW_SHOT_SCALE` | Picture pixels per logical pixel. Defaults to 1 |
+| `WINDOW_SHOT_LAYOUT` | `default` puts the panels where a new project has them |
+| `WINDOW_SHOT_PROJECT` | A project file to show, with its own panels, instead of the built-in demo. An absolute path |
+| `WINDOW_SHOT_PATTERN` | Name of the pattern to select. The last one by default |
+
+[design.md](design.md) has the measurements to hold a capture against. `plugin_gallery` does the same for the plugin editors: `cargo run -p studio-panels --example plugin_gallery -- <folder> [id words]`.
+
+## Single views
+
 Single views can be run on their own:
 
 ```sh

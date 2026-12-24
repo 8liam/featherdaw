@@ -16,10 +16,12 @@ use studio_state::actions::{
 use studio_ui::TooltipExt as _;
 use studio_ui::{FlGlyph, FlIcon, theme};
 
+use super::buttons::raised;
 use super::config::{
-    BUTTON_GAP, MENU_HEIGHT, NO_PATTERN, PATTERN_ADD_HINT, PATTERN_CLONE, PATTERN_DELETE,
-    PATTERN_FIRST_EMPTY, PATTERN_HINT, PATTERN_INSERT, PATTERN_MENU_HINT, PATTERN_MOVE_DOWN,
-    PATTERN_MOVE_UP, PATTERN_NEXT, PATTERN_PREVIOUS, PATTERN_RENAME, PATTERN_WIDTH,
+    MENU_HEIGHT, NEAR_GAP, NO_PATTERN, PATTERN_ADD_HINT, PATTERN_ADD_WIDTH, PATTERN_CLONE,
+    PATTERN_DELETE, PATTERN_FIRST_EMPTY, PATTERN_HINT, PATTERN_INSERT, PATTERN_MENU_HINT,
+    PATTERN_MENU_WIDTH, PATTERN_MOVE_DOWN, PATTERN_MOVE_UP, PATTERN_NEXT, PATTERN_PREVIOUS,
+    PATTERN_RENAME, PATTERN_WIDTH, ROW_HEIGHT,
 };
 
 pub(crate) fn pattern_selector(current: PatternId, cx: &App) -> impl IntoElement {
@@ -41,13 +43,15 @@ pub(crate) fn pattern_selector(current: PatternId, cx: &App) -> impl IntoElement
         .flex()
         .flex_shrink_0()
         .items_center()
-        .gap(px(BUTTON_GAP))
-        .child(
+        .gap(px(NEAR_GAP))
+        .child(raised(
             studio_ui::button("pattern-options")
                 .small()
                 .compact()
-                .w(px(30.))
-                .h(px(28.))
+                .w(px(PATTERN_MENU_WIDTH))
+                .min_w_0()
+                .px_0()
+                .h(px(ROW_HEIGHT))
                 .ghost()
                 .child(FlGlyph::new(FlIcon::MenuTriangle).color(colors.text))
                 .tip(PATTERN_MENU_HINT)
@@ -64,16 +68,17 @@ pub(crate) fn pattern_selector(current: PatternId, cx: &App) -> impl IntoElement
                         .menu(PATTERN_MOVE_UP, Box::new(MovePatternUp))
                         .menu(PATTERN_MOVE_DOWN, Box::new(MovePatternDown))
                 }),
-        )
+            cx,
+        ))
         .child(
             studio_ui::button("pattern-selector")
                 .small()
                 .compact()
-                .w(px(30.))
-                .h(px(28.))
+                .h(px(ROW_HEIGHT))
                 .custom(pale)
                 .w(px(PATTERN_WIDTH))
-                .label(name)
+                .accessibility_label(name.clone())
+                .child(div().w_full().min_w_0().truncate().text_right().child(name))
                 .tip(PATTERN_HINT)
                 .dropdown_menu(move |menu, _, cx| {
                     let app = AppState::global(cx);
@@ -104,8 +109,10 @@ pub(crate) fn pattern_selector(current: PatternId, cx: &App) -> impl IntoElement
             studio_ui::button("pattern-add")
                 .small()
                 .compact()
-                .w(px(30.))
-                .h(px(28.))
+                .w(px(PATTERN_ADD_WIDTH))
+                .min_w_0()
+                .px_0()
+                .h(px(ROW_HEIGHT))
                 .ghost()
                 .child(FlGlyph::new(FlIcon::Add).color(colors.text))
                 .action_tip(PATTERN_ADD_HINT, Some(std::rc::Rc::new(NextEmptyPattern)))

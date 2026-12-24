@@ -5,7 +5,7 @@ use studio_core::{Glide, Note};
 use studio_ui::ThemeColors;
 
 use super::config::{
-    COLOR_GROUP_HUE_STEP, GLIDE_MARK_MIN_WIDTH, PORTA_FLAG_WIDTH, SLIDE_MARK_SHARE,
+    COLOR_GROUP_HUE_STEP, GLIDE_MARK_MIN_WIDTH, NOTE_CORNER, PORTA_FLAG_WIDTH, SLIDE_MARK_SHARE,
 };
 
 const MIN_NOTE_LIGHT: f32 = 0.42;
@@ -70,7 +70,11 @@ pub(crate) fn glide_mark(note: &Note, bounds: Bounds<Pixels>, ink: Hsla, window:
 pub(crate) fn note_face(mut bounds: Bounds<Pixels>, color: Hsla, window: &mut Window) {
     if bounds.size.width > px(0.0) && bounds.size.height > px(0.0) {
         bounds.size.width = (bounds.size.width - px(1.0)).max(px(1.0));
-        window.paint_quad(fill(bounds, color));
+        // A larger radius than half a side would draw outside a short note.
+        let corner = px(NOTE_CORNER)
+            .min(bounds.size.width / 2.0)
+            .min(bounds.size.height / 2.0);
+        window.paint_quad(fill(bounds, color).corner_radii(corner));
     }
 }
 

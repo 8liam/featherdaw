@@ -15,7 +15,7 @@ pub(super) const GAP: f32 = 8.0;
 /// Gap between controls inside a section.
 pub(super) const CONTROL_GAP: f32 = 4.0;
 pub(super) const SECTION_PADDING: f32 = 6.0;
-pub(super) const SECTION_CORNER: f32 = 3.0;
+pub(super) const SECTION_CORNER: f32 = 2.0;
 pub(super) const SECTION_BORDER: f32 = 1.0;
 /// The dialog's padding on each side, so the page is the dialog width less
 /// twice this.
@@ -91,7 +91,7 @@ pub(super) const ANALYZER_HEIGHT: f32 = 120.0;
 pub(super) const ANALYZER_REFRESH: std::time::Duration = std::time::Duration::from_millis(33);
 /// On and off switch.
 pub(super) const LED_SIZE: f32 = 10.0;
-pub(super) const LED_CORNER: f32 = 2.0;
+pub(super) const LED_CORNER: f32 = 1.5;
 pub(super) const TOGGLE_ID: &str = "param-toggle";
 pub(super) const ENABLE_ID: &str = "param-enable";
 pub(super) const CHOICE_ID: &str = "param-choice";
@@ -106,7 +106,7 @@ pub(super) const BAR_HEIGHT: f32 = 26.0;
 pub(super) const BAR_PADDING: f32 = 4.0;
 pub(super) const GLYPH_BUTTON: f32 = 20.0;
 pub(super) const GLYPH_SIZE: f32 = 12.0;
-pub(super) const GLYPH_CORNER: f32 = 2.0;
+pub(super) const GLYPH_CORNER: f32 = 1.5;
 pub(super) const DETACH_ID: &str = "plugin-detach";
 pub(super) const CLOSE_ID: &str = "plugin-close";
 pub(super) const CLOSE_TOOLTIP: &str = "Close";
@@ -386,7 +386,7 @@ pub(super) const EDITABLE_HINT: &str = "Click to add or move a point, Alt-click 
 pub(super) const EDITABLE_FULL: &str = "This curve holds no more points";
 /// Height of a wavetable's frame stack.
 pub(super) const FRAMES_HEIGHT: f32 = 120.0;
-pub(super) const FRAMES_CORNER: f32 = 3.0;
+pub(super) const FRAMES_CORNER: f32 = 2.0;
 /// Margin around a frame stack, as a share of its box.
 pub(super) const FRAMES_INSET: f32 = 0.04;
 /// How far right and up the back frame sits from the front one.

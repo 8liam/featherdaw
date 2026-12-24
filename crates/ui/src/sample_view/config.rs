@@ -2,7 +2,7 @@
 
 pub(super) const DEFAULT_HEIGHT: f32 = 72.0;
 pub(super) const INSET: f32 = 3.0;
-pub(super) const CORNER: f32 = 2.0;
+pub(super) const CORNER: f32 = 1.5;
 /// Opacity of the peaks outside the stretch that plays.
 pub(super) const OUTSIDE_ALPHA: f32 = 0.3;
 /// Opacity of the highlighted region.

@@ -1,4 +1,5 @@
 //! One managed overlay per window, beside the workspace.
+use crate::theme::SURFACE_CORNER;
 use gpui::base::{ElementExt as _, TooltipOverlay, TooltipRequest};
 use gpui::component::{button::Button, kbd::Kbd};
 use gpui::{
@@ -19,6 +20,7 @@ const GRACE: Duration = Duration::from_millis(300);
 const ENTER: Duration = Duration::from_millis(120);
 /// Key caps are a faint wash of the text color.
 const KEY_CAP_ALPHA: f32 = 0.14;
+const KEY_CAP_CORNER: f32 = 2.0;
 
 #[derive(Default)]
 struct Hosts(HashMap<WindowId, WeakEntity<TooltipHost>>);
@@ -237,7 +239,7 @@ impl Render for Popup {
             .bg(face)
             .border_1()
             .border_color(border)
-            .rounded(px(6.))
+            .rounded(px(SURFACE_CORNER))
             .px(px(8.))
             .py(px(6.))
             .shadow_md()
@@ -262,7 +264,7 @@ impl Render for Popup {
                 {
                     keys = keys.child(
                         div()
-                            .rounded(px(3.))
+                            .rounded(px(KEY_CAP_CORNER))
                             .bg(ink.opacity(KEY_CAP_ALPHA))
                             .px(px(5.))
                             .py(px(2.))

@@ -1,6 +1,6 @@
 //! LCD digit face.
 
-use gpui::{Hsla, SharedString, Styled as _, div, px};
+use gpui::{Hsla, Pixels, SharedString, Size, Styled as _, div, px};
 
 use super::{
     config::*,
@@ -30,24 +30,49 @@ fn metrics(size: LcdSize) -> (f32, f32, f32, f32, f32) {
     }
 }
 
-pub(super) fn face(
+/// Digits alone, in cells as wide as those of [`face`].
+pub(super) fn digits(
     min_chars: usize,
     text: SharedString,
     style: LcdStyle,
     size: LcdSize,
     colors: ThemeColors,
 ) -> gpui::Div {
+    let (_, cell, ..) = metrics(size);
+    let chars = min_chars.max(text.chars().count()) as f32;
+    face(min_chars, text, style, size, None, colors)
+        .w(px(cell * chars))
+        .min_w_0()
+        .px_0()
+        .border_0()
+        .bg(gpui::transparent_black())
+        .justify_end()
+}
+
+pub(super) fn face(
+    min_chars: usize,
+    text: SharedString,
+    style: LcdStyle,
+    size: LcdSize,
+    fixed: Option<Size<Pixels>>,
+    colors: ThemeColors,
+) -> gpui::Div {
     use gpui::ParentElement as _;
 
     let (background, outline, digits) = look(style, colors);
     let (height, cell, padding, corner, digit_size) = metrics(size);
-    div()
-        .h(px(height))
-        .min_w(px(
-            cell * min_chars.max(text.chars().count()) as f32 + (padding + BORDER) * 2.0
-        ))
-        .px(px(padding))
-        .rounded(px(corner))
+    let face = div().flex().items_center().px(px(padding));
+    let face = match fixed {
+        Some(fixed) => face
+            .flex_none()
+            .w(fixed.width)
+            .h(fixed.height)
+            .justify_end(),
+        None => face.h(px(height)).justify_center().min_w(px(cell
+            * min_chars.max(text.chars().count()) as f32
+            + (padding + BORDER) * 2.0)),
+    };
+    face.rounded(px(corner))
         .border_1()
         .border_color(outline)
         .bg(background)
@@ -55,8 +80,5 @@ pub(super) fn face(
         .font_weight(gpui::FontWeight::SEMIBOLD)
         .text_size(px(digit_size))
         .text_color(digits)
-        .flex()
-        .items_center()
-        .justify_center()
         .child(text)
 }

@@ -1,16 +1,18 @@
 //! Clip surface, miniature notes and sample waveform.
 
 use gpui::{
-    Bounds, ContentMask, Hsla, PathBuilder, Pixels, SharedString, Window, fill, point, px, size,
+    BorderStyle, Bounds, ContentMask, Corners, Edges, Hsla, PathBuilder, Pixels, SharedString,
+    Window, fill, outline, point, px, size,
 };
 use std::sync::Arc;
 
 use studio_core::{Automation, Clip, ClipSource, Project, SampleId, Tick, WaveformPeaks, value_at};
-use studio_ui::{Theme, ThemeColors, Waveform};
+use studio_ui::{FlIcon, Theme, ThemeColors, Waveform};
 
 use super::cache::{ClipCache, EnvelopeShape, WaveColumns, WaveLook, wave_columns as measured};
 use super::config::*;
 use super::preview::PatternPreview;
+use crate::shared::config::LINE;
 use crate::shared::types::quad;
 
 pub(crate) fn title_color(
@@ -146,10 +148,13 @@ pub(crate) fn surface(
     if bounds.size.width <= px(0.0) || bounds.size.height <= px(0.0) {
         return;
     }
-    bounds.size.width = (bounds.size.width - px(CLIP_SEAM)).max(px(CLIP_SEAM));
-    // Rectangles stay on GPUI's single-quad path during playback.
+    bounds.size.width = (bounds.size.width - px(CLIP_SEAM)).max(px(LINE));
     let body = colors.background.blend(face.opacity(OVERVIEW_ALPHA));
-    quad(window, bounds, body);
+    // A larger radius than half a side would draw outside a narrow clip.
+    let corner = px(CLIP_CORNER)
+        .min(bounds.size.width / 2.0)
+        .min(bounds.size.height / 2.0);
+    window.paint_quad(fill(bounds, body).corner_radii(corner));
     let caption = Bounds::new(
         bounds.origin,
         size(
@@ -157,7 +162,87 @@ pub(crate) fn surface(
             bounds.size.height.min(px(CAPTION_HEIGHT)),
         ),
     );
-    quad(window, caption, face);
+    window.paint_quad(fill(caption, face).corner_radii(Corners {
+        top_left: corner,
+        top_right: corner,
+        ..Corners::default()
+    }));
+}
+
+/// Paints the icon of the clip's type at the left of its caption, on clips
+/// wide enough to open their menu from it.
+pub(crate) fn type_icon(
+    source: ClipSource,
+    bounds: Bounds<Pixels>,
+    visible: Bounds<Pixels>,
+    color: Hsla,
+    window: &mut Window,
+) {
+    if bounds.size.width < px(CLIP_MENU_MIN_WIDTH) {
+        return;
+    }
+    let side = px(CLIP_ICON_SIZE);
+    let top = (px(CAPTION_HEIGHT) - side) / 2.0;
+    let icon = Bounds::new(
+        bounds.origin + point(px(CLIP_ICON_INSET), top),
+        size(side, side),
+    );
+    if !icon.intersects(&visible) {
+        return;
+    }
+    match source {
+        ClipSource::Pattern { .. } => pattern_icon(icon, color, window),
+        ClipSource::Audio { .. } => FlIcon::Sample.paint(icon, color, window),
+        ClipSource::Automation { .. } => FlIcon::GraphEditor.paint(icon, color, window),
+    }
+}
+
+/// `FlIcon::PatternClip` out of quads. Most clips are patterns, and the
+/// glyph's paths would take most of the time a playlist repaint has.
+fn pattern_icon(icon: Bounds<Pixels>, color: Hsla, window: &mut Window) {
+    let scale = icon.size.width / PATTERN_ICON_GRID;
+    let part = |[left, top, right, bottom]: [f32; 4]| {
+        Bounds::from_corners(
+            icon.origin + point(scale * left, scale * top),
+            icon.origin + point(scale * right, scale * bottom),
+        )
+    };
+    let border = Edges {
+        top: scale * PATTERN_ICON_BAR,
+        ..Edges::all(px(LINE))
+    };
+    window.paint_quad(
+        outline(part(PATTERN_ICON_FRAME), color, BorderStyle::Solid).border_widths(border),
+    );
+    for step in PATTERN_ICON_STEPS {
+        quad(window, part(step), color);
+    }
+}
+
+/// Where a clip's name goes: right of its icon, or at the left edge of the
+/// `visible` part when the icon is scrolled away.
+pub(crate) fn title_bounds(
+    source: ClipSource,
+    bounds: Bounds<Pixels>,
+    visible: Bounds<Pixels>,
+) -> Bounds<Pixels> {
+    let start = if bounds.size.width < px(CLIP_MENU_MIN_WIDTH) {
+        CLIP_ICON_INSET
+    } else if matches!(source, ClipSource::Audio { .. }) {
+        // The fade in handle sits between the icon and the name.
+        CLIP_ICON_ZONE + FADE_HANDLE_SIZE + FADE_HANDLE_SLOP
+    } else {
+        CLIP_ICON_ZONE
+    };
+    let left = (bounds.left() + px(start)).max(visible.left() + px(CLIP_ICON_INSET));
+    let right = visible.right() - px(CLIP_SEAM);
+    Bounds::new(
+        point(left, visible.top()),
+        size(
+            (right - left).max(px(0.0)),
+            visible.size.height.min(px(CAPTION_HEIGHT)),
+        ),
+    )
 }
 
 /// Color for the name drawn on a clip with this `face`,
@@ -178,10 +263,10 @@ pub(crate) fn overview_ink(muted: bool, colors: ThemeColors) -> Hsla {
 pub(crate) fn body(bounds: Bounds<Pixels>) -> Bounds<Pixels> {
     let inset = px(CLIP_INSET);
     Bounds::new(
-        bounds.origin + point(inset, px(CAPTION_HEIGHT)),
+        bounds.origin + point(inset, px(CAPTION_HEIGHT + CLIP_BODY_GAP)),
         size(
             (bounds.size.width - inset * 2.0).max(px(0.0)),
-            (bounds.size.height - px(CAPTION_HEIGHT) - inset).max(px(0.0)),
+            (bounds.size.height - px(CAPTION_HEIGHT + CLIP_BODY_GAP) - inset).max(px(0.0)),
         ),
     )
 }
@@ -221,8 +306,11 @@ pub(crate) fn miniature(
         for (band, lane) in preview.lanes.iter().enumerate() {
             let span = lane.span;
             let top = body.top() + band_height * band as f32;
+            let thinnest = px(MINI_NOTE_MIN_HEIGHT)
+                .min(band_height * MINI_NOTE_MIN_SHARE)
+                .max(px(LINE));
             let note_height = (band_height / (span + 1.0))
-                .clamp(px(MINI_NOTE_MIN_HEIGHT), px(MINI_NOTE_MAX_HEIGHT))
+                .clamp(thinnest, px(MINI_NOTE_MAX_HEIGHT))
                 .min(band_height);
             let room = band_height - note_height;
             // Notes on one level that touch on screen merge into one quad.
@@ -232,7 +320,8 @@ pub(crate) fn miniature(
                 let end = note.end.min(right);
                 let x = body.left() + px(((start.0 - offset.0) as f64 * scale) as f32);
                 let y = top + room * note.level;
-                let width = px(((end.0 - start.0) as f64 * scale) as f32).max(note_height);
+                let width =
+                    px(((end.0 - start.0) as f64 * scale) as f32).max(px(MINI_NOTE_MIN_WIDTH));
                 let bounds = Bounds::new(point(x, y), size(width, note_height));
                 if let Some(current) = &mut run
                     && current.origin.y == y

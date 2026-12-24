@@ -138,7 +138,7 @@ impl PluginPicker {
             div()
                 .id((SharedString::from(heading), index))
                 .px_1()
-                .rounded_sm()
+                .rounded(px(studio_ui::CONTROL_CORNER))
                 .truncate()
                 .cursor_pointer()
                 .hover(|style| style.bg(colors.hover))

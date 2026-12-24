@@ -10,16 +10,64 @@ pub(crate) const KEY_CONTEXT: &str = "Toolbar";
 pub(crate) const PANEL_LABEL: &str = "Toolbar";
 
 // Layout. Two rows like FL's default toolbar.
-pub(crate) const ROW_HEIGHT: f32 = 28.0;
-pub(crate) const ROW_GAP: f32 = 4.0;
-pub(crate) const TOOLBAR_PADDING: f32 = 4.0;
+pub(crate) const ROW_HEIGHT: f32 = 32.0;
+pub(crate) const ROW_GAP: f32 = 10.0;
+pub(crate) const TOOLBAR_PADDING: f32 = 5.0;
+/// Space between a group and one that belongs to it.
+pub(crate) const NEAR_GAP: f32 = 3.0;
+/// Space between raised buttons. With their width the pitch is 34.
+pub(crate) const BUTTON_GAP: f32 = 4.0;
 /// Space between panels of a row.
-pub(crate) const PANEL_GAP: f32 = 10.0;
-/// Space between buttons inside a panel.
-pub(crate) const BUTTON_GAP: f32 = 1.0;
-/// The menu words above and the hint panel below share this width.
-pub(crate) const LEFT_PANEL_WIDTH: f32 = 250.0;
-pub(crate) const RECESS_CORNER: f32 = 5.0;
+pub(crate) const PANEL_GAP: f32 = 7.0;
+/// Space around the parts of a row that differ in kind.
+pub(crate) const WIDE_GAP: f32 = 8.0;
+/// Space between the parts inside one panel.
+pub(crate) const INNER_GAP: f32 = 1.0;
+/// A raised button. Matches the face of `studio_ui::ToolButton`.
+pub(crate) const BUTTON_WIDTH: f32 = 30.0;
+pub(crate) const BUTTON_CORNER: f32 = 3.0;
+/// The hint panel above and the menu words below share this width.
+pub(crate) const LEFT_PANEL_WIDTH: f32 = 387.0;
+/// The left column gives way to the buttons down to this width.
+pub(crate) const LEFT_PANEL_MIN_WIDTH: f32 = 120.0;
+/// Switch, play and stop. The time signature below has the same column.
+pub(crate) const TRANSPORT_WIDTH: f32 = 105.0;
+/// Recording buttons in a row, above the typing keyboard, step editing and snap.
+const RECORDING_BUTTONS: f32 = 4.0;
+/// Undo, redo, save and export.
+const FILE_BUTTONS: f32 = 4.0;
+/// The first row right of the left column. It is the longer of the two.
+pub(crate) const FIXED_WIDTH: f32 = PANEL_GAP
+    + TRANSPORT_WIDTH
+    + NEAR_GAP
+    + BUTTON_WIDTH
+    + NEAR_GAP
+    + TEMPO_WIDTH
+    + WIDE_GAP
+    + buttons_width(RECORDING_BUTTONS)
+    + PANEL_GAP
+    + TIME_PANEL_WIDTH
+    + PANEL_GAP
+    + MONITOR_WIDTH
+    + PANEL_GAP
+    + CPU_WIDTH
+    + PANEL_GAP
+    + buttons_width(FILE_BUTTONS);
+
+/// Width of `count` raised buttons side by side.
+pub(crate) const fn buttons_width(count: f32) -> f32 {
+    count * BUTTON_WIDTH + (count - 1.0) * BUTTON_GAP
+}
+
+// Menu words.
+pub(crate) const MENU_WORD_GAP: f32 = 7.0;
+/// Space left and right of a word inside its button.
+pub(crate) const MENU_WORD_PADDING: f32 = 4.0;
+pub(crate) const MENU_WORD_TEXT: f32 = 12.0;
+/// Replaces the words in a narrow window. Its menus hold the same items.
+pub(crate) const MENU_BUTTON: &str = "Menu";
+pub(crate) const MENU_BUTTON_HINT: &str = "Main menu";
+pub(crate) const RECESS_CORNER: f32 = 4.0;
 pub(crate) const MENU_HEIGHT: f32 = 320.0;
 pub(crate) const UNAVAILABLE: &str = "Not available yet";
 
@@ -52,7 +100,9 @@ pub(crate) const SONG_MODE_VALUE: &str = "Song mode";
 pub(crate) const TEMPO_LABEL: &str = "Tempo";
 pub(crate) const TEMPO_FRACTION_LABEL: &str = "Tempo thousandths";
 pub(crate) const PLAY_MODE_HINT: &str = "Pattern / song mode";
-pub(crate) const PLAY_MODE_WIDTH: f32 = 30.0;
+pub(crate) const PLAY_MODE_WIDTH: f32 = 36.0;
+/// Play and stop sit in the middle of cells this wide.
+pub(crate) const TRANSPORT_BUTTON_WIDTH: f32 = 33.0;
 /// Square size of the PAT and SONG glyphs, one per half of the switch.
 pub(crate) const PLAY_MODE_GLYPH: f32 = 12.0;
 pub(crate) const PLAY: ButtonSpec = ("play", FlIcon::Play, "Play");
@@ -70,7 +120,9 @@ pub(crate) const TIME_LABEL: &str = "M:S:CS";
 pub(crate) const TIME_PANEL_HINT: &str = "Song position";
 /// Fits `001:01:000` and `0:00.00`.
 pub(crate) const POSITION_CHARS: usize = 10;
-pub(crate) const TIME_PANEL_WIDTH: f32 = 128.0;
+pub(crate) const TIME_PANEL_WIDTH: f32 = 130.0;
+/// From the corner of the time panel to its unit label.
+pub(crate) const TIME_LABEL_INSET: f32 = 4.0;
 pub(crate) const TIME_LABEL_TEXT: f32 = 8.0;
 /// Song time shows hundredths of a second.
 pub(crate) const TIME_PRECISION: u64 = 100;
@@ -93,6 +145,9 @@ pub(crate) const XRUN_HINT: &str =
 /// Highest underrun count the CPU panel has room for.
 pub(crate) const XRUN_SHOWN_MAX: u32 = 99;
 pub(crate) const CPU_BAR_HEIGHT: f32 = 3.0;
+pub(crate) const CPU_LINE_HEIGHT: f32 = 14.0;
+/// Space left and right of the CPU panel's text and graph.
+pub(crate) const CPU_PADDING: f32 = 5.0;
 /// Samples kept for the scrolling CPU graph.
 pub(crate) const CPU_HISTORY: usize = 24;
 pub(crate) const CPU_GRAPH_HEIGHT: f32 = 6.0;
@@ -101,6 +156,12 @@ pub(crate) const PERCENT: f32 = 100.0;
 pub(crate) const CPU_GLYPH: f32 = 10.0;
 
 // Tempo and time signature.
+/// Both tempo controls in one recess.
+pub(crate) const TEMPO_WIDTH: f32 = 71.0;
+/// Whole beats up to 522 with their point.
+pub(crate) const TEMPO_WHOLE_CHARS: usize = 4;
+pub(crate) const TEMPO_FRACTION_CHARS: usize = 3;
+pub(crate) const TIME_SIGNATURE_WIDTH: f32 = 84.0;
 pub(crate) const TEMPO_PRECISION: i64 = 1_000;
 pub(crate) const TAP: ButtonSpec = ("tempo-tap", FlIcon::TempoTap, "Tap tempo");
 pub(crate) const TAP_ITEM: &str = "Tap";
@@ -126,6 +187,7 @@ pub(crate) const TIME_SIGNATURE_PRESETS: [&str; 8] =
 
 // Snap.
 pub(crate) const SNAP_WIDTH: f32 = 74.0;
+pub(crate) const SNAP_HEIGHT: f32 = 24.0;
 pub(crate) const SNAP_HINT: &str = "Global snap";
 pub(crate) const MAGNET: ButtonSpec = ("snap-toggle", FlIcon::Magnet, "Toggle snap");
 pub(crate) const SNAP_OPTIONS: [(Snap, &str); 7] = [
@@ -141,6 +203,8 @@ pub(crate) const SNAP_OPTIONS: [(Snap, &str); 7] = [
 // Pattern selector.
 pub(crate) const NO_PATTERN: &str = "No pattern";
 pub(crate) const PATTERN_WIDTH: f32 = 100.0;
+pub(crate) const PATTERN_MENU_WIDTH: f32 = 16.0;
+pub(crate) const PATTERN_ADD_WIDTH: f32 = 20.0;
 pub(crate) const PATTERN_HINT: &str = "Select pattern";
 pub(crate) const PATTERN_MENU_HINT: &str = "Pattern options";
 pub(crate) const PATTERN_ADD_HINT: &str = "Next empty pattern";

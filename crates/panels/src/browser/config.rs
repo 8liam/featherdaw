@@ -55,18 +55,41 @@ pub(super) const PLUGIN_GLYPH: FlIcon = FlIcon::Plug;
 pub(super) const STAR_GLYPH: FlIcon = FlIcon::Star;
 
 /// Browser caption and library controls.
-pub(super) const TITLE_HEIGHT: f32 = 34.0;
 pub(super) const TITLE_GAP: f32 = 2.0;
-pub(super) const TAB_HEIGHT: f32 = 30.0;
+/// The menu button starts here and the title touches it.
+pub(super) const TITLE_LEFT: f32 = 10.0;
+pub(super) const TITLE_RIGHT: f32 = 6.0;
+pub(super) const MENU_WIDTH: f32 = 16.0;
+pub(super) const MENU_GLYPH: f32 = 12.0;
+/// Space around the tabs, and left and right of them.
+pub(super) const TAB_MARGIN: f32 = 2.0;
+pub(super) const TAB_INSET: f32 = 4.0;
+pub(super) const TAB_HEIGHT: f32 = 32.0;
 pub(super) const TAB_GLYPH: f32 = 16.0;
-pub(super) const ROW_HEIGHT: f32 = 28.0;
-pub(super) const ROW_GAP: f32 = 7.0;
+/// Space above the first row.
+pub(super) const TREE_TOP: f32 = 3.0;
+pub(super) const ROW_GAP: f32 = 3.0;
 pub(super) const ROW_GLYPH: f32 = 15.0;
+/// Every row keeps this column for the caret of a folder, so the icons of one
+/// level line up.
+pub(super) const CARET: f32 = 11.0;
 /// Unstarred files show a faint star.
 pub(super) const STAR_OFF_OPACITY: f32 = 0.6;
 pub(super) const PADDING: f32 = 8.0;
 pub(super) const INDENT: f32 = 14.0;
+/// The strip with its name row and waveform.
 pub(super) const PREVIEW_HEIGHT: f32 = 54.0;
+pub(super) const PREVIEW_NAME_HEIGHT: f32 = 18.0;
+pub(super) const PREVIEW_INSET: f32 = 4.0;
+/// Share of the name row a long folder name may take.
+pub(super) const PREVIEW_FOLDER_SHARE: f32 = 0.4;
+/// An audition error takes the place of the waveform.
+pub(super) const ERROR_LINES: usize = 2;
+pub(super) const ERROR_LINE_HEIGHT: f32 = 14.0;
+/// The bar at the bottom, and the space around its field.
+pub(super) const SEARCH_BAR_HEIGHT: f32 = 28.0;
+pub(super) const SEARCH_MARGIN: f32 = 4.0;
+pub(super) const SEARCH_CORNER: f32 = 4.0;
 pub(super) const STAR_WIDTH: f32 = 22.0;
 
 /// Waveforms of hovered files kept in memory.

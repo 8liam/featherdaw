@@ -62,18 +62,7 @@ impl TrackControls {
     /// Height of a strip, from the number cell down to the send switch, with
     /// `stretch` added to the fader.
     pub(crate) fn height(palette: &Theme, stretch: Pixels) -> Pixels {
-        px(NUMBER_HEIGHT
-            + NAME_HEIGHT
-            + METER_PAD * 2.0
-            + CLIP_HEIGHT
-            + CLIP_GAP
-            + METER_LENGTH
-            + TOOLS_ROW_HEIGHT * 2.0
-            + LED_ROW_HEIGHT
-            + PAN_ROW_HEIGHT
-            + FADER_PAD
-            + READOUT_HEIGHT
-            + SEND_ROW_HEIGHT)
+        px(FADER_TOP + GROUP_GAP * 2.0 + READOUT_HEIGHT + SEND_ROW_HEIGHT)
             + palette.sizes.fader_height
             + stretch
     }
@@ -142,7 +131,6 @@ impl Render for TrackControls {
                 let _ = mixer.update(cx, |mixer, cx| mixer.select(index, cx));
             }
         };
-        let meter_space = METER_PAD * 2.0 + CLIP_HEIGHT + CLIP_GAP + METER_LENGTH;
         let fader_height = palette.sizes.fader_height + self.fader_stretch;
         let strip = div()
             .id(("mixer-track", u64::from(index.0)))
@@ -168,30 +156,36 @@ impl Render for TrackControls {
             .capture_any_mouse_down(select)
             .child(self.number_cell(chosen, &palette))
             .child(self.name_field(track, docked, cx))
-            .child(div().h(px(meter_space)).flex_none())
             .child(tools_row(index, track, docked, cx))
             .child(record_row(index, track, docked, cx))
             .child(
                 div()
+                    .h(px(PAN_ROW_HEIGHT))
+                    .flex_none()
+                    .mt(px(GROUP_GAP))
+                    .flex()
+                    .items_center()
+                    .gap(px(PAN_GAP))
+                    .child(controls::pan(index, track.pan).tab_stop(docked))
+                    .child(controls::separation(index, track.stereo_separation).tab_stop(docked)),
+            )
+            .child(
+                div()
                     .h(px(LED_ROW_HEIGHT))
+                    .flex_none()
+                    .mt(px(GROUP_GAP))
                     .flex()
                     .items_center()
                     .child(mute_led(index, track, docked, cx)),
             )
             .child(
                 div()
-                    .h(px(PAN_ROW_HEIGHT))
-                    .flex()
-                    .items_center()
-                    .gap(px(TOOL_GAP))
-                    .child(controls::pan(index, track.pan).tab_stop(docked))
-                    .child(controls::separation(index, track.stereo_separation).tab_stop(docked)),
-            )
-            .child(
-                div()
-                    .h(fader_height + px(FADER_PAD))
-                    .flex()
-                    .items_center()
+                    .debug_selector(move || format!("mixer-fader-{index}", index = index.0))
+                    .h(fader_height)
+                    .flex_none()
+                    .mt(px(GROUP_GAP))
+                    // Room for the meter, which the mixer lays over the strip.
+                    .pr(px(METER_GAP) + palette.sizes.meter_width)
                     .child(
                         controls::volume(index, track.volume, chosen, cx.weak_entity())
                             .tab_stop(docked)
@@ -201,6 +195,8 @@ impl Render for TrackControls {
             .child(
                 div()
                     .h(px(READOUT_HEIGHT))
+                    .flex_none()
+                    .mt(px(GROUP_GAP))
                     .text_xs()
                     .text_color(if chosen {
                         colors.text
@@ -212,6 +208,8 @@ impl Render for TrackControls {
             .child(
                 div()
                     .h(px(SEND_ROW_HEIGHT))
+                    .flex_none()
+                    .mt(px(GROUP_GAP))
                     .flex()
                     .items_center()
                     .children(send_switch(project, self.selected, index, docked, cx)),
@@ -427,6 +425,8 @@ fn tools_row(
     };
     div()
         .h(px(TOOLS_ROW_HEIGHT))
+        .flex_none()
+        .mt(px(GROUP_GAP))
         .flex()
         .items_center()
         .gap(px(TOOL_GAP))
@@ -495,13 +495,17 @@ fn record_row(
 ) -> impl IntoElement + use<> {
     let row = div()
         .h(px(TOOLS_ROW_HEIGHT))
+        .flex_none()
         .flex()
         .items_center()
-        .gap(px(TOOL_GAP));
+        .gap(px(RECORD_GAP))
+        .debug_selector(move || format!("mixer-record-{index}", index = index.0));
     if index == MixerTrackIndex::MASTER {
         return row;
     }
-    let toggle = |id, on, hint, field| tool_toggle(id, on, hint, index, field, tab_stop, cx);
+    let toggle = |id, on, hint, field| {
+        tool_toggle(id, on, hint, index, field, tab_stop, cx).size(px(RECORD_SIZE))
+    };
     let input = match track.input {
         Some(pair) => format!("{}", u16::from(pair) * 2 + 1),
         None => INPUT_NONE_GLYPH.to_owned(),

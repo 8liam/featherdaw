@@ -307,21 +307,28 @@ impl Browser {
         let colors = theme(cx).colors;
         let browser = cx.entity();
         div()
-            .h(px(TITLE_HEIGHT))
+            .debug_selector(|| "browser-title".into())
+            .h(theme(cx).sizes.docked_title_height)
             .flex_shrink_0()
             .flex()
             .items_center()
             .gap(px(TITLE_GAP))
-            .px(px(6.))
+            .pl(px(TITLE_LEFT))
+            .pr(px(TITLE_RIGHT))
             .bg(colors.panel_header)
             .text_xs()
             .child(
                 studio_ui::button("browser-menu")
                     .xsmall()
+                    .compact()
+                    .w(px(MENU_WIDTH))
+                    .min_w_0()
+                    .px_0()
+                    .mr(px(-TITLE_GAP))
                     .ghost()
                     .child(
                         FlGlyph::new(FlIcon::MenuTriangle)
-                            .size(px(12.))
+                            .size(px(MENU_GLYPH))
                             .color(colors.text_muted),
                     )
                     .tip(MENU_HINT)
@@ -376,18 +383,15 @@ impl Browser {
             )
     }
 
-    /// Tab glyphs. Only the active tab shows its label.
+    /// Tab glyphs of equal width. The label is the tooltip and spoken name.
     fn tabs(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let colors = theme(cx).colors;
         div()
+            .debug_selector(|| "browser-tabs".into())
             .flex_none()
             .flex()
-            .gap(px(TITLE_GAP))
-            .px(px(PADDING))
-            .pb(px(6.))
-            .border_b_1()
-            .border_color(colors.border)
-            .text_size(px(12.))
+            .px(px(TAB_INSET))
+            .py(px(TAB_MARGIN))
             .children(TABS.into_iter().map(|(tab, icon, label)| {
                 let active = self.tab == tab;
                 let ink = if active {
@@ -398,28 +402,53 @@ impl Browser {
                 let element = div()
                     .id(label)
                     .h(px(TAB_HEIGHT))
+                    .flex_1()
                     .min_w_0()
                     .flex()
                     .items_center()
                     .justify_center()
-                    .text_color(ink)
                     .cursor_pointer()
                     .control(Role::Tab, cx)
                     .aria_label(label)
                     .aria_selected(active)
+                    .tip(label)
                     .child(FlGlyph::new(icon).size(px(TAB_GLYPH)).color(ink))
                     .on_click(cx.listener(move |this, _, _, cx| this.select_tab(tab, cx)));
                 if active {
-                    element
-                        .bg(colors.active)
-                        .px(px(PADDING))
-                        .gap(px(ROW_GAP))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child(div().min_w_0().truncate().child(label))
+                    element.bg(colors.active)
                 } else {
-                    element.flex_1().hover(|s| s.bg(colors.hover)).tip(label)
+                    element.hover(|s| s.bg(colors.hover))
                 }
             }))
+    }
+
+    /// The search field along the bottom.
+    fn search_bar(&self, cx: &Context<Self>) -> impl IntoElement {
+        let colors = theme(cx).colors;
+        div()
+            .debug_selector(|| "browser-search".into())
+            .flex_none()
+            .h(px(SEARCH_BAR_HEIGHT))
+            .p(px(SEARCH_MARGIN))
+            .child(
+                div()
+                    .size_full()
+                    .flex()
+                    .items_center()
+                    .rounded(px(SEARCH_CORNER))
+                    .bg(colors.background)
+                    .child(
+                        Input::new(&self.search)
+                            .xsmall()
+                            .appearance(false)
+                            .text_size(px(12.))
+                            .prefix(
+                                FlGlyph::new(FlIcon::Zoom)
+                                    .size(px(ROW_GLYPH))
+                                    .color(colors.text_muted),
+                            ),
+                    ),
+            )
     }
 }
 
@@ -432,26 +461,6 @@ impl Focusable for Browser {
 impl Render for Browser {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let colors = theme(cx).colors;
-        let search = div()
-            .flex_none()
-            .mx(px(9.))
-            .py(px(3.5))
-            .mt(px(PADDING))
-            .mb(px(5.))
-            .rounded(px(5.))
-            .bg(colors.background)
-            .child(
-                Input::new(&self.search)
-                    .small()
-                    .appearance(false)
-                    .text_size(px(12.))
-                    .prefix(
-                        FlGlyph::new(FlIcon::Zoom)
-                            .size(px(ROW_GLYPH))
-                            .color(colors.text_muted),
-                    ),
-            );
-
         div()
             .id("sample-browser")
             .key_context(KEY_CONTEXT)
@@ -530,7 +539,6 @@ impl Render for Browser {
             .bg(colors.panel)
             .text_color(colors.text)
             .child(self.title_bar(cx))
-            .child(search)
             .child(self.tabs(cx))
             .child(
                 div()
@@ -538,7 +546,7 @@ impl Render for Browser {
                     .flex_col()
                     .flex_1()
                     .min_h_0()
-                    .p(px(5.))
+                    .pt(px(TREE_TOP))
                     .child(self.tree(cx)),
             )
             .children(self.preview_strip(cx))
@@ -550,6 +558,7 @@ impl Render for Browser {
                     .text_color(colors.text_muted)
                     .child(status)
             }))
+            .child(self.search_bar(cx))
     }
 }
 

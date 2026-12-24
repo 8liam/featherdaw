@@ -8,10 +8,10 @@ use gpui::{
     App, AppContext as _, Bounds, ContentMask, Context, Entity, FocusHandle,
     InteractiveElement as _, IntoElement, ParentElement as _, Render,
     StatefulInteractiveElement as _, StyleRefinement, Styled as _, Subscription, WeakEntity,
-    Window, canvas, div, point, px, size,
+    Window, canvas, div,
 };
 use studio_core::time::ticks_per_step;
-use studio_core::{EngineCommand, PlayMode, Tick};
+use studio_core::{EngineCommand, PatternId, PlayMode, Tick};
 use studio_state::{AppState, ChangeScope, EngineEvent, ProjectEvent, WorkspaceEvent};
 use studio_ui::theme;
 
@@ -21,7 +21,7 @@ use super::{
 };
 use crate::piano_roll::view::PianoView;
 use crate::playlist::cache::ClipCache;
-use crate::playlist::preview::PreviewCache;
+use crate::playlist::preview::{PatternPreview, PreviewCache};
 use crate::playlist::ruler::RulerMode;
 use crate::{piano_roll, playlist};
 mod arrangement;
@@ -50,8 +50,12 @@ pub(crate) struct Editor {
     pub(in crate::shared) preview: Preview,
     /// Whether the pointer is over a resize handle, for the cursor.
     pub(in crate::shared) resize_hover: bool,
+    /// Whether the pointer is over the event lane's divider, for the cursor.
+    pub(in crate::shared) divider_hover: bool,
     pub(super) properties: Option<Properties>,
     pub(in crate::shared) velocity: bool,
+    /// Height of the event lane, before the limit of a low panel.
+    pub(in crate::shared) lane_height: f32,
     pub(crate) piano: PianoView,
     pub(in crate::shared) ruler: RulerMode,
     pub(in crate::shared) last_length: Tick,
@@ -92,8 +96,10 @@ impl Editor {
             gesture: None,
             preview: Preview::default(),
             resize_hover: false,
+            divider_hover: false,
             properties: None,
             velocity: kind == Kind::PianoRoll,
+            lane_height: VELOCITY_LANE_HEIGHT,
             piano: PianoView::default(),
             ruler: RulerMode::default(),
             last_length: ticks_per_step(),
@@ -207,6 +213,16 @@ impl Editor {
 
     pub(crate) fn focus_handle(&self) -> FocusHandle {
         self.focus.clone()
+    }
+
+    /// The cached name and notes of `pattern`, for the picker.
+    pub(crate) fn pattern_preview(
+        &self,
+        pattern: PatternId,
+        cx: &App,
+    ) -> Option<Rc<PatternPreview>> {
+        let project = AppState::global(cx).project.read(cx).project();
+        self.previews.pattern(project, pattern)
     }
 
     pub(in crate::shared) fn affects_model(&self, event: ProjectEvent) -> bool {
@@ -335,7 +351,11 @@ impl Render for Editor {
             .flex_col()
             .key_context(key_context)
             .track_focus(&self.focus)
-            .bg(colors.background)
+            .bg(match self.kind {
+                Kind::Playlist => colors.background,
+                // The margins read as part of the panel around the notes.
+                Kind::PianoRoll => colors.panel,
+            })
             .text_color(colors.text)
             .when(TOOLBAR_PLACEMENT == ToolbarPlacement::InEditor, |this| {
                 this.child(self.toolbar(cx))
@@ -350,7 +370,6 @@ impl Render for Editor {
                         self.kind == Kind::Playlist && self.arrangement.picker_open,
                         |this| {
                             this.child(playlist::pattern_picker::picker(
-                                px(PATTERN_PICKER_WIDTH),
                                 cx.entity().downgrade(),
                                 self.arrangement.place,
                                 window,
@@ -388,10 +407,8 @@ impl Render for Surface {
                     let editor = owner.read(cx);
                     let sizes = theme(cx).sizes;
                     let header = match editor.kind { Kind::Playlist => sizes.track_header_width, Kind::PianoRoll => sizes.piano_key_width };
-                    let velocity = if editor.velocity {
-                        px(VELOCITY_LANE_HEIGHT).min((bounds.size.height - sizes.ruler_height).max(px(0.0)) / 2.0)
-                    } else { px(0.0) };
-                    editor.layout.set(Layout { bounds, header, ruler: sizes.ruler_height, velocity });
+                    let lane = editor.velocity.then_some(editor.lane_height);
+                    editor.layout.set(Layout::new(editor.kind, bounds, header, sizes.ruler_height, lane));
                 }
                 (owner, started.elapsed())
             },
@@ -454,13 +471,12 @@ impl Render for Playhead {
                         let layout = editor.layout.get();
                         let color = theme(cx).colors.playhead;
                         let grid = layout.grid();
-                        let ruler = Bounds::new(
-                            point(grid.left(), layout.bounds.top()),
-                            size(grid.size.width, layout.ruler),
-                        );
+                        let ruler = layout.ruler_bounds();
+                        // The line starts at the ruler, so it crosses the marker lane.
+                        let track = Bounds::from_corners(ruler.bottom_left(), grid.bottom_right());
                         match editor.kind {
-                            Kind::Playlist => playlist::playhead::paint(grid, x, color, window),
-                            Kind::PianoRoll => piano_roll::playhead::paint(grid, x, color, window),
+                            Kind::Playlist => playlist::playhead::paint(track, x, color, window),
+                            Kind::PianoRoll => piano_roll::playhead::paint(track, x, color, window),
                         }
                         window.with_content_mask(Some(ContentMask { bounds: ruler }), |window| {
                             paint_play_marker(ruler, x, color, window);
@@ -506,5 +522,7 @@ fn initial_scale(kind: Kind) -> f64 {
 mod arrangement_tests;
 #[cfg(test)]
 mod bench;
+#[cfg(test)]
+mod layout_tests;
 #[cfg(test)]
 mod tests;

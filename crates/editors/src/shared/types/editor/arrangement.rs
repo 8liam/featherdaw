@@ -5,8 +5,8 @@ use std::borrow::Cow;
 
 use gpui::component::menu::{PopupMenu, PopupMenuItem};
 use gpui::{
-    AnyElement, Context, DismissEvent, Focusable as _, IntoElement as _, ParentElement as _,
-    Pixels, Point, WeakEntity, Window, anchored, deferred, px,
+    AnyElement, Bounds, Context, DismissEvent, Focusable as _, IntoElement as _,
+    ParentElement as _, Pixels, Point, WeakEntity, Window, anchored, deferred, px, size,
 };
 use studio_core::time::{frames_per_tick, ticks_per_bar};
 use studio_core::{
@@ -482,7 +482,6 @@ impl Editor {
         self.kind == Kind::Playlist && crate::playlist::gain::hit(clip, bounds, position)
     }
 
-    /// Whether `position` lands on the menu glyph in `item`'s top-left corner.
     /// The channel of the audio clip whose title bar is under `position`.
     pub(in crate::shared) fn title_bar_channel(
         &self,
@@ -507,6 +506,8 @@ impl Editor {
             .then_some(*channel)
     }
 
+    /// Whether `position` lands on the type icon in `item`'s caption, which
+    /// opens the clip menu.
     pub(in crate::shared) fn clip_menu_hit(&self, item: &Item, position: Point<Pixels>) -> bool {
         if self.kind != Kind::Playlist {
             return false;
@@ -514,37 +515,35 @@ impl Editor {
         let bounds = self
             .model
             .item_bounds(item, self.layout.get(), self.viewport);
-        if bounds.size.width < px(CLIP_MENU_MIN_WIDTH) {
-            return false;
-        }
-        let reach = px(CLIP_MENU_INSET + CLIP_MENU_SIZE + CLIP_MENU_INSET);
-        position.x >= bounds.left()
-            && position.x < bounds.left() + reach
-            && position.y >= bounds.top()
-            && position.y < bounds.top() + reach
+        let icon = Bounds::new(bounds.origin, size(px(CLIP_ICON_ZONE), px(CAPTION_HEIGHT)));
+        bounds.size.width >= px(CLIP_MENU_MIN_WIDTH) && icon.contains(&position)
     }
 
-    /// The time marker drawn under `position` on the ruler.
+    /// The time marker whose flag or name is under `position` in the marker
+    /// lane, or the nearest one within `MARKER_HIT` pixels.
     pub(in crate::shared) fn marker_at(
         &self,
         position: Point<Pixels>,
         cx: &gpui::App,
     ) -> Option<TimeMarker> {
-        let grid = self.layout.get().grid();
-        let x = f32::from(position.x - grid.left());
-        AppState::global(cx)
+        let lane = self.layout.get().marker_lane();
+        if position.y < lane.top() || position.y >= lane.bottom() {
+            return None;
+        }
+        let markers = &AppState::global(cx)
             .project
             .read(cx)
             .project()
             .playlist
-            .markers
-            .iter()
-            .filter(|marker| (self.viewport.x(marker.at) - x).abs() <= MARKER_HIT)
-            .min_by(|a, b| {
-                let distance = |m: &TimeMarker| (self.viewport.x(m.at) - x).abs();
-                distance(a).total_cmp(&distance(b))
+            .markers;
+        self.marker_cells(markers)
+            .map(|(marker, cell)| {
+                let beside = (cell.left() - position.x).max(position.x - cell.right());
+                (marker, f32::from(beside).max(0.0))
             })
-            .cloned()
+            .filter(|(_, distance)| *distance <= MARKER_HIT)
+            .min_by(|(_, a), (_, b)| a.total_cmp(b))
+            .map(|(marker, _)| marker.clone())
     }
 
     /// The selection while Ctrl+dragging the ruler from `anchor`.
@@ -1095,8 +1094,8 @@ impl Editor {
         }
     }
 
-    /// Ruler clicks the playlist handles itself: a marker's menu, Ctrl+drag
-    /// for the time selection and a double-click to clear it. Returns
+    /// Clicks on the ruler or the marker lane the playlist handles itself: a
+    /// marker's menu in the lane, and on both Ctrl+drag for the time selection and a double-click to clear it. Returns
     /// whether the press was used.
     pub(in crate::shared) fn press_ruler(
         &mut self,

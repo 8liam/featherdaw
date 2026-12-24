@@ -10,9 +10,7 @@ use studio_state::AppState;
 use studio_ui::{Theme, theme};
 
 use super::{Editor, Item, Kind, Layout};
-use crate::piano_roll::config::{
-    GHOST_ALPHA, NOTE_LABEL_MIN_WIDTH, REPEAT_ALPHA, SCALE_OUT_ALPHA, SCALE_ROOT_ALPHA,
-};
+use crate::piano_roll::config::{GHOST_ALPHA, NOTE_LABEL_MIN_WIDTH, REPEAT_ALPHA};
 use crate::playlist::gain as playlist_gain;
 use crate::playlist::ruler::{RulerMode, format_time, time_marks, time_step};
 use crate::shared::{
@@ -20,16 +18,20 @@ use crate::shared::{
     snap::{LineKind, bar_label_stride, grid_spacing, line_kind},
 };
 use crate::{
-    piano_roll::{curve_lane, keyboard, paint as piano, velocity_lane},
+    piano_roll::{keyboard, paint as piano},
     playlist::paint as playlist,
 };
 
 mod arrangement;
+mod lane;
+mod rows;
 
 struct Label {
     text: SharedString,
     bounds: Bounds<Pixels>,
     color: Hsla,
+    /// Space between the left edge of `bounds` and the text.
+    inset: Pixels,
 }
 
 impl Label {
@@ -44,11 +46,17 @@ impl Label {
             text,
             bounds,
             color,
+            inset: px(LABEL_INSET),
         }
     }
 
-    fn paint(&mut self, window: &mut Window, cx: &mut App, markers: &[Label]) {
-        if self.bounds.size.width <= px(LABEL_INSET) || self.bounds.size.height <= px(0.0) {
+    fn inset(mut self, inset: f32) -> Self {
+        self.inset = px(inset);
+        self
+    }
+
+    fn paint(self, window: &mut Window, cx: &mut App) {
+        if self.bounds.size.width <= self.inset || self.bounds.size.height <= px(0.0) {
             return;
         }
         let run = TextRun {
@@ -59,22 +67,14 @@ impl Label {
             underline: None,
             strikethrough: None,
         };
-        let line = window.text_system().shape_line(
-            std::mem::take(&mut self.text),
-            px(LABEL_SIZE),
-            &[run],
-            None,
-        );
-        let mask = self.bounds;
-        self.bounds.size.width = self.bounds.size.width.min(line.width + px(LABEL_INSET));
-        if markers
-            .iter()
-            .any(|marker| ruler_overlap(self.bounds, marker.bounds))
-        {
-            return;
-        }
-        let origin = self.bounds.origin + point(px(LABEL_INSET), px(0.0));
-        window.with_content_mask(Some(ContentMask { bounds: mask }), |window| {
+        let line = window
+            .text_system()
+            .shape_line(self.text, px(LABEL_SIZE), &[run], None);
+        let origin = self.bounds.origin + point(self.inset, px(0.0));
+        let mask = ContentMask {
+            bounds: self.bounds,
+        };
+        window.with_content_mask(Some(mask), |window| {
             let _ = line.paint(
                 origin,
                 self.bounds.size.height,
@@ -85,11 +85,6 @@ impl Label {
             );
         });
     }
-}
-
-// Compare the visible ink, not the full ruler cells reserved for each label.
-fn ruler_overlap(label: Bounds<Pixels>, marker: Bounds<Pixels>) -> bool {
-    label.left() + px(LABEL_INSET) < marker.right() && marker.left() < label.right()
 }
 
 pub(crate) fn quad(window: &mut Window, bounds: Bounds<Pixels>, color: Hsla) {
@@ -151,25 +146,12 @@ impl Editor {
             }),
             |window| {
                 self.paint_rows(layout, palette, window, cx, &mut labels);
-                let ruler_start = labels.len();
                 self.paint_grid(layout, palette, window, &mut labels);
                 if self.kind == Kind::Playlist {
-                    let marker_start = labels.len();
                     self.paint_arrangement(layout, palette, window, cx, &mut labels);
-                    if labels.len() > marker_start {
-                        // Shape each marker once. Both ruler modes use the same label pass.
-                        let (ticks, markers) = labels.split_at_mut(marker_start);
-                        for marker in &mut *markers {
-                            marker.paint(window, cx, &[]);
-                        }
-                        for tick in &mut ticks[ruler_start..] {
-                            tick.paint(window, cx, markers);
-                        }
-                        labels.truncate(ruler_start);
-                    }
                 }
                 self.paint_items(layout, palette, window, cx, &mut labels);
-                self.paint_velocity(layout, palette, window, &mut labels);
+                self.paint_velocity(layout, palette, window);
                 if let Some(rectangle) = self.preview.rectangle {
                     quad(
                         window,
@@ -185,161 +167,14 @@ impl Editor {
                         window,
                     );
                 }
-                for mut label in labels {
-                    label.paint(window, cx, &[]);
+                for label in labels {
+                    label.paint(window, cx);
                 }
             },
         );
-    }
-
-    fn paint_rows(
-        &self,
-        layout: Layout,
-        palette: Theme,
-        window: &mut Window,
-        cx: &App,
-        labels: &mut Vec<Label>,
-    ) {
-        let grid = layout.grid();
-        let project = AppState::global(cx).project.read(cx).project();
-        let all_rows = Bounds::new(
-            point(layout.bounds.left(), grid.top()),
-            size(layout.bounds.size.width, grid.size.height),
-        );
-        window.with_content_mask(Some(ContentMask { bounds: all_rows }), |window| {
-            for row in self
-                .model
-                .visible_rows(self.viewport, f32::from(grid.size.height))
-            {
-                let y = self.model.row_top(row, self.viewport, grid);
-                let height = self.model.row_height(row);
-                let left = layout.bounds.left();
-                let header = Bounds::new(point(left, y), size(layout.header, height));
-                let line = Bounds::new(
-                    point(left, y + height - px(LINE)),
-                    size(all_rows.size.width, px(LINE)),
-                );
-                match self.kind {
-                    Kind::Playlist => {
-                        let track = &project.playlist.tracks[row];
-                        let color = if row == self.selected_row {
-                            palette.colors.selected
-                        } else {
-                            palette.colors.panel
-                        };
-                        let track_color = Theme::project_color(track.color);
-                        quad(
-                            window,
-                            header,
-                            color.blend(track_color.opacity(TRACK_TINT_ALPHA)),
-                        );
-                        quad(
-                            window,
-                            Bounds::new(header.origin, size(px(ITEM_PADDING), height)),
-                            track_color,
-                        );
-                        let led = if track.muted {
-                            palette.colors.led_off
-                        } else {
-                            palette.colors.led_on
-                        };
-                        let led_size = px(TRACK_LED_SIZE);
-                        window.paint_quad(
-                            fill(
-                                Bounds::new(
-                                    point(
-                                        header.right() - px(TRACK_LED_INSET) - led_size,
-                                        header.bottom() - px(TRACK_LED_INSET) - px(LINE) - led_size,
-                                    ),
-                                    size(led_size, led_size),
-                                ),
-                                led,
-                            )
-                            .corner_radii(led_size / 2.0)
-                            // A locked switch gets a ring, so solos visibly skip it.
-                            .border_widths(if track.mute_locked { px(LINE) } else { px(0.0) })
-                            .border_color(palette.colors.text),
-                        );
-                        // A grouped track sits indented under its parent;
-                        // an icon goes before the name.
-                        let mut inset = px(ITEM_PADDING);
-                        if track.grouped {
-                            inset += px(TRACK_GROUP_INDENT);
-                        }
-                        if let Some(icon) = track.icon {
-                            let glyph = Bounds::new(
-                                point(left + inset, y + px(TRACK_ICON_INSET)),
-                                size(px(TRACK_ICON_SIZE), px(TRACK_ICON_SIZE)),
-                            );
-                            if glyph.bottom() <= header.bottom() {
-                                studio_ui::FlIcon::for_channel_icon(icon).paint(
-                                    glyph,
-                                    palette.colors.text,
-                                    window,
-                                );
-                                inset += px(TRACK_ICON_SIZE + TRACK_ICON_INSET);
-                            }
-                        }
-                        if let Some(name) = self.model.track_names.get(row) {
-                            let name_bounds = Bounds::new(
-                                point(left + inset, y),
-                                size(
-                                    (layout.header - inset).max(px(0.0)),
-                                    height.min(px(TRACK_NAME_HEIGHT)),
-                                ),
-                            );
-                            labels.push(Label::new(
-                                name.clone(),
-                                name_bounds.intersect(&all_rows),
-                                palette.colors.text,
-                            ));
-                        }
-                    }
-                    Kind::PianoRoll => {
-                        let key = MAX_KEY - row as u8;
-                        let black = keyboard::black(key);
-                        let key_color = keyboard::key_color(key, palette.colors);
-                        let background = if black {
-                            palette.colors.grid_row_alt
-                        } else {
-                            palette.colors.grid_row
-                        };
-                        let lane =
-                            Bounds::new(point(grid.left(), y), size(grid.size.width, height));
-                        quad(window, lane, background);
-                        let scale = self.piano.scale;
-                        if scale.active() && !scale.contains(key) {
-                            quad(window, lane, palette.colors.border.opacity(SCALE_OUT_ALPHA));
-                        } else if scale.active() && scale.is_root(key) {
-                            quad(
-                                window,
-                                lane,
-                                palette.colors.accent.opacity(SCALE_ROOT_ALPHA),
-                            );
-                        }
-                        let keyboard_width = if black {
-                            layout.header * BLACK_KEY_SHARE
-                        } else {
-                            layout.header
-                        };
-                        quad(window, header, palette.colors.white_key);
-                        quad(
-                            window,
-                            Bounds::new(header.origin, size(keyboard_width, height)),
-                            key_color,
-                        );
-                        if let Some(label) = keyboard::label(key) {
-                            labels.push(Label::new(
-                                label,
-                                header.intersect(&all_rows),
-                                palette.colors.black_key,
-                            ));
-                        }
-                    }
-                }
-                quad(window, line, palette.colors.border);
-            }
-        });
+        if self.kind == Kind::PianoRoll {
+            self.paint_scrollbar(layout, palette, window);
+        }
     }
 
     fn paint_grid(
@@ -350,11 +185,9 @@ impl Editor {
         labels: &mut Vec<Label>,
     ) {
         let grid = layout.grid();
-        let ruler = Bounds::new(
-            layout.bounds.origin,
-            size(layout.bounds.size.width, layout.ruler),
-        );
+        let ruler = layout.ruler_bounds();
         quad(window, ruler, palette.colors.ruler);
+        quad(window, layout.marker_lane(), palette.colors.ruler);
         if let Some((start, end)) = self.selection_extent() {
             let left = grid.left() + px(self.viewport.x(start).max(0.0));
             let right = grid.left() + px(self.viewport.x(end).min(layout.width()));
@@ -576,21 +409,12 @@ impl Editor {
                         playlist::surface(bounds, face, palette.colors, window);
                         let ink = playlist::ink(face, muted, palette.colors);
                         let visible = bounds.intersect(&grid);
-                        // Drawn whenever `clip_menu_hit` answers, title or not.
-                        let glyph = (bounds.left() + self.clip_menu_glyph(bounds, ink, window)
-                            - visible.left())
-                        .max(px(0.0));
+                        playlist::type_icon(clip.source, bounds, visible, ink, window);
+                        let place = playlist::title_bounds(clip.source, bounds, visible);
                         if let Some(title) = title
-                            && visible.size.width > px(MIN_TITLE_WIDTH)
+                            && place.size.width > px(MIN_TITLE_WIDTH)
                         {
-                            let label_bounds = Bounds::new(
-                                visible.origin + point(glyph, px(0.0)),
-                                size(
-                                    visible.size.width - glyph,
-                                    visible.size.height.min(px(14.0)),
-                                ),
-                            );
-                            labels.push(Label::new(title, label_bounds, ink));
+                            labels.push(Label::new(title, place, ink).inset(0.0));
                         }
                         let ink = playlist::overview_ink(muted, palette.colors);
                         let body = playlist::body(bounds);
@@ -663,131 +487,5 @@ impl Editor {
                 }
             }
         });
-    }
-
-    fn paint_velocity(
-        &self,
-        layout: Layout,
-        palette: Theme,
-        window: &mut Window,
-        labels: &mut Vec<Label>,
-    ) {
-        if layout.velocity <= px(0.0) {
-            return;
-        }
-        let lane = velocity_lane::bounds(layout);
-        let header = Bounds::new(
-            point(layout.bounds.left(), lane.top()),
-            size(layout.header, lane.size.height),
-        );
-        quad(window, header, palette.colors.panel_header);
-        quad(window, lane, palette.colors.panel);
-        labels.push(Label::new(
-            self.piano.lane.label(),
-            header,
-            palette.colors.text_muted,
-        ));
-        let target = self.piano.lane;
-        if let Some(param) = target.automation() {
-            window.with_content_mask(Some(ContentMask { bounds: lane }), |window| {
-                let color = palette.colors.accent;
-                for point in self.lane_events(param) {
-                    let x = lane.left() + px(self.viewport.x(point.time).floor());
-                    let bar = velocity_lane::bar(lane, x, point.value);
-                    quad(window, bar, color);
-                    let head = velocity_lane::head(bar);
-                    window.paint_quad(fill(head, color).corner_radii(head.size.width / 2.0));
-                }
-            });
-            return;
-        }
-        let ticks = self.viewport.visible(layout.width());
-        if let Some(kind) = target.curve() {
-            let span = self.model.bend_span();
-            let shown = self.model.spans.candidates(&self.model.items, ticks);
-            let items = self.model.items[shown]
-                .iter()
-                .filter(|item| !self.preview.hidden.contains(&item.id()));
-            window.with_content_mask(Some(ContentMask { bounds: lane }), |window| {
-                let middle = velocity_lane::bar(
-                    lane,
-                    lane.left(),
-                    curve_lane::height(kind, kind.neutral(), span),
-                )
-                .top();
-                quad(
-                    window,
-                    Bounds::new(point(lane.left(), middle), size(lane.size.width, px(LINE))),
-                    palette.colors.border,
-                );
-                for item in items.chain(&self.preview.items) {
-                    let Item::Note(note) = item else {
-                        continue;
-                    };
-                    let selected = self.selection.contains(&item.id());
-                    let color = piano::note_color(note, selected, palette.colors);
-                    let x = |at| self.viewport.x(at);
-                    curve_lane::paint(note, kind, span, lane, x, color, window);
-                }
-            });
-            return;
-        }
-        let start = self
-            .model
-            .items
-            .partition_point(|item| item.start() < ticks.start);
-        let end = self
-            .model
-            .items
-            .partition_point(|item| item.start() < ticks.end);
-        let items = self.model.items[start..end]
-            .iter()
-            .filter(|item| !self.preview.hidden.contains(&item.id()));
-        window.with_content_mask(Some(ContentMask { bounds: lane }), |window| {
-            // Bars on the same pixel column overlap, so only the tallest is painted.
-            let mut column: Option<(f32, studio_core::Note, bool)> = None;
-            let flush = |column: Option<(f32, studio_core::Note, bool)>, window: &mut Window| {
-                if let Some((x, note, selected)) = column {
-                    let color = piano::note_color(&note, selected, palette.colors);
-                    let bar = velocity_lane::bar(lane, lane.left() + px(x), target.value(&note));
-                    quad(window, bar, color);
-                    let head = velocity_lane::head(bar);
-                    window.paint_quad(fill(head, color).corner_radii(head.size.width / 2.0));
-                }
-            };
-            for item in items.chain(&self.preview.items) {
-                let Item::Note(note) = item else {
-                    continue;
-                };
-                let x = self.viewport.x(note.start).floor();
-                let selected = !self.selection.is_empty() && self.selection.contains(&item.id());
-                match &mut column {
-                    Some((at, tallest, any_selected)) if *at == x => {
-                        if target.value(note) > target.value(tallest) {
-                            *tallest = note.clone();
-                        }
-                        *any_selected |= selected;
-                    }
-                    _ => flush(column.replace((x, note.clone(), selected)), window),
-                }
-            }
-            flush(column, window);
-        });
-    }
-}
-
-#[cfg(test)]
-mod ruler_tests {
-    use super::*;
-
-    #[test]
-    fn marker_hides_only_overlapping_bar_or_time_labels() {
-        let span = |x, width| Bounds::new(point(px(x), px(0.0)), size(px(width), px(20.0)));
-        let marker = span(60.0, 35.0);
-        assert!(ruler_overlap(span(60.0, 12.0), marker));
-        assert!(ruler_overlap(span(40.0, 32.0), marker));
-        assert!(ruler_overlap(span(80.0, 15.0), marker));
-        assert!(!ruler_overlap(span(40.0, 20.0), marker));
-        assert!(!ruler_overlap(span(95.0, 12.0), marker));
     }
 }

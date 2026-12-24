@@ -177,6 +177,12 @@ pub struct ThemeSizes {
     pub fader_height: Pixels,
     /// Meter thickness.
     pub meter_width: Pixels,
+    /// Title bar height of a floating panel.
+    pub panel_title_height: Pixels,
+    /// Title bar height of a docked view, such as the playlist.
+    pub docked_title_height: Pixels,
+    /// Side of a tool button in a title bar.
+    pub title_tool: Pixels,
     /// Step button width.
     pub step_width: Pixels,
     /// Step button height.

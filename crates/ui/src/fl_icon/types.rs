@@ -170,11 +170,15 @@ pub enum FlIcon {
     Clone,
     /// Performance window, a grid of pads with one filled.
     Performance,
+    /// Draw portamento notes, a low note joined to a high one.
+    Portamento,
+    /// Draw slide notes, a note with a triangle in it.
+    Slide,
 }
 
 impl FlIcon {
     /// Every glyph: the W1-A list, then the W2 additions.
-    pub const ALL: [FlIcon; 81] = [
+    pub const ALL: [FlIcon; 83] = [
         FlIcon::MenuTriangle,
         FlIcon::Metronome,
         FlIcon::WaitForInput,
@@ -256,6 +260,8 @@ impl FlIcon {
         FlIcon::PatternClip,
         FlIcon::Clone,
         FlIcon::Performance,
+        FlIcon::Portamento,
+        FlIcon::Slide,
     ];
 }
 

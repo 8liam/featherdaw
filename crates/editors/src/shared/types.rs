@@ -3,9 +3,7 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use gpui::{
-    Bounds, Entity, FocusHandle, MouseButton, Pixels, Point, Subscription, point, px, size,
-};
+use gpui::{Bounds, Entity, FocusHandle, MouseButton, Pixels, Point, Subscription};
 use studio_core::{ChannelId, Clip, Note, PatternId, Snap, TempoMap, Tick, TimeSignature};
 use studio_state::EditTool;
 
@@ -15,12 +13,14 @@ use super::selection::{Selection, Spans};
 
 mod drawing;
 mod editor;
+mod layout;
 mod model;
 mod properties;
 
 pub(crate) use drawing::{paint_play_marker, paint_playhead, quad};
 pub(crate) use editor::{Editor, edits::apply_batch};
 use editor::{Playhead, Surface};
+pub(crate) use layout::Layout;
 pub(crate) use model::pattern_length;
 use properties::Properties;
 pub(crate) use properties::Target;
@@ -106,30 +106,6 @@ impl Item {
             }
         }
         self
-    }
-}
-
-#[derive(Clone, Copy, Default)]
-pub(crate) struct Layout {
-    pub(crate) bounds: Bounds<Pixels>,
-    pub(crate) header: Pixels,
-    pub(crate) ruler: Pixels,
-    pub(crate) velocity: Pixels,
-}
-
-impl Layout {
-    pub(crate) fn grid(self) -> Bounds<Pixels> {
-        Bounds::new(
-            self.bounds.origin + point(self.header, self.ruler),
-            size(
-                (self.bounds.size.width - self.header).max(px(0.0)),
-                (self.bounds.size.height - self.ruler - self.velocity).max(px(0.0)),
-            ),
-        )
-    }
-
-    pub(crate) fn width(self) -> f32 {
-        f32::from(self.grid().size.width)
     }
 }
 
@@ -246,6 +222,14 @@ pub(super) enum Mode {
     },
     /// Dragging an audio clip's gain handle.
     Gain(Item),
+    /// Dragging the divider above an event lane that was `height` pixels high.
+    LaneHeight {
+        height: f32,
+    },
+    /// Dragging the scrollbar's thumb from a view scrolled by `from` pixels.
+    Scroll {
+        from: f32,
+    },
 }
 
 #[derive(Default)]

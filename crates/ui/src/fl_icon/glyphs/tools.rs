@@ -232,3 +232,14 @@ pub(super) const CLONE: &[Shape] = &[
         [11.0, 11.0],
     ]),
 ];
+
+pub(super) const PORTAMENTO: &[Shape] = &[
+    Shape::Rect([1.5, 10.0], [6.0, 13.0], Ink::Fill),
+    Shape::Line(&[[6.0, 11.5], [10.0, 4.5]]),
+    Shape::Rect([10.0, 3.0], [14.5, 6.0], Ink::Fill),
+];
+
+pub(super) const SLIDE: &[Shape] = &[
+    Shape::Rect([1.5, 4.0], [14.5, 12.0], Ink::Stroke),
+    Shape::Polygon(&[[5.5, 5.75], [10.5, 8.0], [5.5, 10.25]], Ink::Fill),
+];

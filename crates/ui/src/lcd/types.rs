@@ -2,7 +2,7 @@
 
 use std::rc::Rc;
 
-use gpui::{App, ElementId, IntoElement, SharedString, Window};
+use gpui::{App, ElementId, IntoElement, Pixels, SharedString, Size, Window};
 
 /// Called with signed steps.
 pub type StepHandler = Rc<dyn Fn(i32, &mut Window, &mut App)>;
@@ -23,7 +23,7 @@ pub enum LcdSize {
     /// Toolbar and panel body size.
     #[default]
     Regular,
-    /// Fits a 20 px panel title bar.
+    /// Fits a panel title bar.
     Compact,
 }
 
@@ -35,9 +35,11 @@ pub struct Lcd {
     pub(crate) min_chars: usize,
     pub(crate) style: LcdStyle,
     pub(crate) size: LcdSize,
+    pub(crate) face: Option<Size<Pixels>>,
     pub(crate) tooltip: Option<SharedString>,
     pub(crate) label: Option<SharedString>,
     pub(crate) tab_stop: bool,
+    pub(crate) flush: bool,
     pub(crate) on_drag: Option<StepHandler>,
     pub(crate) on_step: Option<StepHandler>,
 }
@@ -51,9 +53,11 @@ impl Lcd {
             min_chars: 0,
             style: LcdStyle::default(),
             size: LcdSize::default(),
+            face: None,
             tooltip: None,
             label: None,
             tab_stop: true,
+            flush: false,
             on_drag: None,
             on_step: None,
         }
@@ -77,6 +81,13 @@ impl Lcd {
         self
     }
 
+    /// Gives the face a fixed size with the digits at its right end, for a
+    /// column of displays. The digits keep the size set with `size`.
+    pub fn face(mut self, face: Size<Pixels>) -> Self {
+        self.face = Some(face);
+        self
+    }
+
     /// Text shown on hover.
     pub fn tip(mut self, tooltip: impl Into<SharedString>) -> Self {
         self.tooltip = Some(tooltip.into());
@@ -92,6 +103,13 @@ impl Lcd {
     /// Whether Tab stops here. Defaults to true.
     pub fn tab_stop(mut self, tab_stop: bool) -> Self {
         self.tab_stop = tab_stop;
+        self
+    }
+
+    /// Only the digits, set right, without a face, outline or padding. For
+    /// displays that share one recess.
+    pub fn flush(mut self) -> Self {
+        self.flush = true;
         self
     }
 

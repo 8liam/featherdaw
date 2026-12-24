@@ -202,15 +202,17 @@ pub const DEFAULT_PLAYLIST_TRACK_COLOR: Rgb = Rgb(0x485056);
 /// Color of a new mixer track.
 pub const DEFAULT_MIXER_TRACK_COLOR: Rgb = Rgb(0x485056);
 
-/// Floating panel geometry of a new project, in pixels.
+/// Panel geometry of a new project, in pixels from the corner of the area
+/// right of the browser. The rack sits bottom left, the piano roll right of it
+/// and the mixer along the bottom, all inside a 1440x900 window.
 pub const DEFAULT_PANELS: [PanelGeometry; 8] = [
-    panel(PanelKind::Playlist, [0.0, 0.0, 1180.0, 820.0], true),
-    panel(PanelKind::ChannelRack, [80.0, 120.0, 900.0, 500.0], true),
-    panel(PanelKind::PianoRoll, [200.0, 160.0, 800.0, 480.0], false),
-    panel(PanelKind::Mixer, [60.0, 420.0, 960.0, 400.0], false),
+    panel(PanelKind::Playlist, [0.0, 0.0, 1230.0, 816.0], true),
+    panel(PanelKind::ChannelRack, [12.0, 532.0, 530.0, 254.0], true),
+    panel(PanelKind::PianoRoll, [546.0, 60.0, 676.0, 620.0], false),
+    panel(PanelKind::Mixer, [12.0, 376.0, 1206.0, 428.0], false),
     panel(
         PanelKind::Browser,
-        [0.0, 0.0, DEFAULT_BROWSER_WIDTH, 820.0],
+        [0.0, 0.0, DEFAULT_BROWSER_WIDTH, 816.0],
         true,
     ),
     panel(PanelKind::AudioEditor, [240.0, 140.0, 900.0, 420.0], false),
@@ -235,7 +237,7 @@ pub const DEFAULT_SAMPLE_RATE: u32 = 48_000;
 /// Audio buffer size requested by default.
 pub const DEFAULT_BUFFER_FRAMES: u32 = 256;
 /// Browser width of a fresh install, in pixels.
-pub const DEFAULT_BROWSER_WIDTH: f32 = 260.0;
+pub const DEFAULT_BROWSER_WIDTH: f32 = 210.0;
 
 /// Seconds in one minute, for tempo math.
 pub const SECONDS_PER_MINUTE: f64 = 60.0;

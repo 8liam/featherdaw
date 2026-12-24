@@ -61,7 +61,7 @@ pub(super) const GRID_LINES: usize = 3;
 pub(super) const GAP: f32 = 6.0;
 pub(super) const CELL_GAP: f32 = 4.0;
 pub(super) const PADDING: f32 = 6.0;
-pub(super) const CORNER: f32 = 4.0;
+pub(super) const CORNER: f32 = 3.0;
 /// Width of one knob or LCD with its name and value.
 pub(super) const CELL_WIDTH: f32 = 46.0;
 pub(super) const LINE: f32 = 13.0;

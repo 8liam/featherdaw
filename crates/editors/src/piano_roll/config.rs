@@ -164,10 +164,8 @@ pub(crate) const LANE_TARGET_TOOLTIP: &str = "Event editor target";
 pub(crate) const LANE_EDIT_LABEL: &str = "Edit note events";
 
 pub(crate) const SLIDE_BUTTON_ID: &str = "piano-slide";
-pub(crate) const SLIDE_LABEL: &str = "Slide";
 pub(crate) const SLIDE_TOOLTIP: &str = "Draw slide notes";
 pub(crate) const PORTA_BUTTON_ID: &str = "piano-porta";
-pub(crate) const PORTA_LABEL: &str = "Porta";
 pub(crate) const PORTA_TOOLTIP: &str = "Draw portamento notes";
 
 pub(crate) const COLOR_BUTTON_ID: &str = "piano-color";
@@ -175,8 +173,16 @@ pub(crate) const COLOR_TOOLTIP: &str = "Note color group";
 pub(crate) const COLOR_ITEM_PREFIX: &str = "Color";
 /// Hue turn between neighbouring note color groups, as a share of the wheel.
 pub(crate) const COLOR_GROUP_HUE_STEP: f32 = 1.0 / 16.0;
-/// Side of the color group swatch in the header.
-pub(crate) const COLOR_SWATCH_SIZE: f32 = 10.0;
+/// Size of the color group swatch over the keyboard, and its place in the
+/// corner left of the ruler.
+pub(crate) const COLOR_SWATCH_WIDTH: f32 = 68.0;
+pub(crate) const COLOR_SWATCH_HEIGHT: f32 = 16.0;
+pub(crate) const COLOR_SWATCH_LEFT: f32 = 7.0;
+pub(crate) const COLOR_SWATCH_TOP: f32 = 4.0;
+/// Height of the event lane's target button.
+pub(crate) const LANE_TARGET_HEIGHT: f32 = 20.0;
+/// Corner radius of a note.
+pub(crate) const NOTE_CORNER: f32 = 2.0;
 
 /// Share of the note height the slide triangle covers.
 pub(crate) const SLIDE_MARK_SHARE: f32 = 0.8;

@@ -12,7 +12,7 @@ pub(crate) const HEAD_SIZE: f32 = 7.0;
 pub(crate) fn bounds(layout: Layout) -> Bounds<Pixels> {
     let grid = layout.grid();
     Bounds::new(
-        point(grid.origin.x, grid.bottom()),
+        point(grid.origin.x, grid.bottom() + layout.divider),
         size(grid.size.width, layout.velocity),
     )
 }

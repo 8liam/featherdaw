@@ -22,29 +22,56 @@ use studio_ui::{FlGlyph, FlIcon, Lcd, ToolButton, theme};
 
 use super::buttons::{action_button, record_button};
 use super::config::{
-    BARS_LABEL, BUTTON_GAP, CPU_BAR_HEIGHT, CPU_GLYPH, CPU_GRAPH_HEIGHT, CPU_HINT, CPU_HISTORY,
-    CPU_REFRESH, CPU_WIDTH, DOUBLE_CLICK, PATTERN_MODE_VALUE, PAUSE, PERCENT, PLAY,
-    PLAY_MODE_GLYPH, PLAY_MODE_HINT, PLAY_MODE_WIDTH, POSITION_CHARS, RECESS_CORNER, ROW_HEIGHT,
-    SECONDS_PER_MINUTE, SONG_MODE_VALUE, STOP, TIME_LABEL, TIME_LABEL_TEXT, TIME_PANEL_HINT,
-    TIME_PANEL_WIDTH, TIME_PRECISION, XRUN_HINT, XRUN_LABEL, XRUN_SHOWN_MAX,
+    BARS_LABEL, CPU_BAR_HEIGHT, CPU_GLYPH, CPU_GRAPH_HEIGHT, CPU_HINT, CPU_HISTORY,
+    CPU_LINE_HEIGHT, CPU_PADDING, CPU_REFRESH, CPU_WIDTH, DOUBLE_CLICK, INNER_GAP,
+    PATTERN_MODE_VALUE, PAUSE, PERCENT, PLAY, PLAY_MODE_GLYPH, PLAY_MODE_HINT, PLAY_MODE_WIDTH,
+    POSITION_CHARS, RECESS_CORNER, ROW_HEIGHT, SECONDS_PER_MINUTE, SONG_MODE_VALUE, STOP,
+    TIME_LABEL, TIME_LABEL_INSET, TIME_LABEL_TEXT, TIME_PANEL_HINT, TIME_PANEL_WIDTH,
+    TIME_PRECISION, TRANSPORT_BUTTON_WIDTH, TRANSPORT_WIDTH, XRUN_HINT, XRUN_LABEL, XRUN_SHOWN_MAX,
 };
 use super::types::{Cpu, Position, TimeMode};
 
-/// PAT / SONG switch, play, stop and record.
-pub(crate) fn transport(mode: PlayMode, playing: bool, armed: bool, cx: &App) -> impl IntoElement {
-    super::component::group(cx)
+/// PAT / SONG switch, play and stop on one face.
+pub(crate) fn transport(mode: PlayMode, playing: bool, cx: &App) -> impl IntoElement {
+    div()
+        .w(px(TRANSPORT_WIDTH))
+        .h(px(ROW_HEIGHT))
+        .flex()
+        .items_center()
+        .justify_between()
+        .rounded(px(RECESS_CORNER))
+        .bg(theme(cx).colors.tool_face)
         .child(play_mode(mode, cx))
         .child(linkable(
             "play-link",
             TransportControl::Play,
-            action_button(if playing { PAUSE } else { PLAY }, playing, TogglePlay).solid(),
+            transport_cell(
+                action_button(if playing { PAUSE } else { PLAY }, playing, TogglePlay).solid(),
+            ),
         ))
-        .child(linkable("stop-link", TransportControl::Stop, stop_button()))
         .child(linkable(
-            "record-link",
-            TransportControl::Record,
-            record_button(armed, cx),
+            "stop-link",
+            TransportControl::Stop,
+            transport_cell(stop_button()),
         ))
+}
+
+/// The record button with its link menu. It has a face of its own.
+pub(crate) fn record_control(armed: bool, cx: &App) -> impl IntoElement {
+    linkable(
+        "record-link",
+        TransportControl::Record,
+        record_button(armed, cx),
+    )
+}
+
+/// The part of the transport face around one button.
+fn transport_cell(button: ToolButton) -> impl IntoElement {
+    div()
+        .w(px(TRANSPORT_BUTTON_WIDTH))
+        .flex()
+        .justify_center()
+        .child(button)
 }
 
 /// A transport button whose right-click menu links it to a MIDI control.
@@ -156,20 +183,25 @@ impl Render for Position {
         };
         div()
             .id("time-panel")
-            .min_w(px(TIME_PANEL_WIDTH))
+            .relative()
+            .w(px(TIME_PANEL_WIDTH))
             .h(px(ROW_HEIGHT))
             .rounded(px(RECESS_CORNER))
+            .bg(colors.lcd_face)
             .hover(move |s| s.bg(colors.hover))
             .active(move |s| s.bg(colors.active))
             .flex()
-            .items_start()
-            .gap(px(BUTTON_GAP))
+            .items_center()
             .cursor_pointer()
             .control(Role::Button, cx)
             .aria_value(text.clone())
             .child(Lcd::new("song-position", text.into()).min_chars(POSITION_CHARS))
             .child(
                 div()
+                    .absolute()
+                    .top(px(TIME_LABEL_INSET))
+                    .right(px(TIME_LABEL_INSET))
+                    .line_height(px(TIME_LABEL_TEXT))
                     .text_size(px(TIME_LABEL_TEXT))
                     .text_color(colors.text_muted)
                     .child(label),
@@ -288,27 +320,26 @@ impl Render for Cpu {
         } else {
             colors.meter_low
         };
-        let inner = CPU_WIDTH - BUTTON_GAP * 2.0;
+        let inner = CPU_WIDTH - CPU_PADDING * 2.0;
         let column = inner / CPU_HISTORY as f32;
         div()
             .id("cpu-panel")
             .w(px(CPU_WIDTH))
             .h(px(ROW_HEIGHT))
-            .px(px(BUTTON_GAP))
+            .px(px(CPU_PADDING))
+            .py(px(INNER_GAP))
             .flex()
             .flex_col()
-            .justify_center()
-            .gap(px(BUTTON_GAP))
             .rounded(px(RECESS_CORNER))
             .bg(colors.background)
             .text_xs()
-            .line_height(px(14.))
+            .line_height(px(CPU_LINE_HEIGHT))
             .text_color(colors.text_muted)
             .child(
                 div()
                     .flex()
                     .items_center()
-                    .gap(px(BUTTON_GAP))
+                    .gap(px(INNER_GAP))
                     .child(
                         FlGlyph::new(FlIcon::Cpu)
                             .size(px(CPU_GLYPH))
@@ -322,6 +353,8 @@ impl Render for Cpu {
             )
             .child(
                 div()
+                    .mt_auto()
+                    .mb(px(INNER_GAP))
                     .w_full()
                     .h(px(CPU_BAR_HEIGHT))
                     .bg(colors.panel)

@@ -1,13 +1,12 @@
 //! Piano roll menu contents, shared by the menu arrow and the glyph menus.
 
-use gpui::component::{
-    Selectable as _, Sizable as _,
-    button::Button,
-    menu::{PopupMenu, PopupMenuItem},
+use std::rc::Rc;
+
+use gpui::component::menu::{PopupMenu, PopupMenuItem};
+use gpui::{
+    Action, Context, ParentElement as _, SharedString, Styled as _, WeakEntity, Window, div,
 };
-use gpui::{Context, ParentElement as _, SharedString, Styled as _, WeakEntity, Window, div};
 use studio_core::{FlipAxis, Glide, NOTE_ARP_OCTAVES_MAX, NOTE_COLOR_GROUPS, NoteColor, Parity};
-use studio_ui::TooltipExt as _;
 use studio_ui::{FlGlyph, FlIcon, ToolButton, ToolStyle, theme};
 
 use super::chord::ChordKind;
@@ -418,30 +417,32 @@ pub(crate) fn ghost_toggle(on: bool, editor: WeakEntity<Editor>) -> ToolButton {
         })
 }
 
-/// A text toggle for a glide draw mode (FL's Portamento and Slide buttons).
+/// Toggles a glide draw mode, FL's Portamento and Slide buttons.
 pub(crate) fn glide_toggle(
     view: PianoView,
     glide: Glide,
     editor: WeakEntity<Editor>,
-) -> Option<Button> {
-    let (id, label, tooltip) = match glide {
+) -> Option<ToolButton> {
+    let (id, icon, tooltip, action): (_, _, _, Rc<dyn Action>) = match glide {
         Glide::Off => return None,
-        Glide::Slide => (SLIDE_BUTTON_ID, SLIDE_LABEL, SLIDE_TOOLTIP),
-        Glide::Portamento => (PORTA_BUTTON_ID, PORTA_LABEL, PORTA_TOOLTIP),
+        Glide::Slide => (
+            SLIDE_BUTTON_ID,
+            FlIcon::Slide,
+            SLIDE_TOOLTIP,
+            Rc::new(super::actions::ToggleSlide),
+        ),
+        Glide::Portamento => (
+            PORTA_BUTTON_ID,
+            FlIcon::Portamento,
+            PORTA_TOOLTIP,
+            Rc::new(super::actions::TogglePortamento),
+        ),
     };
     Some(
-        studio_ui::button(id)
-            .xsmall()
-            .label(label)
-            .action_tip(
-                tooltip,
-                Some(if glide == Glide::Slide {
-                    std::rc::Rc::new(super::actions::ToggleSlide)
-                } else {
-                    std::rc::Rc::new(super::actions::TogglePortamento)
-                }),
-            )
-            .selected(view.glide == glide)
+        ToolButton::new(id, icon, view.glide == glide)
+            .style(ToolStyle::Flat)
+            .tip(tooltip.into())
+            .shortcut(action)
             .on_click(move |_, window, cx| {
                 let _ = editor.update(cx, |editor, cx| {
                     editor.command(Command::Glide(glide), window, cx)

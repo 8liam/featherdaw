@@ -113,6 +113,8 @@ impl Render for StepGrid {
         canvas(
             |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
             move |bounds, hitbox, window, _| {
+                // Scrolled steps lie under the row's controls.
+                let visible = bounds.intersect(&window.content_mask().bounds);
                 if let Some(notes) = &melody {
                     paint_melody(notes, bounds, count, palette.colors, window);
                     // FL: click shows or hides the piano roll, right-click opens it
@@ -181,6 +183,7 @@ impl Render for StepGrid {
                 window.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
                     if phase == DispatchPhase::Capture
                         && let Some(button) = event.pressed_button
+                        && event.position.x >= visible.left()
                         && let Some(step) = step_at(event.position, bounds, count, step_width)
                     {
                         let _ =
@@ -232,17 +235,9 @@ fn paint_steps(
             color.opacity(STEP_OUTSIDE_LOOP_OPACITY)
         };
         let origin = point(bounds.origin.x + width * step as f32, bounds.origin.y);
-        let outer = size(width - px(STEP_GAP), bounds.size.height);
-        let inset = px(STEP_BORDER);
+        let pad = size(width - px(STEP_GAP), bounds.size.height);
         window.paint_quad(
-            fill(
-                Bounds::new(
-                    origin + point(inset, inset),
-                    size(outer.width - inset * 2.0, outer.height - inset * 2.0),
-                ),
-                color,
-            )
-            .corner_radii(px(studio_ui::STEP_CORNER)),
+            fill(Bounds::new(origin, pad), color).corner_radii(px(studio_ui::STEP_CORNER)),
         );
     }
 }

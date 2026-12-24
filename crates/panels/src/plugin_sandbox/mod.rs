@@ -6,7 +6,7 @@ mod config;
 use gpui::component::menu::{PopupMenu, PopupMenuItem};
 use gpui::{
     AnyElement, App, Context, InteractiveElement as _, IntoElement as _, ParentElement as _,
-    StatefulInteractiveElement as _, Styled as _, Window, div,
+    StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 use studio_core::{Edit, ProcessorKey};
 use studio_state::AppState;
@@ -28,7 +28,7 @@ pub(crate) fn crash_badge(key: ProcessorKey, cx: &App) -> Option<AnyElement> {
             .debug_selector(|| "plugin-crashed".into())
             .flex_none()
             .px_1()
-            .rounded_sm()
+            .rounded(px(studio_ui::CONTROL_CORNER))
             .text_xs()
             .border_1()
             .border_color(colors.record)

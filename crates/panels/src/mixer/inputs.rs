@@ -14,6 +14,7 @@ use studio_state::AppState;
 use studio_ui::{ControlExt as _, FlGlyph, FlIcon, ThemeColors, TooltipExt as _};
 
 use super::config::*;
+use super::sends::list_line;
 use super::strip::{can_route, route};
 use super::types::Mixer;
 
@@ -76,20 +77,16 @@ pub(super) fn input_section(
         .flex_shrink_0()
         .flex()
         .flex_col()
-        .gap_1()
-        .pt_1()
         .border_t_1()
         .border_color(colors.border)
         .child(
-            div()
-                .text_xs()
+            list_line()
                 .text_color(colors.text_muted)
                 .child(INPUTS_TITLE),
         )
         .when(rows.is_empty(), |section| {
             section.child(
-                div()
-                    .text_xs()
+                list_line()
                     .text_color(colors.text_muted)
                     .child(NO_INPUTS_LABEL),
             )
@@ -114,12 +111,12 @@ fn input_row(
     };
     div()
         .id(("input", position))
-        .h(px(INPUT_ROW_HEIGHT))
+        .h(px(LIST_ROW_HEIGHT))
         .flex()
         .items_center()
         .gap_1()
         .px_1()
-        .rounded_sm()
+        .rounded(px(studio_ui::CONTROL_CORNER))
         .cursor_pointer()
         .hover(|row| row.bg(colors.panel_header))
         .tip(INPUT_HINT_SELECT)

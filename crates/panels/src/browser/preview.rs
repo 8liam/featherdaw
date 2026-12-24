@@ -2,13 +2,16 @@
 
 use gpui::{
     AnyElement, App, Context, FontWeight, IntoElement as _, ParentElement as _, Styled as _, div,
-    px,
+    px, relative,
 };
 use studio_library::{EntryId, EntryKind};
 use studio_state::AppState;
 use studio_ui::{Waveform, theme};
 
-use super::config::{PREVIEW_HEIGHT, ROW_GAP};
+use super::config::{
+    ERROR_LINE_HEIGHT, ERROR_LINES, PREVIEW_FOLDER_SHARE, PREVIEW_HEIGHT, PREVIEW_INSET,
+    PREVIEW_NAME_HEIGHT, ROW_GAP,
+};
 use super::types::{Browser, Preview};
 
 impl Browser {
@@ -51,14 +54,35 @@ impl Browser {
             .or_else(|| self.peaks.get(&preview.path));
         // A failed audition belongs to the last auditioned file only.
         let error = samples.preview_error().filter(|_| auditioned);
-        let mut heading = div().flex().items_center().h(px(26.)).child(
+        let mut heading = div()
+            .flex()
+            .items_center()
+            .flex_none()
+            .gap(px(ROW_GAP))
+            .h(px(PREVIEW_NAME_HEIGHT))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .text_size(px(12.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(preview.name.clone()),
+            );
+        let folder = preview
+            .path
+            .parent()
+            .and_then(|path| path.file_name())
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned();
+        heading = heading.child(
             div()
-                .flex_1()
-                .min_w_0()
+                .flex_shrink_0()
+                .max_w(relative(PREVIEW_FOLDER_SHARE))
                 .truncate()
-                .text_size(px(12.))
-                .font_weight(FontWeight::SEMIBOLD)
-                .child(preview.name.clone()),
+                .text_color(colors.text_muted)
+                .child(folder),
         );
         // Leaving a hovered row restores the last audition. Only that file is a stable target.
         if auditioned {
@@ -73,22 +97,29 @@ impl Browser {
             .flex_none()
             .flex()
             .flex_col()
-            .gap(px(ROW_GAP))
-            .px(px(11.))
-            .py(px(9.))
+            .h(px(PREVIEW_HEIGHT))
+            .px(px(PREVIEW_INSET))
+            .pb(px(PREVIEW_INSET))
             .border_t_1()
             .border_color(colors.border)
             .bg(colors.panel_header)
             .text_size(px(11.))
             .child(heading);
         let wave = div()
-            .h(px(PREVIEW_HEIGHT))
-            .rounded(px(4.))
+            .flex_1()
+            .min_h_0()
+            .rounded(px(studio_ui::CONTROL_CORNER))
             .bg(colors.background)
             .overflow_hidden();
         strip =
             if let Some(error) = error {
-                strip.child(div().text_color(colors.meter_high).child(error))
+                strip.child(
+                    div()
+                        .line_clamp(ERROR_LINES)
+                        .line_height(px(ERROR_LINE_HEIGHT))
+                        .text_color(colors.meter_high)
+                        .child(error),
+                )
             } else if let Some(peaks) = peaks {
                 strip.child(wave.child(
                     Waveform::new("browser-waveform", peaks).color(colors.tool_active_glyph),
@@ -97,30 +128,6 @@ impl Browser {
                 // Keep the height while a hovered file decodes so the list does not jump.
                 strip.child(wave)
             };
-        let folder = preview
-            .path
-            .parent()
-            .and_then(|path| path.file_name())
-            .unwrap_or_default()
-            .to_string_lossy()
-            .into_owned();
-        let format = preview
-            .path
-            .extension()
-            .unwrap_or_default()
-            .to_string_lossy()
-            .to_uppercase();
-        Some(
-            strip
-                .child(
-                    div()
-                        .flex()
-                        .gap(px(ROW_GAP))
-                        .text_color(colors.text_muted)
-                        .child(div().flex_1().min_w_0().truncate().child(folder))
-                        .child(format),
-                )
-                .into_any_element(),
-        )
+        Some(strip.into_any_element())
     }
 }

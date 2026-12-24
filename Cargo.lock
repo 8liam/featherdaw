@@ -2107,6 +2107,7 @@ dependencies = [
  "cpal",
  "embed-resource",
  "gpui-kit",
+ "gpui-pre-apple",
  "hound",
  "midir",
  "rtrb",

@@ -308,6 +308,7 @@ impl Render for GraphLane {
         canvas(
             |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
             move |bounds, hitbox, window, _| {
+                let visible = bounds.intersect(&window.content_mask().bounds);
                 paint_bars(
                     &bars,
                     bounds,
@@ -358,6 +359,7 @@ impl Render for GraphLane {
                             event.pressed_button,
                             Some(MouseButton::Left | MouseButton::Right)
                         )
+                        && event.position.x >= visible.left()
                         && let Some(step) = step_at(event.position, bounds, count, step_width)
                     {
                         let _ = drag.update(cx, |lane, cx| {
@@ -479,20 +481,19 @@ fn paint_bars(
 ) {
     window.paint_quad(fill(bounds, colors.panel_header));
     let height = bounds.size.height;
-    let inset = px(GRAPH_BAR_INSET);
     let middle = bounds.origin.y + height / 2.0;
     if target.bipolar() {
         window.paint_quad(fill(
             Bounds::new(
                 point(bounds.origin.x, middle),
-                size(width * count as f32, px(STEP_BORDER)),
+                size(width * count as f32, px(LINE_WIDTH)),
             ),
             colors.border,
         ));
     }
     for &(step, value) in bars.iter().filter(|(step, _)| *step < count) {
-        let x = bounds.origin.x + width * step as f32 + inset;
-        let bar_width = width - px(STEP_GAP) - inset * 2.0;
+        let x = bounds.origin.x + width * step as f32;
+        let bar_width = width - px(STEP_GAP);
         let (top, bar_height) = if target.bipolar() {
             let bar = height / 2.0 * value.clamp(-1.0, 1.0).abs();
             let top = if value >= 0.0 { middle - bar } else { middle };
@@ -504,7 +505,7 @@ fn paint_bars(
         window.paint_quad(fill(
             Bounds::new(
                 point(x, top),
-                size(bar_width, bar_height.max(px(STEP_BORDER))),
+                size(bar_width, bar_height.max(px(LINE_WIDTH))),
             ),
             colors.step_on,
         ));

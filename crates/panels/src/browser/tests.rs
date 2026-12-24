@@ -42,6 +42,30 @@ fn browser_search_keeps_text_input_shortcuts(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn search_sits_at_the_bottom_and_tabs_share_one_row(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        gpui::init(cx);
+        studio_ui::init(cx);
+        studio_utils::paths::isolate_config_dir();
+        AppState::init_demo(cx);
+    });
+    let (_, cx) = cx.add_window_view(empty_browser);
+    cx.simulate_resize(gpui::size(px(210.0), px(1041.0)));
+    cx.update(|window, cx| {
+        let _ = window.draw(cx);
+    });
+    let title = cx.debug_bounds("browser-title").unwrap();
+    let height = cx.update(|_, cx| theme(cx).sizes.docked_title_height);
+    assert_eq!(title.size.height, height);
+    let tabs = cx.debug_bounds("browser-tabs").unwrap();
+    assert_eq!(tabs.top(), title.bottom());
+    assert_eq!(tabs.size.height, px(TAB_HEIGHT + 2.0 * TAB_MARGIN));
+    let search = cx.debug_bounds("browser-search").unwrap();
+    assert_eq!(search.bottom(), px(1041.0));
+    assert_eq!(search.size, gpui::size(px(210.0), px(SEARCH_BAR_HEIGHT)));
+}
+
+#[gpui::test]
 fn arrow_keys_walk_rows_and_open_folders(cx: &mut TestAppContext) {
     cx.update(|cx| {
         gpui::init(cx);

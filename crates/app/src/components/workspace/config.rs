@@ -14,6 +14,9 @@ pub(super) const KEY_CONTEXT: &str = "Workspace";
 pub(super) const INPUT_CONTEXT: &str = "Input";
 /// Element id of the browser split.
 pub(super) const SPLIT_ID: &str = "workspace-split";
+/// Half of the gap between the browser and the playlist. The resize handle
+/// straddles the middle of the gap and covers all of it.
+pub(super) const SPLIT_HALF_GAP: f32 = 4.0;
 /// Narrowest browser, in pixels.
 pub(super) const BROWSER_MIN_WIDTH: f32 = 180.0;
 /// Widest browser, in pixels.
@@ -48,7 +51,6 @@ pub(super) const CYCLE: [PanelKind; 5] = [
     PanelKind::Performance,
 ];
 
-pub(super) const CHANNEL_RACK_TITLE: &str = "Channel rack";
 pub(super) const PERFORMANCE_TITLE: &str = "Performance";
 
 /// Project file extension.

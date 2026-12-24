@@ -1,16 +1,19 @@
 //! The gpui-component palette, so buttons, menus, inputs and dialogs match the studio.
 
 use gpui::component::theme::{Theme as ComponentTheme, ThemeColor};
+use gpui::px;
 
-use super::config::SELECTION_ALPHA;
+use super::config::{DIALOG_CORNER, SELECTION_ALPHA, SURFACE_CORNER};
 use super::types::ThemeColors;
 
-/// Overwrites the component colors with studio tokens.
+/// Overwrites the component colors and corners with studio tokens.
 pub(super) fn apply(theme: &mut ComponentTheme, colors: &ThemeColors) {
     surfaces(&mut theme.colors, colors);
     buttons(&mut theme.colors, colors);
     lists(&mut theme.colors, colors);
     states(&mut theme.colors, colors);
+    theme.radius = px(SURFACE_CORNER);
+    theme.radius_lg = px(DIALOG_CORNER);
 }
 
 fn surfaces(theme: &mut ThemeColor, colors: &ThemeColors) {

@@ -14,15 +14,41 @@ pub(super) const CLIP_INSET: f32 = 4.0;
 /// Height of the clip caption strip that holds the name.
 pub(crate) const CAPTION_HEIGHT: f32 = 15.0;
 /// Gap that separates a clip from the next one.
-pub(super) const CLIP_SEAM: f32 = 1.0;
+pub(super) const CLIP_SEAM: f32 = 2.0;
+/// Corner radius of a clip.
+pub(super) const CLIP_CORNER: f32 = 3.0;
+/// Space between the caption and the notes or the waveform.
+pub(super) const CLIP_BODY_GAP: f32 = 2.0;
+/// Side of the type icon in the caption, which opens the clip menu.
+pub(super) const CLIP_ICON_SIZE: f32 = 11.0;
+pub(super) const CLIP_ICON_INSET: f32 = 4.0;
+/// The pattern clip glyph on its 16 unit grid: left, top, right and bottom of
+/// the frame, and of each step inside it.
+pub(super) const PATTERN_ICON_GRID: f32 = 16.0;
+pub(super) const PATTERN_ICON_FRAME: [f32; 4] = [1.0, 2.5, 15.0, 13.5];
+pub(super) const PATTERN_ICON_STEPS: [[f32; 4]; 3] = [
+    [3.5, 7.5, 6.5, 8.75],
+    [9.5, 7.5, 12.5, 8.75],
+    [6.5, 10.0, 9.5, 11.25],
+];
+/// Height of the frame's title bar, on the same grid.
+pub(super) const PATTERN_ICON_BAR: f32 = 3.0;
+/// Left part of the caption the type icon takes. The name follows it.
+pub(crate) const CLIP_ICON_ZONE: f32 = 16.0;
 /// Darkest caption strip, so every project color reads as a tint.
 pub(super) const CAPTION_LIGHTNESS: f32 = 0.71;
 /// Thinnest miniature note.
 pub(super) const MINI_NOTE_MIN_HEIGHT: f32 = 2.0;
+/// Largest share of a low band the thinnest note takes, so the notes of a chord
+/// stay apart in a picker item.
+pub(super) const MINI_NOTE_MIN_SHARE: f32 = 0.125;
 /// Thickest miniature note.
 pub(super) const MINI_NOTE_MAX_HEIGHT: f32 = 4.0;
+/// Shortest miniature note. Narrow enough that eighth notes stay apart at the
+/// starting zoom.
+pub(super) const MINI_NOTE_MIN_WIDTH: f32 = 2.0;
 /// Largest screen gap, in pixels, between miniature notes that merge into one quad.
-pub(super) const MINI_MERGE_GAP: f32 = 1.0;
+pub(super) const MINI_MERGE_GAP: f32 = 0.5;
 /// Upper bound on miniature notes drawn per clip.
 pub(super) const MAX_MINI_NOTES: usize = 2048;
 /// Opacity of miniature notes and waveforms.
@@ -127,31 +153,49 @@ pub(crate) const PICKER_TAB_PATTERNS: &str = "Patterns";
 pub(super) const PICKER_TAB_STATE: &str = "clip-picker-tab";
 pub(super) const PICKER_SCROLL_STATE: &str = "pattern-picker-scroll";
 pub(super) const PICKER_LIST_ID: &str = "clip-picker-list";
-/// Width of the color bar at the left of a picker row.
+pub(super) const PICKER_SOURCES_SCROLL_STATE: &str = "clip-picker-scroll";
+/// Row of the picker's tabs, which spread over its width.
+pub(crate) const PICKER_TABS_HEIGHT: f32 = 50.0;
+pub(crate) const PICKER_TAB_INSET: f32 = 14.0;
+pub(crate) const PICKER_TAB_GAP: f32 = 29.0;
+/// A picker item, its distance from the panel edge and to the next item.
+pub(crate) const PICKER_ITEM_WIDTH: f32 = 140.0;
+pub(crate) const PICKER_ITEM_HEIGHT: f32 = 30.0;
+pub(crate) const PICKER_ITEM_GAP: f32 = 2.0;
+pub(crate) const PICKER_LIST_INSET: f32 = 3.0;
+/// Width of the color bar at the left of a picker item.
 pub(super) const PICKER_BAR_WIDTH: f32 = 3.0;
-pub(super) const PICKER_TAB_GAP: f32 = 2.0;
-pub(super) const PICKER_TAB_PADDING: f32 = 3.0;
+/// Left edge of an item's type icon, and the icon's gap to the name.
+pub(super) const PICKER_ICON_INSET: f32 = 6.0;
+pub(super) const PICKER_ICON_GAP: f32 = 4.0;
+pub(super) const PICKER_TEXT_SIZE: f32 = 12.0;
+/// Height of the name over a pattern's notes, and of the notes.
+pub(super) const PICKER_TITLE_HEIGHT: f32 = 20.0;
+pub(super) const PICKER_NOTES_HEIGHT: f32 = 8.0;
+pub(super) const PICKER_NOTES_INSET: f32 = 3.0;
+/// Scrollbar right of the items. The bar itself leaves space around its thumb.
+pub(super) const PICKER_SCROLLBAR_LEFT: f32 = 146.0;
+pub(super) const PICKER_SCROLLBAR_WIDTH: f32 = 16.0;
+pub(crate) const PICKER_FOOTER_HEIGHT: f32 = 28.0;
+pub(super) const PICKER_ADD_ID: &str = "picker-add-pattern";
+pub(super) const PICKER_ADD_TIP: &str = "Next empty pattern";
 
-/// Side of the clip menu glyph in a clip's top-left corner.
-pub(crate) const CLIP_MENU_SIZE: f32 = 9.0;
-/// Height of the clip menu triangle as a fraction of its width.
-pub(crate) const CLIP_MENU_GLYPH_DEPTH: f32 = 0.6;
-/// Gap between the clip edge and the clip menu glyph.
-pub(crate) const CLIP_MENU_INSET: f32 = 2.0;
-/// Narrowest clip, in pixels, that shows the clip menu glyph.
-pub(crate) const CLIP_MENU_MIN_WIDTH: f32 = 24.0;
+/// Narrowest clip, in pixels, that shows its type icon.
+pub(crate) const CLIP_MENU_MIN_WIDTH: f32 = 20.0;
 /// Priority of canvas menus over other deferred elements.
 pub(crate) const CLIP_MENU_PRIORITY: usize = 1;
 /// Space kept between a canvas menu and the window edge.
 pub(crate) const CLIP_MENU_MARGIN: f32 = 8.0;
 /// Element id prefix of the picker's audio and automation rows.
 pub(crate) const PICKER_ROW_ID: &str = "picker-row";
-/// Pixels either side of a time marker that a ruler click still hits.
+/// Pixels either side of a time marker that a click in its lane still hits.
 pub(crate) const MARKER_HIT: f32 = 6.0;
-/// Width of the flag a time marker draws on the ruler.
+/// Width of the flag a time marker draws in the marker lane.
 pub(crate) const MARKER_FLAG_WIDTH: f32 = 6.0;
-/// Widest marker name drawn on the ruler, in pixels.
+/// Widest marker name drawn, in pixels.
 pub(crate) const MARKER_LABEL_WIDTH: f32 = 120.0;
+/// Left edge of a marker's name, right of its flag.
+pub(crate) const MARKER_NAME_INSET: f32 = 8.0;
 /// Opacity of the time selection band on the ruler.
 pub(crate) const LOOP_RULER_ALPHA: f32 = 0.55;
 /// Opacity of the time selection shade over the clips.
@@ -243,6 +287,11 @@ pub(crate) const MARKER_PROPERTIES: &str = "Marker";
 
 /// Side of the square fade handles at an audio clip's top corners.
 pub(crate) const FADE_HANDLE_SIZE: f32 = 6.0;
+/// Narrowest clip, in pixels, that shows its fade handles. Closer ones would
+/// cover each other.
+pub(crate) const FADE_HANDLE_MIN_CLIP: f32 = 32.0;
+/// Gap between a clip's top edge and its fade handles.
+pub(crate) const FADE_HANDLE_INSET: f32 = 2.0;
 /// Extra reach around a fade handle that still grabs it.
 pub(crate) const FADE_HANDLE_SLOP: f32 = 2.0;
 /// Width of the drawn fade curve.
