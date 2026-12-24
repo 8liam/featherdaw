@@ -11,6 +11,8 @@ pub mod features;
 mod loop_tempo;
 pub mod notes;
 mod path_class;
+pub mod picture;
+pub mod scan;
 pub mod slices;
 pub mod song;
 mod types;
