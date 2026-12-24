@@ -9,6 +9,10 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md) first. Its rules for code, assets, depen
 - If you find that an open issue is already solved, say so in your report with the file that solves it, so it can be closed.
 - When you lift a limitation, remove it from "Known limitations" in `README.md` and from the limits sections in `docs/` in the same change.
 
+## Start in a new worktree
+
+Before the first cargo command in a new worktree, run `scripts/seed-target.sh`. It takes the compiled dependencies from the worktree built last, so you do not compile about 500 crates again. If it finds nothing to copy, carry on without it.
+
 ## Keep the MCP server in step with the app
 
 The MCP server (`crates/mcp`, binary `featherdaw-mcp`) is a first-class way to use FeatherDAW. Maintain it alongside every new feature.
