@@ -683,11 +683,22 @@ fn late_processors_share_a_deadline_and_count_one_xrun_per_callback() {
     assert_eq!(rig.state().xruns - before, 2);
 }
 
+/// First frames of blocks and their song positions in beats.
+pub(super) type Positions = Arc<Mutex<Vec<(u64, f64)>>>;
+
 /// An effect that logs the song position each block starts at.
-struct PositionProbe {
-    /// The block's first frame and its position in beats.
-    blocks: Arc<Mutex<Vec<(u64, f64)>>>,
+pub(super) struct PositionProbe {
+    blocks: Positions,
     frame: u64,
+}
+
+impl PositionProbe {
+    pub(super) fn boxed(blocks: &Positions) -> ProcessorBox {
+        ProcessorBox(Box::new(PositionProbe {
+            blocks: Arc::clone(blocks),
+            frame: 0,
+        }))
+    }
 }
 
 impl Processor for PositionProbe {
@@ -710,16 +721,9 @@ fn processors_get_the_position_between_ticks() {
     let mut looped = song(Vec::new());
     looped.tempo = Bpm(tempo);
     looped.mixer[1].effects[0] = Some(RenderEffect::on(0, 1.0));
-    let blocks = Arc::default();
+    let blocks = Positions::default();
     let mut rig = Rig::new(looped);
-    install(
-        &mut rig,
-        0,
-        ProcessorBox(Box::new(PositionProbe {
-            blocks: Arc::clone(&blocks),
-            frame: 0,
-        })),
-    );
+    install(&mut rig, 0, PositionProbe::boxed(&blocks));
     rig.send(EngineCommand::Play);
     // Past the loop point, so the wrap is covered.
     rig.left(RATE as usize * 4);

@@ -64,3 +64,21 @@ fn the_sample_position_follows_the_song_position() {
     };
     assert_eq!(no_tempo.position_samples(48_000), 0);
 }
+
+#[test]
+fn a_late_signal_hears_an_earlier_position() {
+    let transport = TransportInfo {
+        playing: true,
+        tempo: 120.0,
+        position_beats: 0.0,
+        beats_per_bar: 4,
+    };
+    // Half a second is one beat at 120 BPM.
+    assert_eq!(transport.behind(24_000, 48_000).position_beats, -1.0);
+    assert_eq!(transport.behind(0, 48_000), transport);
+    let stopped = TransportInfo {
+        playing: false,
+        ..transport
+    };
+    assert_eq!(stopped.behind(24_000, 48_000), stopped);
+}

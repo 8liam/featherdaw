@@ -10,7 +10,7 @@ use studio_plugin::{
 };
 
 use super::fixture::{LEVEL, RATE, Rig, channel, note, song, track};
-use super::processors::install;
+use super::processors::{PositionProbe, Positions, install};
 
 /// Longest delay a `Latent` can be set to.
 const LATENT_MAX: usize = 256;
@@ -110,6 +110,42 @@ fn every_path_lines_up_at_master_behind_the_longest_latency() {
     assert!(out[..100].iter().all(|sample| *sample == 0.0), "{out:?}");
     for (frame, sample) in out.iter().enumerate().take(2_000).skip(100) {
         assert!((sample - 6.0 * note).abs() < 1e-5, "{frame}: {sample}");
+    }
+}
+
+#[test]
+fn an_effect_follows_the_position_of_the_audio_it_gets() {
+    // Insert 2 has a probe on each side of its latency. The bus on insert 4
+    // waits for insert 3, and the master for the slowest path.
+    let mut source = latent_song();
+    source.mixer[2].effects = Default::default();
+    source.mixer[2].effects[0] = effect(20);
+    source.mixer[2].effects[1] = effect(10);
+    source.mixer[2].effects[2] = effect(21);
+    source.mixer[4].effects = Default::default();
+    source.mixer[4].effects[0] = effect(22);
+    source.mixer[0].effects[0] = effect(23);
+    let logs: [Positions; 4] = Default::default();
+    let mut rig = Rig::new(source);
+    install(&mut rig, 10, Latent::boxed(100));
+    install(&mut rig, 11, Latent::boxed(30));
+    for (slot, log) in (20..).zip(&logs) {
+        install(&mut rig, slot, PositionProbe::boxed(log));
+    }
+    rig.send(EngineCommand::Play);
+    rig.left(4_000);
+    // 120 BPM at 48 kHz.
+    let frames_per_beat = 24_000.0;
+    for (log, late) in logs.iter().zip([0.0, 100.0, 30.0, 100.0]) {
+        let log = log.lock().unwrap();
+        assert!(!log.is_empty());
+        for &(frame, position) in log.iter() {
+            let expected = (frame as f64 - late) / frames_per_beat;
+            assert!(
+                (position - expected).abs() < 1e-9,
+                "{late} late, frame {frame}: {position} instead of {expected}"
+            );
+        }
     }
 }
 

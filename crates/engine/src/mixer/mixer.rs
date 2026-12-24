@@ -30,6 +30,8 @@ struct Strip {
     /// Loudest sample of the last stretch, after the effects and stereo
     /// tools and before the fader. Peak controllers follow it.
     level: f32,
+    /// Frames the bus input trails the song once every source lines up.
+    arrival: usize,
     /// How long the bus input waits, so it lines up with routed signals
     /// that went through latent effects.
     input_delay: Tap,
@@ -149,6 +151,7 @@ impl Mixer {
                 meter: StereoPeak::default(),
                 power: StereoPeak::default(),
                 level: 0.0,
+                arrival: 0,
                 input_delay: Tap::default(),
                 route_delay: Tap::default(),
                 send_delays: [Tap::default(); MAX_MIXER_SENDS],
@@ -442,10 +445,15 @@ impl Mixer {
             let start = track * self.bus_len + offset * OUTPUT_CHANNELS;
             let bus = &mut self.buses[start..start + len];
             let key = (self.keyed & 1 << track != 0).then(|| &self.sidechains[start..start + len]);
+            let mut late = strip.arrival;
             for (index, effect) in effects.iter().enumerate() {
                 let Some(effect) = effect else {
                     continue;
                 };
+                processors.input_late = late;
+                if effect.wet() > 0.0 {
+                    late += processors.latency(effect.slot) as usize;
+                }
                 let wet = &mut strip.wet[index];
                 // A disabled effect that has faded out does not run.
                 if !effect.enabled && wet.is_silent() {
@@ -695,6 +703,7 @@ impl Mixer {
             instrument.delay.set(wait, fade, snap);
         }
         for (track, strip) in self.strips.iter_mut().enumerate() {
+            strip.arrival = arrival[track];
             strip.input_delay.set(arrival[track], fade, snap);
             let route = if track == MASTER_TRACK {
                 0

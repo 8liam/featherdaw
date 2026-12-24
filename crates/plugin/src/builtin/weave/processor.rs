@@ -44,6 +44,7 @@ pub(super) struct WeaveProcessor {
     pub(super) meter: Arc<MeterTap>,
     instrument: bool,
     prepared: bool,
+    sample_rate: u32,
     pub(super) macros: [f64; MACRO_COUNT],
     output: Ramp,
     mix: Ramp,
@@ -85,6 +86,7 @@ impl WeaveProcessor {
             meter,
             instrument,
             prepared: false,
+            sample_rate: 0,
             macros: [0.0; MACRO_COUNT],
             output: Ramp::new(1.0),
             mix: Ramp::new(1.0),
@@ -118,6 +120,7 @@ impl WeaveProcessor {
         }
         self.meter.set_sample_rate(f64::from(setup.sample_rate));
         self.graph.refresh();
+        self.sample_rate = setup.sample_rate;
         self.prepared = true;
     }
 
@@ -234,6 +237,7 @@ impl Processor for WeaveProcessor {
             key: block.sidechain,
             notes: self.notes.as_slice(),
             transport: block.transport,
+            sample_rate: self.sample_rate,
             deadline: self.deadline,
         };
         self.missed = self.graph.run(&context, &mut self.scratch);

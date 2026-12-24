@@ -1,11 +1,13 @@
 use super::config::*;
 use super::{ChainController, chain_of};
 use crate::builtin::test_support::*;
-use crate::builtin::{COMPRESSOR_ID, SYNTH_ID, TRANSIENT_ID};
+use crate::builtin::{COMPRESSOR_ID, SYNTH_ID, TRANSIENT_ID, TREMOLO_ID};
 use crate::chain::{CableEnds, Chain, MacroCurve, MacroLink, NodeId, NodeKind, Port};
 use crate::param::ParamId;
 use crate::preset::{Preset, build_factory_preset, factory_entries};
-use crate::processor::{EventKind, ExpressionKind, NoteEvent, NoteExpressionEvent, ProcessSetup};
+use crate::processor::{
+    EventKind, ExpressionKind, NoteEvent, NoteExpressionEvent, ProcessSetup, TransportInfo,
+};
 use crate::registry::{Controller, ProcessorInstance, Registry};
 use crate::state::{ProcessorConfig, ProcessorId, ProcessorState};
 
@@ -136,6 +138,42 @@ fn parallel_paths_add_up_in_time() {
     let (at, level) = single_peak(&rig.mono(&impulse(100, FRAMES)));
     assert_eq!(at, 100 + LOOKAHEAD);
     assert!((level - 2.0).abs() < 1.0e-3, "{level}");
+}
+
+#[test]
+fn a_synced_node_follows_the_song_behind_a_late_one() {
+    let render = |late_first: bool| {
+        let mut chain = Chain::through();
+        let mut from = NodeId::INPUT;
+        if late_first {
+            from = chain.add_plugin(late(10.0), [0.0; 2]).unwrap();
+            wire(&mut chain, &[(NodeId::INPUT, from, 0.0)]);
+        }
+        let pulse = chain
+            .add_plugin(node(TREMOLO_ID, &[("Depth", 100.0)]), [0.0; 2])
+            .unwrap();
+        wire(
+            &mut chain,
+            &[(from, pulse, 0.0), (pulse, NodeId::OUTPUT, 0.0)],
+        );
+        chain
+            .disconnect(CableEnds::audio(NodeId::INPUT, NodeId::OUTPUT))
+            .unwrap();
+        let (mut rig, _) = rig(WEAVE_ID, chain);
+        rig.transport = TransportInfo {
+            playing: true,
+            tempo: 120.0,
+            position_beats: 1.0,
+            beats_per_bar: 4,
+        };
+        rig.mono(&vec![0.5; FRAMES * 4])
+    };
+    let (plain, delayed) = (render(false), render(true));
+    // The same pulse, `LOOKAHEAD` frames later. The start still smooths.
+    for frame in FRAMES..FRAMES * 4 - LOOKAHEAD {
+        let (on_time, late) = (plain[frame], delayed[frame + LOOKAHEAD]);
+        assert!((on_time - late).abs() < 1.0e-3, "{frame}: {on_time} {late}");
+    }
 }
 
 #[test]

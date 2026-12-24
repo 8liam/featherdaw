@@ -110,6 +110,12 @@ impl ProcessorRack {
             Role::Instrument { .. } => (false, false),
             Role::Effect { keyed, .. } => (true, keyed),
         };
+        // An effect follows the song position of the audio it is given.
+        let transport = if effect {
+            self.transport.behind(self.input_late, self.sample_rate)
+        } else {
+            self.transport
+        };
         let [in_left, in_right] = &self.inputs;
         let inputs = if effect {
             [&in_left[..frames], &in_right[..frames]]
@@ -126,7 +132,7 @@ impl ProcessorRack {
             outputs: [&mut out_left[..frames], &mut out_right[..frames]],
             sidechain,
             events: self.events.as_slice(),
-            transport: self.transport,
+            transport,
         };
         let processor = &mut installed.processor.0;
         if let Some(deadline) = self.deadline {
