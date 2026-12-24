@@ -38,6 +38,14 @@ cargo run -p featherdaw --release -- song.osp --play --song
 
 The audio device, sample rate and buffer size are in Options > Audio and MIDI settings. They are stored in `settings.json` in the config directory.
 
+## Several checkouts on one computer
+
+If several checkouts build on one computer, put `scripts/cargo-slot.sh` in place of `cargo`. It queues commands so that two run at a time, each with half of the cores. Set `FEATHERDAW_CARGO_SLOTS` to change the number. It needs bash with `lockf` (part of macOS) or `flock` (part of util-linux).
+
+```sh
+scripts/cargo-slot.sh test -p studio-engine
+```
+
 ## Checks
 
 ```sh
