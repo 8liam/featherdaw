@@ -5,6 +5,7 @@
 
 pub mod chord;
 pub mod config;
+pub mod critique;
 pub mod error;
 pub mod feel;
 pub mod genre;
@@ -17,6 +18,7 @@ pub mod theory;
 
 pub use chord::*;
 pub use config::*;
+pub use critique::*;
 pub use error::*;
 pub use feel::*;
 pub use genre::*;
