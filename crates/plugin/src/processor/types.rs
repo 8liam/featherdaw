@@ -31,6 +31,19 @@ pub struct TransportInfo {
 }
 
 impl TransportInfo {
+    /// The transport as audio that arrives `frames` late hears it. Just after
+    /// the song starts or loops the position can be below zero.
+    pub fn behind(self, frames: usize, sample_rate: u32) -> Self {
+        if !self.playing || sample_rate == 0 {
+            return self;
+        }
+        let seconds = frames as f64 / f64::from(sample_rate);
+        Self {
+            position_beats: self.position_beats - seconds * self.tempo / SECONDS_PER_MINUTE,
+            ..self
+        }
+    }
+
     /// The position in seconds from the start, at the current tempo. It
     /// follows stops, seeks and loop wraps. With tempo automation the
     /// current tempo is assumed for the whole song, so it is approximate.

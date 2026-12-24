@@ -72,6 +72,10 @@ pub(crate) struct ProcessorRack {
     pub(crate) sidechain: [Vec<f32>; CHANNELS],
     pub(crate) silence: Vec<f32>,
     pub(crate) transport: TransportInfo,
+    /// Frames the input of the effect about to run trails the song, from
+    /// latent effects before it and delay compensation.
+    pub(crate) input_late: usize,
+    pub(super) sample_rate: u32,
     /// Frames of a gain ramp.
     pub(crate) ramp: u32,
     /// When every processor of this callback must be done waiting.
@@ -107,6 +111,8 @@ impl ProcessorRack {
             sidechain: [buffer(), buffer()],
             silence: buffer(),
             transport: TransportInfo::default(),
+            input_late: 0,
+            sample_rate,
             ramp: ramp_frames(sample_rate),
             deadline: None,
             missed_deadline: false,

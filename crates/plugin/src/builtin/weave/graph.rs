@@ -113,6 +113,7 @@ pub(super) struct Context<'a> {
     pub(super) key: Option<[&'a [f32]; CHANNELS]>,
     pub(super) notes: &'a [Event],
     pub(super) transport: TransportInfo,
+    pub(super) sample_rate: u32,
     pub(super) deadline: Option<Instant>,
 }
 
@@ -341,7 +342,8 @@ impl Stage {
                     outputs: [&mut out_left[..frames], &mut out_right[..frames]],
                     sidechain,
                     events: self.events.as_slice(),
-                    transport: context.transport,
+                    // The song position of the audio the node is given.
+                    transport: context.transport.behind(self.arrival, context.sample_rate),
                 });
                 missed = processor.missed_deadline();
             }

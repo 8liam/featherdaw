@@ -2,14 +2,15 @@ use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use studio_core::{
-    ChannelId, CurveKey, CurvePoint, EngineCommand, EngineControl, ExpressionKind, NoteCurves,
-    NoteId, PatternId, ProcessorBox, RenderCurve, RenderEffect, RenderNote, RenderSong, Tick,
+    Bpm, ChannelId, CurveKey, CurvePoint, EngineCommand, EngineControl, ExpressionKind, NoteCurves,
+    NoteId, PatternId, ProcessorBox, RenderCurve, RenderEffect, RenderNote, RenderSong,
+    SampleBuffer, Tick,
 };
 use studio_plugin::{EventKind, ParamId, ProcessBlock, ProcessSetup, Processor};
 
 use crate::config::MAX_BLOCK_FRAMES;
 
-use super::fixture::{LEVEL, RATE, Rig, TICK, first_sound, note, song};
+use super::fixture::{BAR, LEVEL, RATE, Rig, TICK, first_sound, note, song};
 
 /// Events a probe saw, with the song frame they landed on.
 pub(super) type Log = Arc<Mutex<Vec<(u64, EventKind)>>>;
@@ -680,4 +681,116 @@ fn late_processors_share_a_deadline_and_count_one_xrun_per_callback() {
     assert_eq!(deadlines[2], deadlines[3]);
     assert!(deadlines[0] > started && deadlines[2] > deadlines[0]);
     assert_eq!(rig.state().xruns - before, 2);
+}
+
+/// First frames of blocks and their song positions in beats.
+pub(super) type Positions = Arc<Mutex<Vec<(u64, f64)>>>;
+
+/// An effect that logs the song position each block starts at.
+pub(super) struct PositionProbe {
+    blocks: Positions,
+    frame: u64,
+}
+
+impl PositionProbe {
+    pub(super) fn boxed(blocks: &Positions) -> ProcessorBox {
+        ProcessorBox(Box::new(PositionProbe {
+            blocks: Arc::clone(blocks),
+            frame: 0,
+        }))
+    }
+}
+
+impl Processor for PositionProbe {
+    fn prepare(&mut self, _: &ProcessSetup) {}
+    fn reset(&mut self) {}
+    fn process(&mut self, block: &mut ProcessBlock<'_>) {
+        self.blocks
+            .lock()
+            .unwrap()
+            .push((self.frame, block.transport.position_beats));
+        self.frame += block.frames as u64;
+    }
+    fn set_param(&mut self, _: ParamId, _: f64) {}
+}
+
+#[test]
+fn processors_get_the_position_between_ticks() {
+    // 97 BPM: no block starts on a whole tick except by chance.
+    let tempo = 97.0;
+    let mut looped = song(Vec::new());
+    looped.tempo = Bpm(tempo);
+    looped.mixer[1].effects[0] = Some(RenderEffect::on(0, 1.0));
+    let blocks = Positions::default();
+    let mut rig = Rig::new(looped);
+    install(&mut rig, 0, PositionProbe::boxed(&blocks));
+    rig.send(EngineCommand::Play);
+    // Past the loop point, so the wrap is covered.
+    rig.left(RATE as usize * 4);
+    let blocks = blocks.lock().unwrap();
+    assert!(blocks.len() > 10);
+    for &(frame, position) in blocks.iter() {
+        let beats = frame as f64 * tempo / 60.0 / f64::from(RATE);
+        let expected = beats % 4.0;
+        assert!(
+            (position - expected).abs() < 1e-6,
+            "frame {frame}: {position} instead of {expected}"
+        );
+    }
+}
+
+#[test]
+fn a_synced_half_time_curve_plays_without_jumps() {
+    const HZ: f32 = 1_000.0;
+    let factory = studio_plugin::builtin::factories()
+        .into_iter()
+        .find(|factory| factory.info().id.0 == studio_plugin::builtin::SLACKLINE_ID)
+        .unwrap();
+    let setup = ProcessSetup {
+        sample_rate: RATE,
+        max_block_frames: MAX_BLOCK_FRAMES,
+    };
+    let mut instance = factory
+        .create_prepared(&Default::default(), &setup)
+        .unwrap();
+    let slot = instance
+        .controller
+        .params()
+        .iter()
+        .find(|param| param.name == "Time slot")
+        .unwrap()
+        .id;
+    // The second factory slot is Half-time.
+    instance.processor.set_param(slot, 1.0);
+
+    let mut tone = song(vec![note(0, BAR, 0)]);
+    tone.tempo = Bpm(133.0);
+    let frames = RATE as usize * 4;
+    tone.channels[0].sample = Some(Arc::new(SampleBuffer {
+        sample_rate: RATE,
+        channels: 1,
+        frames,
+        data: (0..frames)
+            .map(|n| (std::f32::consts::TAU * HZ * n as f32 / RATE as f32).sin() * LEVEL)
+            .collect(),
+    }));
+    tone.mixer[1].effects[0] = Some(RenderEffect::on(0, 1.0));
+    let mut rig = Rig::new(tone);
+    install(&mut rig, 0, ProcessorBox(instance.processor));
+    rig.send(EngineCommand::Play);
+    let out = rig.left(RATE as usize * 3 / 2);
+    // Half speed halves the pitch, and with it the steepest step of a sine.
+    let body = &out[RATE as usize / 4..];
+    let level = body
+        .iter()
+        .fold(0.0f32, |peak, sample| peak.max(sample.abs()));
+    let steepest = level * std::f32::consts::TAU * HZ / 2.0 / RATE as f32;
+    let step = body
+        .windows(2)
+        .fold(0.0f32, |step, pair| step.max((pair[1] - pair[0]).abs()));
+    assert!(level > 0.1);
+    assert!(
+        step < steepest * 1.05,
+        "step {step}, a clean tone's is {steepest}"
+    );
 }
