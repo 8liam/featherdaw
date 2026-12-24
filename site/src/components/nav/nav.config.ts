@@ -17,6 +17,7 @@ export const comparison = {
 export const docs = { label: "Docs", href: repo + "/tree/main/docs" };
 export const links: Link[] = [
   { label: "Features", href: "/#features" },
+  { label: "Plugins", href: "/plugins/" },
   mcp,
   docs,
   github,

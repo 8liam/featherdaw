@@ -1,0 +1,13 @@
+---
+import { page, intro } from "../components/plugin-gallery/plugin-gallery.config";
+import PluginGallery from "../components/plugin-gallery/plugin-gallery.astro";
+import PageIntro from "../components/page-intro/page-intro.astro";
+import Page from "../components/page/page.astro";
+---
+
+<Page {...page}>
+  <div class="world">
+    <PageIntro headline={intro.headline} description={intro.description} />
+    <PluginGallery />
+  </div>
+</Page>
