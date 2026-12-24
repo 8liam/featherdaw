@@ -116,16 +116,25 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Clippy
         run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      - run: bash scripts/install-nextest.sh
+        shell: bash
       - name: Test
         shell: bash
-        # The skipped test asserts a wall-clock search budget, which shared
-        # runners cannot promise. Audio CPU-budget tests are #[ignore]d and run
-        # with `cargo test --release -- --ignored`.
+        # nextest runs tests from every crate side by side, where cargo test
+        # finishes one test binary before it starts the next. The skipped test
+        # asserts a wall-clock search budget, which shared runners cannot
+        # promise. Audio CPU-budget tests are #[ignore]d and run with
+        # `cargo test --release -- --ignored`.
         run: |
           export FEATHERDAW_CONFIG_DIR="$RUNNER_TEMP/featherdaw-config"
           export FEATHERDAW_CACHE_DIR="$RUNNER_TEMP/featherdaw-cache"
-          cargo test --locked --workspace --no-fail-fast \
-            --config .github/cargo/ci-tests.toml -- --skip search_100k_under_20_ms
+          cargo nextest run --locked --workspace --no-fail-fast \
+            --config .github/cargo/ci-tests.toml --status-level slow \
+            --filterset 'not test(search_100k_under_20_ms)'
+      # nextest does not run doctests. They are the same on every platform.
+      - name: Doctests
+        if: runner.os == 'Linux'
+        run: cargo test --locked --workspace --doc --config .github/cargo/ci-tests.toml
 
   installers:
     name: Lint installers

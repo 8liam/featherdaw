@@ -1,0 +1,11 @@
+# Start the longest tests first, so none of them is left running alone at the
+# end of the suite.
+[[profile.default.overrides]]
+filter = '''
+binary_id(studio-reference::round_trip)
+| binary_id(studio-project::corrupt_files)
+| test(every_parameter_at_its_limits_stays_finite)
+| test(every_builtin_survives_every_parameter_at_min_max_and_nan)
+| test(render_does_not_allocate)
+'''
+priority = 100

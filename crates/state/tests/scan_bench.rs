@@ -3,6 +3,7 @@
 //! Runs on the main thread, as the macOS platform requires, so it has its
 //! own `main` and does nothing unless `--ignored` is passed:
 //! `cargo test -p studio-state --release --test scan_bench -- --ignored`.
+//! Under `--list`, which nextest passes to find tests, it reports none.
 
 #![allow(clippy::panic, reason = "a timing harness aborts when its setup fails")]
 
@@ -33,7 +34,8 @@ fn make_library(root: &Path, files: usize) {
 }
 
 fn main() {
-    if !std::env::args().any(|arg| arg == "--ignored") {
+    let has = |flag: &str| std::env::args().any(|arg| arg == flag);
+    if has("--list") || !has("--ignored") {
         return;
     }
     studio_utils::paths::isolate_config_dir();
