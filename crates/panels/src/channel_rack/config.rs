@@ -161,7 +161,7 @@ pub(super) const TRACK_HEIGHT: f32 = 26.0;
 pub(super) const NAME_GAP: f32 = 8.0;
 pub(super) const NAME_WIDTH: f32 = 98.0;
 pub(super) const NAME_HEIGHT: f32 = 27.0;
-pub(super) const NAME_CORNER: f32 = 5.0;
+pub(super) const NAME_CORNER: f32 = 4.0;
 pub(super) const SELECT_GAP: f32 = 10.0;
 /// Left edge of the name column.
 pub(super) const NAME_LEFT: f32 = ROW_PADDING
@@ -193,7 +193,7 @@ pub(super) const MUTE_SIZE: f32 = 10.0;
 /// Channel selector: a thin upright pill right of the name.
 pub(super) const SELECT_WIDTH: f32 = 10.0;
 pub(super) const SELECT_HEIGHT: f32 = 28.0;
-pub(super) const SELECT_CORNER: f32 = 3.0;
+pub(super) const SELECT_CORNER: f32 = 2.0;
 pub(super) const SELECT_INSET: f32 = 2.0;
 pub(super) const SOLO_RING: f32 = 2.0;
 pub(super) const MUTED_OPACITY: f32 = 0.5;

@@ -89,7 +89,7 @@ pub(super) const ERROR_LINE_HEIGHT: f32 = 14.0;
 /// The bar at the bottom, and the space around its field.
 pub(super) const SEARCH_BAR_HEIGHT: f32 = 28.0;
 pub(super) const SEARCH_MARGIN: f32 = 4.0;
-pub(super) const SEARCH_CORNER: f32 = 5.0;
+pub(super) const SEARCH_CORNER: f32 = 4.0;
 pub(super) const STAR_WIDTH: f32 = 22.0;
 
 /// Waveforms of hovered files kept in memory.

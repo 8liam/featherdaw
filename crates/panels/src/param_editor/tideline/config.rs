@@ -9,7 +9,7 @@ use crate::param_editor::config::{DIALOG_INSET, WIDE_WIDTH};
 /// before layout.
 pub(super) const GRAPH_WIDTH: f32 = WIDE_WIDTH - 2.0 * DIALOG_INSET;
 pub(super) const GRAPH_HEIGHT: f32 = 270.0;
-pub(super) const GRAPH_CORNER: f32 = 4.0;
+pub(super) const GRAPH_CORNER: f32 = 3.0;
 /// Frequencies with a grid line, and the ones that are labelled.
 pub(super) const FREQ_LINES: [(f64, Option<&str>); 10] = [
     (50.0, None),

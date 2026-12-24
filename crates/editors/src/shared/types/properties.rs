@@ -401,7 +401,7 @@ impl Properties {
             .max_h(height)
             .overflow_y_scroll()
             .occlude()
-            .rounded_md()
+            .rounded(px(studio_ui::SURFACE_CORNER))
             .bg(colors.panel_header)
             .border_1()
             .border_color(colors.border)

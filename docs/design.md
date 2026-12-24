@@ -199,15 +199,15 @@ The reference has a song overview above its ruler, which we do not have. Without
 
 ### Pattern picker item
 
-140x30, corners 4. Type icon 11 px at 6 from the left, name from 21, both on the center line of the top 20 px. Audio and automation items have no notes, so their icon and name sit on the center line of the whole item. The bottom 8 px show the notes as in a clip preview, using `PatternPreview`. The color bar we have stays at the left edge. The current pattern keeps the selected background, the others get `panel_header`.
+140x30, corners 3. Type icon 11 px at 6 from the left, name from 21, both on the center line of the top 20 px. Audio and automation items have no notes, so their icon and name sit on the center line of the whole item. The bottom 8 px show the notes as in a clip preview, using `PatternPreview`. The color bar we have stays at the left edge. The current pattern keeps the selected background, the others get `panel_header`.
 
 ### Track header
 
-The chip is 102x51 at `x` 387-489, corners 4, with a 3 px gap to the next one and 12 px to the grid. Name at the top left, 2 px in and 16 high. The mute light is 6 px, 6 px from the right and bottom edges. An icon goes before the name and a grouped track is indented by 10 px, both as now.
+The chip is 102x51 at `x` 387-489, corners 3, with a 3 px gap to the next one and 12 px to the grid. Name at the top left, 2 px in and 16 high. The mute light is 6 px, 6 px from the right and bottom edges. An icon goes before the name and a grouped track is indented by 10 px, both as now.
 
 ### Clip
 
-Fills the track height less 3 px, and its length less 2 px. Corners 4. Caption 15 high with an 11 px type icon at 4 from the left and the name from 16. A click on the icon opens the clip menu. Clips narrower than 20 px have no icon. On an audio clip the fade in handle sits between the icon and the name, so its name starts at 24. The body starts 2 px under the caption.
+Fills the track height less 3 px, and its length less 2 px. Corners 3. Caption 15 high with an 11 px type icon at 4 from the left and the name from 16. A click on the icon opens the clip menu. Clips narrower than 20 px have no icon. On an audio clip the fade in handle sits between the icon and the name, so its name starts at 24. The body starts 2 px under the caption.
 
 ### Zoom of a new playlist
 
@@ -224,7 +224,7 @@ Fills the track height less 3 px, and its length less 2 px. Corners 4. Caption 1
 | Track header is flush and square | A chip with gaps and corners | `shared/types/drawing/rows.rs`, `paint_track` |
 | Empty corner above the headers | "+" that inserts a track | `shared/types/editor/controls.rs` |
 | Marker names sit in the ruler and hide bar numbers | A lane of their own under the ruler. A right-click on a flag or name in the lane opens the marker's menu. The ruler keeps seeking and selecting, and so does the lane. Markers cannot be dragged | `shared/types/drawing.rs`, `shared/types/editor/arrangement.rs`, and `Layout` in `shared/types/layout.rs` |
-| Clips are square and 1 px apart | Corners 4, 2 px apart. The renderer draws a quad with corner radii as five, so only the clip's body and caption get them | `paint.rs`, `surface`; `config.rs`, `CLIP_SEAM` |
+| Clips are square and 1 px apart | Corners 3, 2 px apart. The renderer draws a quad with corner radii as five, so only the clip's body and caption get them | `paint.rs`, `surface`; `config.rs`, `CLIP_SEAM` |
 | Triangle in the caption | Type icon that opens the same menu | `paint.rs`, `config.rs` |
 | 57.6 px per bar | 23 px per bar | `shared/config.rs`, `PLAYLIST_INITIAL_SCALE` |
 
@@ -260,7 +260,7 @@ Everything has to fit a 676 px wide panel, the default. That leaves 552 px for t
 
 The reference also has a pattern overview above its ruler. We do not have one, so the ruler starts under the title bar.
 
-Zoom of a new piano roll: 400 px per bar, 1.04 px per tick. Notes keep a 1 px gap to the row lines and get corners of 3.
+Zoom of a new piano roll: 400 px per bar, 1.04 px per tick. Notes keep a 1 px gap to the row lines and get corners of 2.
 
 ### What to change
 
@@ -301,9 +301,9 @@ Files: `crates/panels/src/channel_rack/`. Panel 530x254.
 | Pan knob | 27 | 16 | `KnobSize::Compact` |
 | Volume knob | 45 | 16 | `KnobSize::Compact` |
 | Mixer track | 68 | 35x26 | Number at the right, in the size it had |
-| Name | 111 | 98x27 | Corners 5. Channel type icon at the left, name centered in the rest |
+| Name | 111 | 98x27 | Corners 4. Channel type icon at the left, name centered in the rest |
 | Selector | 219 | 10x28 | |
-| Steps | 238 | 14x20 | Pitch 17, corners 4. Sixteen steps end at 507 |
+| Steps | 238 | 14x20 | Pitch 17, corners 3. Sixteen steps end at 507 |
 | Scrollbar | 516 | 9 wide | |
 
 The list starts 18 px under the title bar. The first row's center is then at `ry` 63.

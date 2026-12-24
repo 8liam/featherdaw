@@ -130,7 +130,7 @@ pub(super) const MARKER_LANE_GAP: f32 = 2.0;
 pub(super) const TRACK_CHIP_GUTTER: f32 = 12.0;
 /// Space under a chip and under a clip, up to the next track.
 pub(super) const TRACK_GAP: f32 = 3.0;
-pub(super) const TRACK_CHIP_CORNER: f32 = 4.0;
+pub(super) const TRACK_CHIP_CORNER: f32 = 3.0;
 /// Color bar at the left edge of a track chip.
 pub(super) const TRACK_BAR_WIDTH: f32 = 2.0;
 /// Space between the color bar and what follows it.

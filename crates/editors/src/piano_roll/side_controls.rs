@@ -42,7 +42,12 @@ pub(crate) fn color_swatch(
         .w(px(COLOR_SWATCH_WIDTH))
         .h(px(COLOR_SWATCH_HEIGHT))
         .tip(COLOR_TOOLTIP)
-        .child(div().size_full().rounded_sm().bg(color))
+        .child(
+            div()
+                .size_full()
+                .rounded(px(studio_ui::CONTROL_CORNER))
+                .bg(color),
+        )
         .dropdown_menu(move |menu, _, _| color_items(menu, view, &editor))
 }
 

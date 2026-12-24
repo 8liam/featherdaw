@@ -108,7 +108,7 @@ impl Browser {
         let wave = div()
             .flex_1()
             .min_h_0()
-            .rounded(px(4.))
+            .rounded(px(studio_ui::CONTROL_CORNER))
             .bg(colors.background)
             .overflow_hidden();
         strip =

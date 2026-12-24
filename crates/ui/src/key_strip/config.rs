@@ -2,7 +2,7 @@
 
 pub(super) const DEFAULT_HEIGHT: f32 = 40.0;
 pub(super) const INSET: f32 = 2.0;
-pub(super) const CORNER: f32 = 2.0;
+pub(super) const CORNER: f32 = 1.5;
 /// Share of the height black keys take.
 pub(super) const BLACK_HEIGHT: f32 = 0.6;
 /// Share of a white key's width a black key takes.

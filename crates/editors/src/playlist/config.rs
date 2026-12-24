@@ -16,7 +16,7 @@ pub(crate) const CAPTION_HEIGHT: f32 = 15.0;
 /// Gap that separates a clip from the next one.
 pub(super) const CLIP_SEAM: f32 = 2.0;
 /// Corner radius of a clip.
-pub(super) const CLIP_CORNER: f32 = 4.0;
+pub(super) const CLIP_CORNER: f32 = 3.0;
 /// Space between the caption and the notes or the waveform.
 pub(super) const CLIP_BODY_GAP: f32 = 2.0;
 /// Side of the type icon in the caption, which opens the clip menu.

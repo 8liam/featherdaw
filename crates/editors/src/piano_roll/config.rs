@@ -182,7 +182,7 @@ pub(crate) const COLOR_SWATCH_TOP: f32 = 4.0;
 /// Height of the event lane's target button.
 pub(crate) const LANE_TARGET_HEIGHT: f32 = 20.0;
 /// Corner radius of a note.
-pub(crate) const NOTE_CORNER: f32 = 3.0;
+pub(crate) const NOTE_CORNER: f32 = 2.0;
 
 /// Share of the note height the slide triangle covers.
 pub(crate) const SLIDE_MARK_SHARE: f32 = 0.8;

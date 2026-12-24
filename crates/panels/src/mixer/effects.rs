@@ -162,7 +162,7 @@ fn slot_frame(colors: ThemeColors) -> gpui::Div {
         .items_center()
         .gap(px(SLOT_CONTROL_GAP))
         .px_1()
-        .rounded_sm()
+        .rounded(px(studio_ui::CONTROL_CORNER))
         .bg(colors.panel_header)
 }
 
@@ -409,7 +409,7 @@ impl Render for DraggedSlot {
         div()
             .px_2()
             .py_1()
-            .rounded_sm()
+            .rounded(px(studio_ui::CONTROL_CORNER))
             .text_xs()
             .bg(colors.panel_header)
             .border_1()

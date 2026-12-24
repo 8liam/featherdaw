@@ -4,7 +4,7 @@
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _, Role,
-    SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, div,
+    SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, div, px,
 };
 use studio_core::{
     AutomationTarget, ControllerLink, CurveShape, LfoFill, LinkSource, LinkTarget, Project,
@@ -34,7 +34,7 @@ fn chip(
         .aria_label(label.clone())
         .px_2()
         .py_1()
-        .rounded_sm()
+        .rounded(px(studio_ui::CONTROL_CORNER))
         .cursor_pointer()
         .text_xs()
         .bg(if active { colors.accent } else { colors.panel })

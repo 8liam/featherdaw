@@ -46,7 +46,7 @@ pub(crate) const PAN_GAP: f32 = 6.0;
 pub(crate) const READOUT_HEIGHT: f32 = 14.0;
 pub(crate) const SEND_ROW_HEIGHT: f32 = 18.0;
 pub(crate) const SEND_SIZE: f32 = 14.0;
-pub(crate) const SEND_CORNER: f32 = 2.0;
+pub(crate) const SEND_CORNER: f32 = 1.5;
 /// Gap between the send switch edge and its painted arrowhead.
 pub(crate) const SEND_ARROW_INSET: f32 = 3.5;
 /// Opacity of a send switch that cannot be used.

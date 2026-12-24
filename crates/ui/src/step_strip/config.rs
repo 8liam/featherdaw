@@ -2,7 +2,7 @@
 
 pub(super) const DEFAULT_HEIGHT: f32 = 72.0;
 pub(super) const INSET: f32 = 3.0;
-pub(super) const CORNER: f32 = 2.0;
+pub(super) const CORNER: f32 = 1.5;
 /// Gap between step columns.
 pub(super) const STEP_GAP: f32 = 2.0;
 /// Every this many steps a beat line is drawn.

@@ -116,7 +116,7 @@ fn input_row(
         .items_center()
         .gap_1()
         .px_1()
-        .rounded_sm()
+        .rounded(px(studio_ui::CONTROL_CORNER))
         .cursor_pointer()
         .hover(|row| row.bg(colors.panel_header))
         .tip(INPUT_HINT_SELECT)

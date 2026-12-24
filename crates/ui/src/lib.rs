@@ -40,8 +40,8 @@ pub use sample_view::*;
 pub use step_button::*;
 pub use step_strip::*;
 pub use theme::{
-    AccentColors, Theme, ThemeColors, ThemeSizes, ThemeStatus, follow_appearance, init, set_theme,
-    theme, theme_status,
+    AccentColors, CONTROL_CORNER, SURFACE_CORNER, Theme, ThemeColors, ThemeSizes, ThemeStatus,
+    follow_appearance, init, set_theme, theme, theme_status,
 };
 pub use tool_button::*;
 pub use tooltip::{TooltipExt, TooltipHost};

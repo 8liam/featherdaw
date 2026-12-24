@@ -16,7 +16,7 @@ pub(super) const NODE_WIDTH: f32 = 132.0;
 pub(super) const NODE_TITLE: f32 = 22.0;
 pub(super) const PORT_ROW: f32 = 15.0;
 pub(super) const NODE_FOOT: f32 = 4.0;
-pub(super) const NODE_CORNER: f32 = 5.0;
+pub(super) const NODE_CORNER: f32 = 4.0;
 pub(super) const NODE_PADDING: f32 = 8.0;
 /// Width of the stripe that shows whether a plugin runs.
 pub(super) const NODE_STRIPE: f32 = 3.0;

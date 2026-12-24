@@ -40,7 +40,7 @@ pub(super) fn paint(
                 (point(start, across), size(end - start, lane))
             };
             // Keep adjacent warning and clipping bands flush.
-            let radius = (lane / 2.0).min(px(2.0)).min((end - start) / 2.0);
+            let radius = (lane / 2.0).min(px(1.5)).min((end - start) / 2.0);
             let low = if start == px(0.0) { radius } else { px(0.0) };
             let high = if end == length { radius } else { px(0.0) };
             let corners = if vertical {

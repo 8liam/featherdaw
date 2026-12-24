@@ -25,7 +25,7 @@ pub(crate) const WIDE_GAP: f32 = 8.0;
 pub(crate) const INNER_GAP: f32 = 1.0;
 /// A raised button. Matches the face of `studio_ui::ToolButton`.
 pub(crate) const BUTTON_WIDTH: f32 = 30.0;
-pub(crate) const BUTTON_CORNER: f32 = 4.0;
+pub(crate) const BUTTON_CORNER: f32 = 3.0;
 /// The hint panel above and the menu words below share this width.
 pub(crate) const LEFT_PANEL_WIDTH: f32 = 387.0;
 /// The left column gives way to the buttons down to this width.
@@ -67,7 +67,7 @@ pub(crate) const MENU_WORD_TEXT: f32 = 12.0;
 /// Replaces the words in a narrow window. Its menus hold the same items.
 pub(crate) const MENU_BUTTON: &str = "Menu";
 pub(crate) const MENU_BUTTON_HINT: &str = "Main menu";
-pub(crate) const RECESS_CORNER: f32 = 5.0;
+pub(crate) const RECESS_CORNER: f32 = 4.0;
 pub(crate) const MENU_HEIGHT: f32 = 320.0;
 pub(crate) const UNAVAILABLE: &str = "Not available yet";
 

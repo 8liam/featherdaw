@@ -19,7 +19,7 @@ pub(super) const PADDING: f32 = 6.0;
 /// Space inside a cell.
 pub(super) const CELL_PADDING: f32 = 5.0;
 /// Corner radius of a cell.
-pub(super) const CORNER: f32 = 3.0;
+pub(super) const CORNER: f32 = 2.0;
 /// Outline of a cell. It shows what plays and what waits.
 pub(super) const OUTLINE: f32 = 2.0;
 /// Height of the loop progress bar.

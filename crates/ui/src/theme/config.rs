@@ -2,6 +2,14 @@
 
 use super::types::{AccentPalette, Palette};
 
+/// Corner radius of a small button, row or swatch.
+pub const CONTROL_CORNER: f32 = 3.0;
+/// Corner radius of a menu, tooltip or other floating surface, and of the
+/// component library's buttons and inputs.
+pub const SURFACE_CORNER: f32 = 5.0;
+/// Corner radius of a dialog or notification.
+pub(super) const DIALOG_CORNER: f32 = 7.0;
+
 /// Aqua on the dark themes' surfaces.
 const AQUA_ON_DARK: AccentPalette = AccentPalette {
     accent: 0x37e6c7,
