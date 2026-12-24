@@ -1,10 +1,12 @@
 use std::io::Write;
 use std::path::Path;
+use std::sync::Arc;
 use std::time::Instant;
 
 use super::config::*;
-use super::convolver::factory;
+use super::convolver::{Spaces, factory};
 use super::impulse::ImpulseSettings;
+use super::partitioned::Fft;
 use crate::PluginError;
 use crate::builtin::test_support::*;
 use crate::registry::{ProcessorFactory, ProcessorInfo, ProcessorInstance};
@@ -135,6 +137,23 @@ fn every_generated_space_rings_and_stays_finite() {
         let tail = rms(&output[PARTITION + SECOND / 20..]);
         assert!(tail > 1.0e-4, "{label}: tail {tail}");
     }
+}
+
+#[test]
+fn convolvers_share_spaces_until_none_uses_them() {
+    // Stretches no other test asks for.
+    let (stretch, other) = (0.512_3, 0.523_4);
+    let rate = f64::from(SAMPLE_RATE);
+    let mut fft = Fft::new();
+    let first = Spaces::shared(rate, stretch, &mut fft);
+    let second = Spaces::shared(rate, stretch, &mut fft);
+    assert!(Arc::ptr_eq(&first, &second));
+    let stretched = Spaces::shared(rate, other, &mut fft);
+    assert!(!Arc::ptr_eq(&first, &stretched));
+    let unused = Arc::downgrade(&first);
+    drop((first, second));
+    let _again = Spaces::shared(rate, other, &mut fft);
+    assert!(unused.upgrade().is_none(), "unused spaces stay in memory");
 }
 
 #[test]

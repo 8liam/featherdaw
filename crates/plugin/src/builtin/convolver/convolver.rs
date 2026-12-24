@@ -1,11 +1,12 @@
 //! The convolver processor and its factory.
 //!
 //! Signal path per channel: pre-delay, partitioned convolution with the
-//! chosen impulse, then dry (delayed to line up) plus wet. `prepare` builds
+//! chosen impulse, then dry (delayed to line up) plus wet. `prepare` readies
 //! the kernels of every impulse at the host rate, so the impulse choice only
-//! switches an index on the audio thread.
+//! switches an index on the audio thread. Convolvers at one rate and stretch
+//! share the kernels of the generated spaces.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use super::config::*;
 use super::impulse::{FileImpulse, ImpulseSettings, generate};
@@ -95,6 +96,49 @@ impl Controller for ImpulseController {
     }
 }
 
+/// One kernel per channel.
+type StereoKernel = [Kernel; CHANNELS];
+
+/// The kernels of `SPACES` at one rate and stretch.
+pub(super) struct Spaces {
+    rate: f64,
+    stretch: f64,
+    kernels: Vec<StereoKernel>,
+}
+
+impl Spaces {
+    fn build(rate: f64, stretch: f64, fft: &mut Fft) -> Self {
+        Self {
+            rate,
+            stretch,
+            kernels: SPACES
+                .iter()
+                .map(|space| stereo_kernel(&generate(space, rate, stretch), fft))
+                .collect(),
+        }
+    }
+
+    /// The spaces at `rate` and `stretch`, built if no convolver has them.
+    /// They take several megabytes, so each call lets go of every other set
+    /// that is out of use. Locks and allocates.
+    pub(super) fn shared(rate: f64, stretch: f64, fft: &mut Fft) -> Arc<Self> {
+        static BUILT: Mutex<Vec<Arc<Spaces>>> = Mutex::new(Vec::new());
+        let mut built = BUILT.lock().unwrap_or_else(PoisonError::into_inner);
+        let wanted = |spaces: &Arc<Self>| spaces.rate == rate && spaces.stretch == stretch;
+        built.retain(|spaces| wanted(spaces) || Arc::strong_count(spaces) > 1);
+        if let Some(spaces) = built.iter().find(|spaces| wanted(spaces)) {
+            return Arc::clone(spaces);
+        }
+        let spaces = Arc::new(Self::build(rate, stretch, fft));
+        built.push(Arc::clone(&spaces));
+        spaces
+    }
+}
+
+fn stereo_kernel(impulse: &[Vec<f32>; CHANNELS], fft: &mut Fft) -> StereoKernel {
+    impulse.each_ref().map(|channel| Kernel::new(channel, fft))
+}
+
 struct Channel {
     convolution: Convolution,
     predelay: DelayLine,
@@ -111,8 +155,10 @@ pub(super) struct Convolver {
     predelay: usize,
     dry: SmoothedParam,
     wet: SmoothedParam,
-    /// One stereo kernel per impulse choice.
-    kernels: Vec<[Kernel; CHANNELS]>,
+    /// Kernels of the generated impulse choices.
+    spaces: Option<Arc<Spaces>>,
+    /// Kernel of the `IMPULSE_FILE` choice, empty without a file.
+    file_kernel: StereoKernel,
     fft: Option<Fft>,
     channels: Vec<Channel>,
 }
@@ -128,7 +174,8 @@ impl Convolver {
             predelay: 0,
             dry: SmoothedParam::new(DRY_DEFAULT as f32),
             wet: SmoothedParam::new(WET_DEFAULT as f32),
-            kernels: Vec::new(),
+            spaces: None,
+            file_kernel: Default::default(),
             fft: None,
             channels: Vec::new(),
         }
@@ -136,27 +183,16 @@ impl Convolver {
 
     fn build(&mut self, rate: f64) {
         let mut fft = Fft::new();
-        let mut impulses: Vec<[Vec<f32>; CHANNELS]> = SPACES
-            .iter()
-            .map(|space| generate(space, rate, self.stretch))
-            .collect();
-        impulses.push(
-            self.file
-                .as_ref()
-                .map(|file| file.fit(rate, self.stretch))
-                .unwrap_or_default(),
-        );
-        self.kernels = impulses
-            .iter()
-            .map(|impulse| {
-                impulse
-                    .each_ref()
-                    .map(|channel| Kernel::new(channel, &mut fft))
-            })
-            .collect();
-        let longest = self
+        let spaces = Spaces::shared(rate, self.stretch, &mut fft);
+        self.file_kernel = self
+            .file
+            .as_ref()
+            .map(|file| stereo_kernel(&file.fit(rate, self.stretch), &mut fft))
+            .unwrap_or_default();
+        let longest = spaces
             .kernels
             .iter()
+            .chain([&self.file_kernel])
             .flatten()
             .map(Kernel::partitions)
             .max()
@@ -174,6 +210,7 @@ impl Convolver {
                 channel
             })
             .collect();
+        self.spaces = Some(spaces);
         self.fft = Some(fft);
         self.rate = rate;
     }
@@ -240,12 +277,14 @@ impl Effect for Convolver {
         _transport: &TransportInfo,
     ) {
         let frames = inputs[0].len();
-        let (Some(fft), Some(kernel)) = (self.fft.as_mut(), self.kernels.get(self.choice)) else {
+        let (Some(fft), Some(spaces)) = (self.fft.as_mut(), self.spaces.as_deref()) else {
             for (input, output) in inputs.into_iter().zip(outputs) {
                 output.copy_from_slice(input);
             }
             return;
         };
+        // The choice after the generated spaces is the file.
+        let kernel = spaces.kernels.get(self.choice).unwrap_or(&self.file_kernel);
         let predelay = self.predelay + 1;
         for (index, ((input, output), state)) in inputs
             .into_iter()
