@@ -26,7 +26,7 @@ mod types;
 
 pub use camelot::Camelot;
 pub use error::MixError;
-pub use mix::{mix_analyze, mix_apply_suggestions};
+pub use mix::{low_end_by_name, mix_analyze, mix_apply_suggestions};
 pub use params::Params;
 pub use plan::{Recorder, apply_plan, apply_plan_in_session};
 pub use set::{
