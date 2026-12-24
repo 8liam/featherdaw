@@ -1,15 +1,19 @@
 //! One tool per project command: song, channels, patterns, playlist, mixer,
 //! effects and automation.
 
+use std::collections::BTreeMap;
+
 use schemars::JsonSchema;
 use serde::Deserialize;
+use serde_json::json;
 use studio_control::{
-    CatalogQuery, Command, ProcessorKindSpec, ProcessorOwner, RequestPayload, Response,
+    CatalogQuery, Command, ParamView, ProcessorKindSpec, ProcessorOwner, RequestPayload, Response,
 };
 
-use super::registry::{Effect, ToolRegistry};
+use super::registry::{Effect, ToolRegistry, ToolResult};
 use super::variant::{VariantSpec, add_variants, run};
 use crate::backend::Studio;
+use crate::config::{PARAM_NAMES_LISTED, SET_PARAMS_UNDO_LABEL};
 use crate::error::ToolError;
 
 const BUILD: &[VariantSpec] = &[
@@ -696,22 +700,27 @@ pub struct SetParamArgs {
     pub value: Option<ParamInput>,
 }
 
-/// The value a label stands for: the index of the matching choice from
-/// `min`. Choices come from the owner's parameter list.
-fn label_value(
-    studio: &mut Studio,
-    owner: ProcessorOwner,
-    param: u32,
-    label: &str,
-) -> Result<f64, ToolError> {
+/// Arguments of `set_processor_params`.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SetParamsArgs {
+    /// Instrument channel, sampler channel or effect slot.
+    pub owner: ProcessorOwner,
+    /// Values by parameter name, such as {"Mix": 0.3, "Sync": "1/8D"}.
+    pub params: BTreeMap<String, ParamInput>,
+}
+
+fn owner_params(studio: &mut Studio, owner: ProcessorOwner) -> Result<Vec<ParamView>, ToolError> {
     let read = CatalogQuery::OwnerParams { owner };
-    let Response::Params { params } = studio.request(RequestPayload::Catalog(read))? else {
-        return Err(ToolError::Unexpected("no parameter list".into()));
-    };
-    let view = params
-        .iter()
-        .find(|view| view.id == param)
-        .ok_or_else(|| ToolError::Arguments(format!("parameter {param} not found")))?;
+    match studio.request(RequestPayload::Catalog(read))? {
+        Response::Params { params } => Ok(params),
+        _ => Err(ToolError::Unexpected("no parameter list".into())),
+    }
+}
+
+/// The value a label stands for: the index of the matching choice from
+/// `min`.
+fn label_value(view: &ParamView, label: &str) -> Result<f64, ToolError> {
     let wanted = label.trim();
     match view
         .choices
@@ -731,6 +740,66 @@ fn label_value(
     }
 }
 
+fn set_params(studio: &mut Studio, args: SetParamsArgs) -> ToolResult {
+    if args.params.is_empty() {
+        return Err(ToolError::Arguments("params names no parameter".into()));
+    }
+    let views = owner_params(studio, args.owner)?;
+    let mut commands = Vec::with_capacity(args.params.len());
+    let mut changed = Vec::with_capacity(args.params.len());
+    for (name, input) in &args.params {
+        let wanted = name.trim();
+        let view = views
+            .iter()
+            .find(|view| view.name.eq_ignore_ascii_case(wanted))
+            .ok_or_else(|| unknown_param(&views, wanted))?;
+        let value = match input {
+            ParamInput::Number(value) => *value,
+            ParamInput::Label(label) => label_value(view, label)?,
+        };
+        changed.push(view.id);
+        commands.push(Command::SetProcessorParam {
+            owner: args.owner,
+            param: view.id,
+            value: Some(value),
+        });
+    }
+    studio.request(RequestPayload::Batch {
+        label: Some(SET_PARAMS_UNDO_LABEL.into()),
+        commands,
+    })?;
+    let now: Vec<_> = owner_params(studio, args.owner)?
+        .into_iter()
+        .filter(|view| changed.contains(&view.id))
+        .map(|view| json!({"name": view.name, "display": view.display, "value": view.value}))
+        .collect();
+    Ok(json!({"owner": args.owner, "params": now}))
+}
+
+/// Names the parameters that share a word with `wanted`, else the first few.
+fn unknown_param(views: &[ParamView], wanted: &str) -> ToolError {
+    let lower = wanted.to_ascii_lowercase();
+    let near = |view: &&ParamView| {
+        let name = view.name.to_ascii_lowercase();
+        lower.split_whitespace().any(|word| name.contains(word))
+    };
+    let names = |found: Vec<&ParamView>| {
+        found
+            .into_iter()
+            .take(PARAM_NAMES_LISTED)
+            .map(|view| view.name.as_str())
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    let mut close = names(views.iter().filter(near).collect());
+    if close.is_empty() {
+        close = names(views.iter().collect());
+    }
+    ToolError::Arguments(format!(
+        "no parameter \"{wanted}\"; there is {close}. get_processor_params lists them all"
+    ))
+}
+
 fn set_param(registry: &mut ToolRegistry) {
     registry.add::<SetParamArgs, _>(
         "set_processor_param",
@@ -744,7 +813,15 @@ fn set_param(registry: &mut ToolRegistry) {
                 None => None,
                 Some(ParamInput::Number(value)) => Some(value),
                 Some(ParamInput::Label(label)) => {
-                    Some(label_value(studio, args.owner, args.param, &label)?)
+                    let views = owner_params(studio, args.owner)?;
+                    let view =
+                        views
+                            .iter()
+                            .find(|view| view.id == args.param)
+                            .ok_or_else(|| {
+                                ToolError::Arguments(format!("parameter {} not found", args.param))
+                            })?;
+                    Some(label_value(view, &label)?)
                 }
             };
             let command = Command::SetProcessorParam {
@@ -754,6 +831,16 @@ fn set_param(registry: &mut ToolRegistry) {
             };
             run(studio, RequestPayload::Command(command))
         },
+    );
+    registry.add::<SetParamsArgs, _>(
+        "set_processor_params",
+        "Set several parameters of one instrument or effect by name in one undo step, such as \
+         {\"Low cut on\": \"On\", \"Low cut freq\": 180}. Values are numbers in plain units or \
+         choice labels, as in set_processor_param; the params of a list_presets fx_chain entry \
+         can be passed unchanged. If one name or value is wrong nothing changes. Returns the \
+         new values.",
+        Effect::Edit,
+        set_params,
     );
 }
 

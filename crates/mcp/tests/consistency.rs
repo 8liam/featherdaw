@@ -132,3 +132,9 @@ fn view_audio_returns_a_picture_headless() {
     let (sandbox, mut client) = headless();
     checks::view_audio_returns_a_picture(&mut client, &sandbox);
 }
+
+#[test]
+fn params_set_by_name_headless() {
+    let (_sandbox, mut client) = headless();
+    checks::params_set_by_name(&mut client);
+}

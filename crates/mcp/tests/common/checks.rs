@@ -1066,3 +1066,40 @@ pub fn view_audio_returns_a_picture(client: &mut Client, sandbox: &Sandbox) {
     let bad = json!({"files": [{"path": sandbox.path("none.wav")}]});
     assert!(client.try_call("view_audio", bad).is_err());
 }
+
+/// `set_processor_params` sets knobs by name in one step, and a wrong name
+/// changes none and lists close ones.
+pub fn params_set_by_name(client: &mut Client) {
+    let slot = client.call(
+        "add_effect",
+        json!({"track": 1, "processor": "openstudio.delay"}),
+    )["slot"]
+        .clone();
+    let owner = json!({"owner": "effect", "track": 1, "slot": slot});
+    let set = client.call(
+        "set_processor_params",
+        json!({"owner": owner, "params": {"mix": 0.2, "Sync": "1/8D"}}),
+    );
+    assert_eq!(set["params"].as_array().unwrap().len(), 2, "{set}");
+    let shown = |client: &mut Client, name: &str| {
+        client.call("get_processor_params", json!({"owner": owner}))["params"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|param| param["name"] == name)
+            .unwrap()["display"]
+            .clone()
+    };
+    assert_eq!(shown(client, "Mix"), "20%");
+    assert_eq!(shown(client, "Sync"), "1/8D");
+    let wrong = client.try_call(
+        "set_processor_params",
+        json!({"owner": owner, "params": {"Feedback": 0.9, "Wet mix": 0.5}}),
+    );
+    let error = wrong.unwrap_err();
+    assert!(
+        error.contains("Wet mix") && error.contains("there is Mix"),
+        "{error}"
+    );
+    assert_eq!(shown(client, "Feedback"), "40%");
+}

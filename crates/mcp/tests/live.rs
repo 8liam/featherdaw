@@ -3596,3 +3596,8 @@ fn audition_measures_sounds_live() {
 fn view_audio_returns_a_picture_live() {
     with_fake_app(common::checks::view_audio_returns_a_picture);
 }
+
+#[test]
+fn params_set_by_name_live() {
+    with_fake_app(|client, _| common::checks::params_set_by_name(client));
+}
