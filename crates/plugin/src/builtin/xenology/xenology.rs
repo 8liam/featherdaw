@@ -241,7 +241,13 @@ impl Segmented for Xenology {
             EventKind::NoteOff(note) => self.note_off(note),
             EventKind::AllNotesOff => self.release_all(),
             EventKind::Param { id, value } => self.set_param(id, value),
-            EventKind::NoteExpression(_) => {}
+            EventKind::NoteExpression(ref event) => {
+                for voice in &mut self.voices {
+                    if !voice.released() && voice.note.is_some_and(|note| event.is_for(&note)) {
+                        voice.expression.apply(event);
+                    }
+                }
+            }
             EventKind::PitchBend { value, .. } => self.bend = bend_semitones(value),
         }
     }
