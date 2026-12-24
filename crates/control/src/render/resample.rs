@@ -12,7 +12,8 @@ use studio_core::{
 };
 use studio_engine::RenderRange;
 
-use super::render::{free_render_path, neutral_master, resolve_range, seconds, solo_copy};
+use super::isolate::isolate_track;
+use super::render::{free_render_path, neutral_master, resolve_range, seconds};
 use super::types::{Bounce, Consolidation, Rendered, Resample};
 use crate::apply::{Applied, AudioProbes, apply_batch, merge_undo, sample_rate_of};
 use crate::command::Command;
@@ -92,7 +93,7 @@ fn source_copy(project: &Project, source: ResampleSourceSpec) -> Result<Project,
         ResampleSourceSpec::Song => project.clone(),
         ResampleSourceSpec::MixerTrack { track } => {
             check_insert(project, track)?;
-            solo_copy(project, track)
+            isolate_track(project, track)
         }
         ResampleSourceSpec::Channel { channel } => {
             let found = project

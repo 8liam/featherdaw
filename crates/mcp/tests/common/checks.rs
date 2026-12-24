@@ -900,3 +900,206 @@ pub fn flat_second_is_not_the_tonic(client: &mut Client) {
     );
     assert_eq!(chords["chord_names"], json!(["Cm", "C#"]), "{chords}");
 }
+
+/// A four-bar beat of two instruments that `song_to_check` builds.
+struct Checked {
+    lead: u64,
+    lead_track: u64,
+    pattern: u64,
+}
+
+/// A loud pad and a lead with a note a semitone off it, saved to a file so
+/// live mode can read it.
+fn song_to_check(client: &mut Client, sandbox: &Sandbox) -> Checked {
+    let snapshot = client.call("project_snapshot", json!({}));
+    let pattern = snapshot["patterns"][0]["id"].as_u64().unwrap();
+    let track = snapshot["tracks"][0]["id"].as_u64().unwrap();
+    let mut add = |name: &str, key: u64, volume: f64| {
+        let channel = client.call(
+            "add_instrument_channel",
+            json!({"processor": "openstudio.synth", "name": name}),
+        )["channel"]
+            .as_u64()
+            .unwrap();
+        let notes: Vec<_> = (0..4)
+            .map(|bar| json!({"start": bar * 384, "length": 384, "key": key + bar % 2 * 2}))
+            .collect();
+        client.call(
+            "write_notes",
+            json!({"pattern": pattern, "channel": channel, "notes": notes}),
+        );
+        let insert = client.call("assign_free_mixer_track", json!({"channel": channel}))["track"]
+            .as_u64()
+            .unwrap();
+        client.call(
+            "set_mixer_track",
+            json!({"track": insert, "setting": {"setting": "volume", "value": volume}}),
+        );
+        (channel, insert)
+    };
+    add("Pad", 60, 0.8);
+    let (lead, lead_track) = add("Lead", 61, 0.02);
+    client.call(
+        "place_pattern_clips",
+        json!({"clips": [{"track": track, "pattern": pattern, "start": 0}]}),
+    );
+    client.call("save_project", json!({"path": sandbox.path("check.osp")}));
+    Checked {
+        lead,
+        lead_track,
+        pattern,
+    }
+}
+
+fn found(result: &Value, text: &str) -> bool {
+    result["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|finding| finding["found"].as_str().unwrap().contains(text))
+}
+
+/// `check_mix` hears a lead turned far down as covered and says which fader
+/// to move; raising it clears the finding.
+pub fn check_mix_finds_a_buried_lead(client: &mut Client, sandbox: &Sandbox) {
+    let song = song_to_check(client, sandbox);
+    let read = client.call("check_mix", json!({}));
+    assert!(found(&read, "the lead is covered"), "{read}");
+    let lead = |read: &Value| {
+        read["tracks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|track| track["track"] == song.lead_track)
+            .unwrap()
+            .clone()
+    };
+    assert_eq!(lead(&read)["role"], "lead", "{read}");
+    client.call(
+        "set_mixer_track",
+        json!({"track": song.lead_track, "setting": {"setting": "volume", "value": 1.0}}),
+    );
+    client.call("save_project", json!({}));
+    let after = client.call("check_mix", json!({"bars": {"first": 1, "count": 2}}));
+    assert!(!found(&after, "the lead is covered"), "{after}");
+    let heard = |read: &Value| lead(read)["heard"].as_f64().unwrap();
+    assert!(heard(&after) > heard(&read) + 0.3, "{read} {after}");
+    let bad = client.try_call("check_mix", json!({"lead": [99]}));
+    assert!(bad.unwrap_err().contains("99"));
+}
+
+/// `check_notes` names the semitone clash of two lanes and leaves it alone
+/// once the note moved.
+pub fn check_notes_finds_a_clash(client: &mut Client, sandbox: &Sandbox) {
+    let song = song_to_check(client, sandbox);
+    let args = json!({"patterns": [song.pattern], "key": {"root": "C", "scale": "major"}});
+    let read = client.call("check_notes", args.clone());
+    assert!(found(&read, "grind for 4.0 beats"), "{read}");
+    assert!(found(&read, "outside C major"), "{read}");
+    assert_eq!(read["lanes"][0]["grid"][0], "x---------------", "{read}");
+    assert_eq!(read["lanes"][0]["intervals"], "| +2 | -2 | +2", "{read}");
+    let notes: Vec<_> = (0..4)
+        .map(|bar| json!({"start": bar * 384 + 24, "length": 48, "key": 67 + bar}))
+        .collect();
+    client.call(
+        "write_notes",
+        json!({"pattern": song.pattern, "channel": song.lead, "notes": notes, "mode": "replace_lane"}),
+    );
+    let after = client.call("check_notes", args);
+    assert!(!found(&after, "grind"), "{after}");
+    assert!(
+        client
+            .try_call("check_notes", json!({"patterns": []}))
+            .is_err()
+    );
+}
+
+/// `audition_sounds` hears where a sound is in pitch and level, and leaves
+/// the project as it was.
+pub fn audition_measures_sounds(client: &mut Client, sandbox: &Sandbox) {
+    let tone = sandbox.write_tone("Tone A3.wav", 220.0, 1.5, 0.0);
+    sandbox.write_library_config();
+    let song = song_to_check(client, sandbox);
+    let before = client.call("project_snapshot", json!({}));
+    let read = client.call(
+        "audition_sounds",
+        json!({"sounds": [{"sample": tone}, {"channel": song.lead}], "keys": [60, 72]}),
+    );
+    let sounds = read["sounds"].as_array().unwrap();
+    assert_eq!(sounds.len(), 2);
+    // The tone sounds at its own pitch on key 60 and an octave up on 72.
+    assert_eq!(sounds[0]["pitch"][0]["sounds"], "A3", "{read}");
+    assert_eq!(sounds[0]["pitch"][1]["sounds"], "A4", "{read}");
+    assert_eq!(sounds[1]["pitch"][0]["octaves_off"], 0.0, "{read}");
+    let level = sounds[0]["lufs"].as_f64().unwrap();
+    let gain = sounds[0]["gain_to_match_db"].as_f64().unwrap();
+    assert!((level + gain + 20.0).abs() < 0.11, "{read}");
+    assert_eq!(client.call("project_snapshot", json!({})), before);
+    let bad = client.try_call("audition_sounds", json!({"sounds": [{"preset": "nope"}]}));
+    assert!(bad.unwrap_err().contains("list_presets"));
+}
+
+/// `view_audio` writes a PNG and hands the same picture to the model.
+pub fn view_audio_returns_a_picture(client: &mut Client, sandbox: &Sandbox) {
+    let tone = sandbox.write_tone("Look.wav", 440.0, 1.0, 1.0);
+    song_to_check(client, sandbox);
+    let output = sandbox.path("look.png");
+    let result = client.request(
+        "tools/call",
+        json!({"name": "view_audio", "arguments": {
+            "project": true, "files": [{"path": tone}], "output": output,
+        }}),
+    );
+    let blocks = result["content"].as_array().unwrap();
+    assert_eq!(blocks.len(), 2, "{}", blocks[0]);
+    assert_eq!(blocks[1]["type"], "image");
+    assert_eq!(blocks[1]["mimeType"], "image/png");
+    // The PNG signature in base64.
+    assert!(
+        blocks[1]["data"]
+            .as_str()
+            .unwrap()
+            .starts_with("iVBORw0KGgo")
+    );
+    let written = std::fs::read(&output).unwrap();
+    assert!(written.starts_with(b"\x89PNG"));
+    let bad = json!({"files": [{"path": sandbox.path("none.wav")}]});
+    assert!(client.try_call("view_audio", bad).is_err());
+}
+
+/// `set_processor_params` sets knobs by name in one step, and a wrong name
+/// changes none and lists close ones.
+pub fn params_set_by_name(client: &mut Client) {
+    let slot = client.call(
+        "add_effect",
+        json!({"track": 1, "processor": "openstudio.delay"}),
+    )["slot"]
+        .clone();
+    let owner = json!({"owner": "effect", "track": 1, "slot": slot});
+    let set = client.call(
+        "set_processor_params",
+        json!({"owner": owner, "params": {"mix": 0.2, "Sync": "1/8D"}}),
+    );
+    assert_eq!(set["params"].as_array().unwrap().len(), 2, "{set}");
+    let shown = |client: &mut Client, name: &str| {
+        client.call("get_processor_params", json!({"owner": owner}))["params"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|param| param["name"] == name)
+            .unwrap()["display"]
+            .clone()
+    };
+    assert_eq!(shown(client, "Mix"), "20%");
+    assert_eq!(shown(client, "Sync"), "1/8D");
+    let wrong = client.try_call(
+        "set_processor_params",
+        json!({"owner": owner, "params": {"Feedback": 0.9, "Wet mix": 0.5}}),
+    );
+    let error = wrong.unwrap_err();
+    assert!(
+        error.contains("Wet mix") && error.contains("there is Mix"),
+        "{error}"
+    );
+    assert_eq!(shown(client, "Feedback"), "40%");
+}

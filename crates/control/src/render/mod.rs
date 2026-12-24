@@ -1,10 +1,12 @@
 //! Offline rendering of a project to audio files.
 
+mod isolate;
 #[allow(clippy::module_inception)]
 mod render;
 mod resample;
 mod types;
 
+pub use isolate::{SongRenderer, isolate_track};
 pub use render::{
     check_plugins, check_stems, consolidate_options, decode_samples, extension_of, format_of_path,
     plan_consolidation, plan_pattern_bounce, plan_stems, render_consolidation, render_song_file,

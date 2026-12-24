@@ -15,6 +15,7 @@ use studio_plugin::Registry;
 use studio_plugin::builtin::{COMPRESSOR_ID, EQ_ID, LIMITER_ID};
 use studio_project::config::MIXER_VOLUME_MAX;
 
+pub use self::rules::low_end_by_name;
 use self::rules::{
     centered_by_name, compress, ducked, low_cut_hz, masking_hints, sound_class, spread,
 };
@@ -279,6 +280,21 @@ fn route_unrouted(recorder: &mut Recorder, notes: &mut Vec<String>) -> Result<()
     Ok(())
 }
 
+/// Kick or bass, when the insert or every channel that feeds it is named so.
+fn named_class(project: &Project, index: MixerTrackIndex) -> Option<SoundClass> {
+    let insert = project.mixer_track(index)?;
+    if let Some(class) = low_end_by_name(&insert.name) {
+        return Some(class);
+    }
+    let mut classes = project
+        .channels
+        .iter()
+        .filter(|channel| channel.mixer_track == index && audible(&channel.kind))
+        .map(|channel| low_end_by_name(&channel.name));
+    let first = classes.next()??;
+    classes.all(|class| class == Some(first)).then_some(first)
+}
+
 /// The class of the one sample feeding an insert, if exactly one does.
 fn sample_class(project: &Project, index: MixerTrackIndex) -> Option<SoundClass> {
     let mut channels = project
@@ -333,7 +349,8 @@ fn measure_inserts(
             true => None,
             false => analyze_samples(&rendered.mono(), rate).ok(),
         };
-        let class = match (silent, sample_class(project, index), &analysis) {
+        let heard = named_class(project, index).or_else(|| sample_class(project, index));
+        let class = match (silent, heard, &analysis) {
             (true, _, _) => SoundClass::Silent,
             (false, Some(class), _) => class,
             (false, None, Some(analysis)) => sound_class(analysis.class),

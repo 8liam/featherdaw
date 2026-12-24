@@ -47,6 +47,13 @@ pub mod genre_mode {
     ];
 }
 
+/// Starts of words that name a bass.
+pub const BASS_NAME_PREFIXES: [&str; 4] = ["808", "bass", "reese", "subbass"];
+/// The word that names a bass only when it stands alone: not "subtle".
+pub const BASS_NAME: &str = "sub";
+/// Starts of words that name a kick.
+pub const KICK_NAME_PREFIXES: [&str; 2] = ["kick", "kik"];
+
 /// Pan positions handed out in turn to classes that get spread.
 pub const PAN_SPREAD: [f32; 6] = [-0.3, 0.3, -0.5, 0.5, -0.2, 0.2];
 /// Share of energy in one band above which two tracks are said to compete.

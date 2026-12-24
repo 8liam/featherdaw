@@ -3576,3 +3576,28 @@ fn new_items_read_back_by_name_live() {
 fn flat_second_is_not_the_tonic_live() {
     with_fake_app(|client, _| common::checks::flat_second_is_not_the_tonic(client));
 }
+
+#[test]
+fn check_mix_finds_a_buried_lead_live() {
+    with_fake_app(common::checks::check_mix_finds_a_buried_lead);
+}
+
+#[test]
+fn check_notes_finds_a_clash_live() {
+    with_fake_app(common::checks::check_notes_finds_a_clash);
+}
+
+#[test]
+fn audition_measures_sounds_live() {
+    with_fake_app(common::checks::audition_measures_sounds);
+}
+
+#[test]
+fn view_audio_returns_a_picture_live() {
+    with_fake_app(common::checks::view_audio_returns_a_picture);
+}
+
+#[test]
+fn params_set_by_name_live() {
+    with_fake_app(|client, _| common::checks::params_set_by_name(client));
+}

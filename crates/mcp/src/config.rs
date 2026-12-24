@@ -27,6 +27,8 @@ pub const PROJECT_EXTENSION: &str = "osp";
 pub const RENDER_EXTENSION: &str = "wav";
 /// MIDI file extension of exports.
 pub const MIDI_EXTENSION: &str = "mid";
+/// Picture file extension.
+pub const PICTURE_EXTENSION: &str = "png";
 /// Folder in the cache directory that edited audio goes to when the call
 /// names no output. Registered as a library folder on first use.
 pub const RENDERS_DIR: &str = "Renders";
@@ -36,6 +38,11 @@ pub const PACKAGE_EXTENSION: &str = "zip";
 pub const STATE_KEY: &str = "state";
 /// Result key that says why the readback failed after an applied edit.
 pub const STATE_ERROR_KEY: &str = "state_error";
+/// Result key that lists picture files; the server attaches each one as an
+/// image for the client to look at.
+pub const IMAGES_KEY: &str = "images";
+/// Media type of the attached pictures.
+pub const IMAGE_MIME: &str = "image/png";
 /// Tool names an unknown-tool error suggests.
 pub const SIMILAR_TOOLS_SHOWN: usize = 5;
 /// A tool name is similar when its edit distance is at most the unknown
@@ -93,6 +100,11 @@ structure (song_plan). Then add sampler channels, create patterns, write the com
 straight into them (write_notes, write_drum_groove), place clips (arrange_sections), mix \
 (set_mixer_track, add_effect, create_automation) and render_wav (WAV, FLAC, MP3 or Ogg), \
 render_stems for one file per mixer track, or consolidate_clips to bounce clips to audio. \
+While you work, look and listen: audition_sounds compares presets and samples before you pick \
+one, check_notes proofreads patterns that play together, view_audio draws a spectrogram of the \
+song next to a reference, and check_mix says what is buried, pumping or harsh. Fix, check again, \
+and repeat until nothing marked fix is left. These tools measure and cannot judge taste, so say \
+what you could not check and let the user listen. \
 To flip a sample: analyze_audio, chop_audio, chop_pattern, resample, then chop the result again. \
 Conventions for every tool: \
 Time is in ticks: 96 per quarter note, 24 per step, 384 per 4/4 bar. Volumes are linear gain: \
@@ -140,8 +152,10 @@ pub const SHARED_CONVENTION_PHRASES: [&str; 4] = [
 /// `edit_audio_file` ops (323_411 bytes measured), then from 334_000 for
 /// the final feature wave: chop, resample, pitch editor, Slackline and
 /// `edit_chain` (356_244 bytes measured), then from 367_000 for
-/// `audio_to_midi` and the performance mode tools (367_010 bytes measured).
-pub const TOOL_LIST_BUDGET_BYTES: usize = 378_000;
+/// `audio_to_midi` and the performance mode tools (367_010 bytes measured), then from
+/// 378_000 for the listening tools and `set_processor_params` (378_034 bytes
+/// measured).
+pub const TOOL_LIST_BUDGET_BYTES: usize = 389_000;
 
 /// Appended to every mix assistant and set builder tool description; the
 /// full mode rules are in `INSTRUCTIONS`.
@@ -153,6 +167,11 @@ pub const MIXASSIST_PROVIDER: &str = "mixassist";
 pub const RENDER_REPORT_DIR_PREFIX: &str = "featherdaw-report";
 /// Start of every file name `render_report` renders.
 pub const RENDER_REPORT_STEM_NAME: &str = "report";
+
+/// Undo label of `set_processor_params`.
+pub const SET_PARAMS_UNDO_LABEL: &str = "Set parameters";
+/// Most names an unknown parameter error lists.
+pub const PARAM_NAMES_LISTED: usize = 12;
 
 /// Undo label of `set_pitch_correction`.
 pub const PITCH_CORRECTION_UNDO_LABEL: &str = "Set pitch correction";

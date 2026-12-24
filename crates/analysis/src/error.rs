@@ -20,6 +20,9 @@ pub enum AnalysisError {
     /// The FFT rejected its buffers.
     #[error("the spectrum could not be computed: {0}")]
     Fft(String),
+    /// A picture could not be written as PNG.
+    #[error("the picture could not be encoded: {0}")]
+    Picture(String),
     /// A file or folder could not be read or written.
     #[error("file access failed for {path}: {source}")]
     Io {

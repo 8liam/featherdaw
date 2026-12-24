@@ -107,7 +107,7 @@ fn path_error(path: &Path, reason: &'static str) -> ToolError {
 
 /// A reference or render to read: absolute, an audio extension, existing.
 /// It may be outside the library folders, since it is only analyzed.
-fn check_audio_file(path: &Path) -> Result<(), ToolError> {
+pub(super) fn check_audio_file(path: &Path) -> Result<(), ToolError> {
     crate::paths::check_absolute(path)?;
     let extension = path
         .extension()

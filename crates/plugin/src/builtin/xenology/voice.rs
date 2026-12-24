@@ -10,7 +10,9 @@ use super::params::*;
 use super::waves::WaveBank;
 use crate::NoteEvent;
 use crate::builtin::dsp::{note_index, synced_rate};
-use crate::builtin::instrument::{Adsr, Envelope, Filter, FilterState, Noise, hz, ratio};
+use crate::builtin::instrument::{
+    Adsr, Envelope, Filter, FilterState, Noise, VoiceExpression, hz, ratio,
+};
 
 /// SVF modes of the shared state-variable filter.
 const SVF_LOW: usize = 0;
@@ -369,6 +371,8 @@ pub(super) struct Voice {
     velocity: f64,
     detune: f64,
     pan: f64,
+    /// Only the bend is followed.
+    pub(super) expression: VoiceExpression,
     drift: [f64; PARTIALS],
     drift_step: [f64; PARTIALS],
     offset: [f64; PARTIALS],
@@ -389,6 +393,7 @@ impl Voice {
             velocity: 0.0,
             detune: 0.0,
             pan: 0.0,
+            expression: VoiceExpression::default(),
             drift: [0.0; PARTIALS],
             drift_step: [0.0; PARTIALS],
             offset: [0.0; PARTIALS],
@@ -435,6 +440,7 @@ impl Voice {
         let velocity_127 = (velocity * 127.0).round().max(1.0);
         let sounding = self.active();
         self.note = Some(note);
+        self.expression = VoiceExpression::default();
         self.velocity = velocity;
         self.detune = detune;
         self.pan = pan;
@@ -487,6 +493,7 @@ impl Voice {
     /// Moves to `key` over `frames` without retriggering.
     pub(super) fn glide_to(&mut self, key: f64, frames: f64, note: NoteEvent) {
         self.note = Some(note);
+        self.expression = VoiceExpression::default();
         if frames >= 1.0 {
             self.glide(self.key, key, frames);
         } else {
@@ -587,6 +594,7 @@ impl Voice {
                 + patch.tune
                 + self.detune
                 + tone.bend
+                + self.expression.bend()
                 + pitch_env * patch.pitch_depth
                 + lfo[0]
                 + mods[DEST_PITCH] * MOD_PITCH_RANGE

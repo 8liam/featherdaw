@@ -13,7 +13,7 @@ use super::params::SPECS;
 use super::patch::{EnvSpec, LoopMode, Patch};
 use super::voice::{Envelope, Voice};
 use crate::builtin::instrument::{
-    DEFAULT_RATE, Filter, defaults, matches_note, output, ratio, set,
+    DEFAULT_RATE, Filter, VoiceExpression, defaults, matches_note, output, ratio, set,
 };
 use crate::builtin::segments::{self, Segmented};
 use crate::config::CHANNELS;
@@ -152,6 +152,7 @@ impl Atlas {
                     position: region.offset as f64,
                     pitch,
                     target,
+                    expression: VoiceExpression::default(),
                     env: Envelope::start(env, self.rate),
                     filters: Default::default(),
                     gain: region.gain * f64::from(note.velocity.clamp(0.0, 1.0)),
@@ -173,6 +174,7 @@ impl Atlas {
                     voice.pitch = voice.target;
                 }
                 voice.note = Some(note);
+                voice.expression = VoiceExpression::default();
             }
         }
         self.last_key = Some(note.pitch());
@@ -268,7 +270,13 @@ impl Segmented for Atlas {
                 self.release_all(true);
             }
             EventKind::Param { id, value } => self.set_param(id, value),
-            EventKind::NoteExpression(_) => {}
+            EventKind::NoteExpression(ref event) => {
+                for voice in &mut self.voices {
+                    if !voice.env.released() && voice.note.is_some_and(|note| event.is_for(&note)) {
+                        voice.expression.apply(event);
+                    }
+                }
+            }
             EventKind::PitchBend { value, .. } => self.bend = f64::from(value.clamp(-1.0, 1.0)),
         }
     }
@@ -314,6 +322,7 @@ impl Segmented for Atlas {
             let base = sample.rate() / self.rate;
             let center = f64::from(region.keycenter);
             let cents = region.tune + layer(l, L_TUNE);
+            let bend = bend + voice.expression.bend();
             let step_for = |pitch: f64| {
                 base * ratio(((pitch + bend - center) * region.keytrack + cents) / CENTS)
             };

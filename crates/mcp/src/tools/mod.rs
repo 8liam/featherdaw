@@ -9,6 +9,7 @@ mod compose;
 mod edit;
 mod files;
 mod library;
+mod listen;
 mod live;
 mod locate;
 mod midi;
@@ -24,6 +25,7 @@ mod render_report;
 mod variant;
 mod vocal;
 
+pub use listen::image_paths;
 pub use registry::{
     Effect, ToolEntry, ToolRegistry, ToolResult, empty_schema, object_schema, parse, schema_of,
 };
@@ -43,6 +45,7 @@ pub fn all_tools() -> ToolRegistry {
     bulk::register(&mut registry);
     render::register(&mut registry);
     render_report::register(&mut registry);
+    listen::register(&mut registry);
     audio::register(&mut registry);
     chop::register(&mut registry);
     pitch::register(&mut registry);

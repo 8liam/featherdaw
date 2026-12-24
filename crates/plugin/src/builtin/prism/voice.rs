@@ -1,6 +1,7 @@
 //! One Prism voice: three wavetable oscillators with unison, sub, noise,
 //! two filters, envelopes and per-voice modulation.
 
+use super::super::instrument::VoiceExpression;
 use super::config::*;
 use super::envelope::{Envelope, Shape, bend};
 use super::filter::{Buses, FilterBlock, FilterMods, Filters};
@@ -52,6 +53,8 @@ pub(super) struct Voice {
     /// Smoothed output of each LFO.
     lfo_smooth: [f64; LFOS],
     phases: [[f64; MAX_UNISON]; OSCILLATORS],
+    /// Only the bend is followed.
+    pub(super) expression: VoiceExpression,
     sub_phase: f64,
     noise: Noise,
     noise_low: f64,
@@ -71,6 +74,7 @@ impl Default for Voice {
     fn default() -> Self {
         Self {
             note: None,
+            expression: VoiceExpression::default(),
             age: 0,
             amp: Envelope::default(),
             envs: [Envelope::default(); ENVELOPES - 1],
@@ -136,6 +140,7 @@ impl Voice {
     ) {
         let seed = age.wrapping_mul(0x2545_f491) as i64;
         self.note = Some(note);
+        self.expression = VoiceExpression::default();
         self.age = age;
         self.velocity = f64::from(note.velocity.clamp(0.0, 1.0));
         self.random = hash(seed);
@@ -184,6 +189,7 @@ impl Voice {
     /// Moves a sounding mono voice to `key`, sliding when `glide`.
     pub(super) fn retarget(&mut self, note: NoteEvent, glide: bool, retrigger: bool) {
         self.note = Some(note);
+        self.expression = VoiceExpression::default();
         self.target = note.pitch();
         if !glide {
             self.key = self.target;
@@ -380,7 +386,7 @@ impl Voice {
         }
         let rate = patch.rate;
         let len = left.len();
-        let bend = shared.bend;
+        let bend = shared.bend + self.expression.bend();
         let dests = self.destinations(patch, shared, len);
         // The pitch envelope moves the oscillators and sub once per control
         // block, read at the block's middle. Off, it adds nothing at all.

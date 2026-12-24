@@ -3,7 +3,7 @@
 use super::config::{MIN_STAGE_SECONDS, RELEASE_FLOOR, SILENT_LEVEL};
 use super::patch::{EnvSpec, LoopMode, Region, SampleData};
 use crate::NoteEvent;
-use crate::builtin::instrument::FilterState;
+use crate::builtin::instrument::{FilterState, VoiceExpression};
 
 /// Distance to the sustain level at which the decay stage ends.
 const DECAY_DONE: f64 = 1.0e-4;
@@ -124,6 +124,8 @@ pub(super) struct Voice {
     /// Current and target pitch in keys, gliding from one to the other.
     pub pitch: f64,
     pub target: f64,
+    /// Only the bend is followed.
+    pub expression: VoiceExpression,
     pub env: Envelope,
     pub filters: [FilterState; 2],
     /// Velocity and region gain, before layer volume and pan.

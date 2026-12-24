@@ -5,6 +5,7 @@ use studio_core::{AutomationTarget, ControllerKind, MixerTrackIndex, ProcessorKe
 use studio_plugin::builtin::COMPRESSOR_ID;
 
 use crate::config::genre_mode::CENTER_NAME_PREFIXES;
+use crate::config::{BASS_NAME, BASS_NAME_PREFIXES, KICK_NAME_PREFIXES};
 use crate::config::{MASKING_BAND_SHARE, low_cut};
 use crate::types::{Band, MaskingHint, SoundClass};
 
@@ -41,13 +42,29 @@ pub(super) fn spread(class: SoundClass) -> bool {
 /// Whether a name marks a part rap mixes keep centered: a word of it starts
 /// with kick, snare, clap, snap, 808, bass, vocal or vox.
 pub(super) fn centered_by_name(name: &str) -> bool {
+    named(name, &CENTER_NAME_PREFIXES)
+}
+
+/// Whether a word of `name` starts with one of `prefixes`.
+fn named(name: &str, prefixes: &[&str]) -> bool {
+    words(name).any(|word| prefixes.iter().any(|prefix| word.starts_with(prefix)))
+}
+
+fn words(name: &str) -> impl Iterator<Item = String> + '_ {
     name.split(|c: char| !c.is_ascii_alphanumeric())
         .map(str::to_ascii_lowercase)
-        .any(|word| {
-            CENTER_NAME_PREFIXES
-                .iter()
-                .any(|prefix| word.starts_with(prefix))
-        })
+}
+
+/// Kick or bass, when a name says so. The sound alone is a poor judge here:
+/// a distorted 808 reads as tonal and would lose its lows to a low cut.
+pub fn low_end_by_name(name: &str) -> Option<SoundClass> {
+    if named(name, &BASS_NAME_PREFIXES) || words(name).any(|word| word == BASS_NAME) {
+        Some(SoundClass::Bass)
+    } else if named(name, &KICK_NAME_PREFIXES) {
+        Some(SoundClass::Kick)
+    } else {
+        None
+    }
 }
 
 /// `target` and the inserts it routes through on the way to master.
@@ -230,6 +247,17 @@ mod tests {
         }
         for name in ["Hat", "Rim", "Bell Lead", "Pad", "Subtle FX"] {
             assert!(!centered_by_name(name), "{name}");
+        }
+    }
+
+    #[test]
+    fn names_tell_the_low_end() {
+        for name in ["808", "Sub bass", "808 kick layer", "Reese"] {
+            assert_eq!(low_end_by_name(name), Some(SoundClass::Bass), "{name}");
+        }
+        assert_eq!(low_end_by_name("Kick 2"), Some(SoundClass::Kick));
+        for name in ["Lead", "Subtle pad", "Insert 4"] {
+            assert_eq!(low_end_by_name(name), None, "{name}");
         }
     }
 

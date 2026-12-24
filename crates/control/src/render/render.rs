@@ -20,6 +20,7 @@ use studio_plugin::config::MIN_SAMPLE_RATE;
 use studio_plugin::{ProcessSetup, Registry};
 use studio_project::{ProcessorHost, compile_offline_hosted};
 
+use super::isolate::isolate_track;
 use super::types::{Consolidation, RenderOptions, RenderSettings, StemJob, StemSettings};
 use crate::command::{Command, PatternClipSpec};
 use crate::config::{
@@ -57,9 +58,7 @@ pub fn extension_of(format: AudioFormatSpec) -> &'static str {
 }
 
 fn check_options(options: &RenderOptions) -> Result<(), Invalid> {
-    if !(MIN_SAMPLE_RATE..=RENDER_SAMPLE_RATE_MAX).contains(&options.sample_rate) {
-        return Err(Invalid::SampleRate(options.sample_rate));
-    }
+    check_sample_rate(options.sample_rate)?;
     if options.bit_depth == BitDepthSpec::Float32 && options.format != AudioFormatSpec::Wav {
         return Err(Invalid::FloatDepth(options.format));
     }
@@ -67,6 +66,14 @@ fn check_options(options: &RenderOptions) -> Result<(), Invalid> {
         return Err(Invalid::OggQuality(options.ogg_quality));
     }
     check_level(options.level)
+}
+
+pub(super) fn check_sample_rate(sample_rate: u32) -> Result<(), Invalid> {
+    if (MIN_SAMPLE_RATE..=RENDER_SAMPLE_RATE_MAX).contains(&sample_rate) {
+        Ok(())
+    } else {
+        Err(Invalid::SampleRate(sample_rate))
+    }
 }
 
 fn check_level(level: LevelMode) -> Result<(), Invalid> {
@@ -403,15 +410,6 @@ fn file_safe(name: &str) -> String {
         .to_owned()
 }
 
-/// A copy of `project` where only `track` is soloed.
-pub(super) fn solo_copy(project: &Project, track: MixerTrackIndex) -> Project {
-    let mut copy = project.clone();
-    for (index, strip) in copy.mixer.tracks.iter_mut().enumerate() {
-        strip.solo = index == usize::from(track.0);
-    }
-    copy
-}
-
 /// The files of a stem render: the master mix first, then every track
 /// from `stem_tracks` soloed, each with the project copy to render.
 pub fn plan_stems(project: &Project, settings: &StemSettings) -> Vec<StemJob> {
@@ -436,7 +434,7 @@ pub fn plan_stems(project: &Project, settings: &StemSettings) -> Vec<StemJob> {
             track: index,
             path: file(&format!("{:02} {}", index.0, file_safe(&name))),
             name,
-            project: solo_copy(project, index),
+            project: isolate_track(project, index),
         });
     }
     jobs
@@ -469,7 +467,7 @@ pub fn check_stems(
 }
 
 /// Renders the master mix and one file per mixer track (FL's "split mixer
-/// tracks"). Each track file is the track soloed through the master, so on
+/// tracks"). Each track file is the track alone through the master, so on
 /// a song with flat routing and no master effects the track files sum to
 /// the master file. Master effects that are not linear (a limiter, a
 /// compressor) break the sum. A level setting is worked out on the master

@@ -7634,6 +7634,7 @@ version = "0.1.0-alpha.10"
 dependencies = [
  "blake3",
  "hound",
+ "png",
  "realfft",
  "schemars",
  "serde",
@@ -7816,6 +7817,7 @@ dependencies = [
 name = "studio-mcp"
 version = "0.1.0-alpha.10"
 dependencies = [
+ "base64 0.23.1",
  "hound",
  "rmcp",
  "schemars",
@@ -7825,6 +7827,7 @@ dependencies = [
  "studio-compose",
  "studio-control",
  "studio-core",
+ "studio-engine",
  "studio-hosting",
  "studio-library",
  "studio-media",

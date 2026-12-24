@@ -1,11 +1,13 @@
 //! Per-note expression changes one voice of the instruments that follow it.
 
 use super::probe::{RATE, frames, instance, on, render};
-use super::{FILAMENT_ID, FM_ID, SYNTH_ID, WAVETABLE_ID};
+use super::{FILAMENT_ID, FM_ID, PRISM_ID, SYNTH_ID, WAVETABLE_ID, XENOLOGY_ID};
 use crate::{Event, EventKind, ExpressionKind, NoteExpressionEvent, TransportInfo};
 
 /// The instruments that follow per-note expression.
 const EXPRESSIVE: [&str; 4] = [WAVETABLE_ID, SYNTH_ID, FM_ID, FILAMENT_ID];
+/// The instruments that follow the bend of a note and nothing else.
+const BENDING: [&str; 2] = [PRISM_ID, XENOLOGY_ID];
 /// The two keys played together, a fifth apart, and their pitches.
 const LOW: (u8, f64) = (60, 261.63);
 const HIGH: (u8, f64) = (67, 392.0);
@@ -55,7 +57,7 @@ fn level(samples: &[f32], hz: f64) -> f64 {
 fn a_bend_moves_its_own_voice_only() {
     let semitone = 2.0_f64.powf(1.0 / 12.0);
     let window = frames(0.1)..frames(0.4);
-    for id in EXPRESSIVE {
+    for id in EXPRESSIVE.into_iter().chain(BENDING) {
         let plain = chord(id, &[]);
         let bent = chord(id, &[express(LOW.0, 10, ExpressionKind::Bend, 1.0)]);
         let levels = |audio: &[f32]| {
@@ -73,9 +75,21 @@ fn a_bend_moves_its_own_voice_only() {
 
 #[test]
 fn neutral_expression_changes_no_sample() {
+    let neutral = ExpressionKind::ALL.map(|kind| express(LOW.0, 10, kind, kind.neutral()));
+    // Prism and Xenology work in control blocks that any event cuts short, so
+    // they are compared with a run that has an idle event at the same frame.
+    let idle = Event {
+        offset: 10,
+        kind: EventKind::PitchBend {
+            channel: 0,
+            value: 0.0,
+        },
+    };
     for id in EXPRESSIVE {
-        let neutral = ExpressionKind::ALL.map(|kind| express(LOW.0, 10, kind, kind.neutral()));
         assert_eq!(chord(id, &[]), chord(id, &neutral), "{id}");
+    }
+    for id in BENDING {
+        assert_eq!(chord(id, &[idle]), chord(id, &neutral), "{id}");
     }
 }
 

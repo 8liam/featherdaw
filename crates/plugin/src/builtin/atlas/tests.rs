@@ -8,8 +8,8 @@ use super::patch::LoopMode;
 use super::sfz::{parse, parse_key};
 use super::{AtlasPatch, AtlasState, check_atlas_patch, sf2, sf2_presets};
 use crate::{
-    Event, EventKind, NoteEvent, ParamId, ProcessBlock, ProcessSetup, Processor, ProcessorConfig,
-    ProcessorId, ProcessorInstance, Registry,
+    Event, EventKind, ExpressionKind, NoteEvent, NoteExpressionEvent, ParamId, ProcessBlock,
+    ProcessSetup, Processor, ProcessorConfig, ProcessorId, ProcessorInstance, Registry,
 };
 
 const RATE: u32 = 48_000;
@@ -564,6 +564,34 @@ fn builtin_pitch_follows_the_key() {
         (rising as f64 - expected).abs() < expected * 0.03,
         "{rising} rising crossings, expected about {expected}"
     );
+}
+
+#[test]
+fn a_note_bend_moves_the_pitch() {
+    let mut instance = atlas(AtlasPatch::Builtin {
+        name: "Round Bass".to_owned(),
+    });
+    let bend = Event {
+        offset: 1,
+        kind: EventKind::NoteExpression(NoteExpressionEvent {
+            key: 57,
+            channel: 0,
+            note_id: None,
+            kind: ExpressionKind::Bend,
+            value: 12.0,
+        }),
+    };
+    let mut rising = |events: &[Event]| {
+        instance.processor.reset();
+        render(&mut instance, RATE as usize, events)
+            .windows(2)
+            .skip(RATE as usize / 4)
+            .filter(|pair| pair[0] <= 0.0 && pair[1] > 0.0)
+            .count() as f64
+    };
+    let plain = rising(&[on(0, 57, 1.0)]);
+    let bent = rising(&[on(0, 57, 1.0), bend]);
+    assert!((bent / plain - 2.0).abs() < 0.06, "{plain} {bent}");
 }
 
 #[test]

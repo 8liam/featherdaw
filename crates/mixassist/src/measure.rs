@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use studio_analysis::features::integrated_loudness_channels;
-use studio_control::{BitDepthSpec, RenderOptions, RenderSettings, render_wav};
+use studio_control::{BitDepthSpec, RenderOptions, RenderSettings, isolate_track, render_wav};
 use studio_core::{MixerTrackIndex, Project};
 use studio_plugin::Registry;
 
@@ -129,15 +129,22 @@ pub(crate) enum Listen {
 /// off and the master fader at `MEASURE_MASTER_GAIN`, so nothing clamps.
 /// Returns the gain in dB to add back to measured levels.
 pub(crate) fn measurement_copy(project: &Project, listen: Listen) -> (Project, f32) {
-    let mut copy = project.clone();
-    for (index, track) in copy.mixer.tracks.iter_mut().enumerate() {
-        if index == usize::from(MixerTrackIndex::MASTER.0) {
-            track.volume = MEASURE_MASTER_GAIN;
-            for slot in &mut track.effects {
-                slot.enabled = false;
+    let mut copy = match listen {
+        Listen::Solo(track) => isolate_track(project, track),
+        Listen::Mix => {
+            let mut copy = project.clone();
+            for track in &mut copy.mixer.tracks {
+                track.solo = false;
             }
+            copy
         }
-        track.solo = matches!(listen, Listen::Solo(solo) if usize::from(solo.0) == index);
+    };
+    let master = usize::from(MixerTrackIndex::MASTER.0);
+    if let Some(master) = copy.mixer.tracks.get_mut(master) {
+        master.volume = MEASURE_MASTER_GAIN;
+        for slot in &mut master.effects {
+            slot.enabled = false;
+        }
     }
     (copy, -to_db(MEASURE_MASTER_GAIN))
 }

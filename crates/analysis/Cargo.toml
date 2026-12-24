@@ -11,6 +11,7 @@ studio-core.workspace = true
 studio-media.workspace = true
 studio-utils.workspace = true
 blake3.workspace = true
+png.workspace = true
 realfft.workspace = true
 schemars.workspace = true
 serde.workspace = true
