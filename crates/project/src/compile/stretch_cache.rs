@@ -7,6 +7,7 @@ use std::hash::{DefaultHasher, Hasher as _};
 use std::sync::{Arc, LazyLock, Mutex, PoisonError, Weak};
 
 use studio_core::{STRETCH_UNITY_PPM, SampleBuffer, SampleId};
+use studio_utils::parallel;
 
 use crate::config::STRETCH_CACHE_IDLE_ENTRIES;
 
@@ -115,6 +116,13 @@ impl PendingStretch {
     pub fn run(self) -> Arc<SampleBuffer> {
         stretched(self.sample, &self.buffer, self.ratio_ppm, self.reverse)
     }
+}
+
+/// Runs every stretch, several at once. Hold the results as for `run`.
+pub fn run_stretches(pending: &[PendingStretch]) -> Vec<Arc<SampleBuffer>> {
+    parallel::map(pending, parallel::all_cores(), |stretch| {
+        stretch.clone().run()
+    })
 }
 
 /// The buffer `stretched` would make, when the cache does not hold it.

@@ -12,7 +12,7 @@ use studio_engine::{StreamFault, StreamSignals};
 use studio_plugin::chain::CableEnds;
 use studio_plugin::config::MIN_SAMPLE_RATE;
 use studio_plugin::{ParamId, ProcessSetup, Registry};
-use studio_project::{PendingStretch, ProcessorHost};
+use studio_project::{ProcessorHost, run_stretches};
 
 use super::config::{
     ACTIVE_POLL_INTERVAL, DEFAULT_SAMPLE_RATE, DROP_WARNING_INTERVAL, IDLE_POLL_INTERVAL,
@@ -550,7 +550,7 @@ impl EngineBridge {
         }
         let work = cx
             .background_executor()
-            .spawn(async move { pending.into_iter().map(PendingStretch::run).collect() });
+            .spawn(async move { run_stretches(&pending) });
         self.stretching = Some(cx.spawn(async move |this, cx| {
             let stretched = work.await;
             let _ = this.update(cx, |bridge, _| {

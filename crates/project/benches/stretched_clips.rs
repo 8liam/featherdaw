@@ -16,7 +16,7 @@ use studio_core::{
     AudioClipParams, Bpm, Channel, ChannelField, ChannelKind, Clip, ClipStretch, Edit, Project,
     RenderSong, SampleBuffer, SamplePool, SampleRef, Tick, apply,
 };
-use studio_project::{ProcessorSlots, compile_song, pending_stretches};
+use studio_project::{ProcessorSlots, compile_song, pending_stretches, run_stretches};
 
 const RATE: u32 = 48_000;
 const SONG_BPM: f64 = 128.0;
@@ -113,10 +113,7 @@ fn main() {
         let (mut project, pool) = project(loops);
         // The bridge does this off the UI thread when it has anything to do.
         let start = Instant::now();
-        let stretched: Vec<_> = pending_stretches(&project, &pool)
-            .into_iter()
-            .map(studio_project::PendingStretch::run)
-            .collect();
+        let stretched = run_stretches(&pending_stretches(&project, &pool));
         // As in the app, the engine plays one song until the next replaces it.
         let mut playing: RenderSong = compile_song(&project, &pool, &slots);
         let first = start.elapsed();

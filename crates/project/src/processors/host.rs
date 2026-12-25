@@ -14,7 +14,7 @@ use studio_plugin::{
 };
 
 use super::types::{Carried, Live, ProcessorHost, ProcessorSlots};
-use crate::compile::compile_song;
+use crate::compile::{compile_song, pending_stretches, run_stretches};
 
 impl ProcessorHost {
     /// A host with no instances. `setup` is the engine's rate and block size.
@@ -490,7 +490,10 @@ pub fn compile_offline_hosted(
         }
     }
     host.confirm_delivered();
-    (compile_song(project, pool, host.slots()), commands, host)
+    let stretched = run_stretches(&pending_stretches(project, pool));
+    let song = compile_song(project, pool, host.slots());
+    drop(stretched);
+    (song, commands, host)
 }
 
 /// Sends every parameter whose value differs from what the engine has.

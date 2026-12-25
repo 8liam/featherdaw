@@ -1,10 +1,9 @@
 //! Decoding several files at once.
 
 use std::path::Path;
-use std::sync::Mutex;
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 use studio_core::SampleBuffer;
+use studio_utils::parallel;
 
 use super::decoder::decode_file;
 use crate::error::MediaError;
@@ -15,43 +14,9 @@ pub fn decode_files(
     paths: &[&Path],
     target_sample_rate: u32,
 ) -> Vec<Result<SampleBuffer, MediaError>> {
-    let workers = std::thread::available_parallelism()
-        .map_or(1, std::num::NonZero::get)
-        .min(paths.len());
-    if workers <= 1 {
-        return paths
-            .iter()
-            .map(|path| decode_file(path, target_sample_rate))
-            .collect();
-    }
-    let next = AtomicUsize::new(0);
-    let results: Mutex<Vec<Option<Result<SampleBuffer, MediaError>>>> =
-        Mutex::new(std::iter::repeat_with(|| None).take(paths.len()).collect());
-    std::thread::scope(|scope| {
-        for _ in 0..workers {
-            scope.spawn(|| {
-                loop {
-                    let index = next.fetch_add(1, Ordering::Relaxed);
-                    let Some(path) = paths.get(index) else {
-                        break;
-                    };
-                    let decoded = decode_file(path, target_sample_rate);
-                    results
-                        .lock()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner)[index] = Some(decoded);
-                }
-            });
-        }
-    });
-    results
-        .into_inner()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .into_iter()
-        .zip(paths)
-        // Every index was taken by a worker, and a worker that panics
-        // takes the scope down with it, so each slot is filled.
-        .map(|(result, path)| result.unwrap_or_else(|| decode_file(path, target_sample_rate)))
-        .collect()
+    parallel::map(paths, parallel::all_cores(), |path| {
+        decode_file(path, target_sample_rate)
+    })
 }
 
 #[cfg(test)]

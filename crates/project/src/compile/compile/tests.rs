@@ -6,8 +6,8 @@ use studio_core::{
 };
 
 use super::*;
-use crate::PendingStretch;
 use crate::config::STRETCH_CACHE_IDLE_ENTRIES;
+use crate::run_stretches;
 
 fn note(id: u64, tick: u64, muted: bool) -> Note {
     Note {
@@ -960,7 +960,7 @@ fn pending_stretches_warm_the_cache_for_the_next_compile() {
     let (project, pool) = fitted_clip(SampleId(9_001), 1);
     let pending = pending_stretches(&project, &pool);
     assert_eq!(pending.len(), 1, "the fitted clip needs one buffer");
-    let stretched: Vec<_> = pending.into_iter().map(PendingStretch::run).collect();
+    let stretched = run_stretches(&pending);
     assert!(pending_stretches(&project, &pool).is_empty());
     let first = compile_song(&project, &pool, &ProcessorSlots::default());
     let again = compile_song(&project, &pool, &ProcessorSlots::default());
@@ -991,7 +991,7 @@ fn an_edit_reuses_every_stretched_buffer_of_a_big_song() {
 
     let pending = pending_stretches(&project, &pool);
     assert_eq!(pending.len(), count, "all of them can be made in advance");
-    let stretched: Vec<_> = pending.into_iter().map(PendingStretch::run).collect();
+    let stretched = run_stretches(&pending);
     let mut song = compile_song(&project, &pool, &ProcessorSlots::default());
     drop(stretched);
     let source = pool.get(SampleId(9_002)).unwrap();
@@ -1032,7 +1032,7 @@ fn fit_tempo_ui_timing() {
     let pending = pending_stretches(&project, &pool);
     let list = ms(started);
     let started = std::time::Instant::now();
-    let stretched: Vec<_> = pending.into_iter().map(PendingStretch::run).collect();
+    let stretched = run_stretches(&pending);
     let background = ms(started);
     let started = std::time::Instant::now();
     std::hint::black_box(compile_song(&project, &pool, &ProcessorSlots::default()));
