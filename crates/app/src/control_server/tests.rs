@@ -752,7 +752,9 @@ fn connections_over_the_cap_are_closed() {
         .map(|_| UnixStream::connect(&server.path).unwrap())
         .collect();
     let extra = UnixStream::connect(&server.path).unwrap();
-    extra.set_read_timeout(Some(DEADLINE)).unwrap();
+    // macOS refuses this with EINVAL when the server has already closed its
+    // end. The read below then returns at once, so no timeout is needed.
+    let _ = extra.set_read_timeout(Some(DEADLINE));
     let mut line = String::new();
     let read = BufReader::new(&extra).read_line(&mut line).unwrap();
     assert_eq!(read, 0, "the extra connection got {line:?}");
@@ -762,7 +764,8 @@ fn connections_over_the_cap_are_closed() {
     let started = Instant::now();
     loop {
         let stream = UnixStream::connect(&server.path).unwrap();
-        stream.set_read_timeout(Some(DEADLINE)).unwrap();
+        // Fails on macOS when the server has already closed its end, as above.
+        let _ = stream.set_read_timeout(Some(DEADLINE));
         let mut writer = stream.try_clone().unwrap();
         let hello = request(
             1,
