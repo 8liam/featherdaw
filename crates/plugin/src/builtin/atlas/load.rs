@@ -53,6 +53,10 @@ fn read(path: &Path) -> Result<Vec<u8>, String> {
     fs::read(path).map_err(|e| format!("{}: {e}", path.display()))
 }
 
+fn open(path: &Path) -> Result<fs::File, String> {
+    fs::File::open(path).map_err(|e| format!("{}: {e}", path.display()))
+}
+
 fn is_sfz(path: &Path) -> bool {
     path.extension()
         .and_then(|ext| ext.to_str())
@@ -75,9 +79,7 @@ pub(super) fn check(patch: &AtlasPatch) -> Result<(), PluginError> {
         AtlasPatch::File { path, preset } => (path, *preset),
     };
     if is_sf2(path) {
-        let count = sf2::preset_names(&read(path).map_err(failed)?)
-            .map_err(failed)?
-            .len();
+        let count = sf2_presets(path)?.len();
         if usize::from(preset) >= count {
             return Err(failed(format!(
                 "preset {preset} does not exist; the SoundFont has {count}"
@@ -125,7 +127,7 @@ pub(super) fn load(patch: &AtlasPatch) -> Result<Arc<Patch>, PluginError> {
 
 fn load_file(path: &Path, preset: u16) -> Result<Patch, String> {
     if is_sf2(path) {
-        return sf2::load(&read(path)?, usize::from(preset));
+        return sf2::load(&mut open(path)?, usize::from(preset));
     }
     if !is_sfz(path) {
         return Err(format!("{}: not an .sfz or .sf2 file", path.display()));
@@ -182,6 +184,5 @@ pub fn sfz_sample_files(path: &Path) -> Result<Vec<PathBuf>, PluginError> {
 
 /// Preset names of the SF2 file at `path`, in file order.
 pub fn sf2_presets(path: &Path) -> Result<Vec<String>, PluginError> {
-    let bytes = fs::read(path).map_err(|e| failed(format!("{}: {e}", path.display())))?;
-    sf2::preset_names(&bytes).map_err(failed)
+    sf2::preset_names(&mut open(path).map_err(failed)?).map_err(failed)
 }

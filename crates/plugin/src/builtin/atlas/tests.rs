@@ -1,3 +1,4 @@
+use std::io::{Cursor, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
@@ -6,7 +7,7 @@ use assert_no_alloc::assert_no_alloc;
 use super::config::*;
 use super::patch::LoopMode;
 use super::sfz::{parse, parse_key};
-use super::{AtlasPatch, AtlasState, check_atlas_patch, sf2, sf2_presets};
+use super::{AtlasPatch, AtlasState, check_atlas_patch, load, sf2, sf2_presets};
 use crate::{
     Event, EventKind, ExpressionKind, NoteEvent, NoteExpressionEvent, ParamId, ProcessBlock,
     ProcessSetup, Processor, ProcessorConfig, ProcessorId, ProcessorInstance, Registry,
@@ -287,6 +288,12 @@ fn sfz_defines_comments_and_release_triggers() {
 
 /// A minimal SoundFont: one preset, one instrument, two zones on two samples.
 fn tiny_sf2() -> Vec<u8> {
+    sf2_with(1_000, 0)
+}
+
+/// `tiny_sf2` with samples of `frames`, and `unused` bytes of audio that no
+/// preset plays.
+fn sf2_with(frames: u32, unused: usize) -> Vec<u8> {
     fn chunk(id: &[u8], body: &[u8]) -> Vec<u8> {
         let mut out = id.to_vec();
         out.extend_from_slice(&(body.len() as u32).to_le_bytes());
@@ -317,11 +324,12 @@ fn tiny_sf2() -> Vec<u8> {
     // followed by 46 zero frames as the format asks.
     let mut smpl = Vec::new();
     for level in [16_384i16, -16_384] {
-        for _ in 0..1_000 {
+        for _ in 0..frames {
             smpl.extend_from_slice(&level.to_le_bytes());
         }
         smpl.extend_from_slice(&[0; 92]);
     }
+    smpl.resize(smpl.len() + unused, 1);
     let mut phdr = Vec::new();
     for (preset_name, bag) in [("Test Keys", 0u16), ("EOP", 1)] {
         phdr.extend_from_slice(&name(preset_name));
@@ -356,11 +364,11 @@ fn tiny_sf2() -> Vec<u8> {
     let mut shdr = Vec::new();
     for (sample_name, start, rate, pitch) in [
         ("A", 0u32, RATE, 60u8),
-        ("B", 1_046, RATE, 72),
+        ("B", frames + 46, RATE, 72),
         ("EOS", 0, 0, 0),
     ] {
         shdr.extend_from_slice(&name(sample_name));
-        let end = if rate == 0 { 0 } else { start + 1_000 };
+        let end = if rate == 0 { 0 } else { start + frames };
         for value in [start, end, start + 100, start + 900, rate] {
             shdr.extend_from_slice(&value.to_le_bytes());
         }
@@ -391,9 +399,9 @@ fn tiny_sf2() -> Vec<u8> {
 
 #[test]
 fn sf2_preset_becomes_regions() {
-    let bytes = tiny_sf2();
-    assert_eq!(sf2::preset_names(&bytes).expect("names"), ["Test Keys"]);
-    let patch = sf2::load(&bytes, 0).expect("loads");
+    let mut font = Cursor::new(tiny_sf2());
+    assert_eq!(sf2::preset_names(&mut font).expect("names"), ["Test Keys"]);
+    let patch = sf2::load(&mut font, 0).expect("loads");
     assert_eq!(patch.samples.len(), 2);
     assert_eq!(patch.regions.len(), 2);
     let low = &patch.regions[0];
@@ -405,8 +413,77 @@ fn sf2_preset_becomes_regions() {
     assert_eq!((high.loop_start, high.loop_end), (100, 900));
     assert!((high.tune - 200.0).abs() < 1e-9);
     assert_eq!(patch.samples[1].len(), 1_000);
-    assert!(sf2::load(&bytes, 1).is_err());
-    assert!(sf2::load(b"RIFF\0\0\0\0WAVE", 0).is_err());
+    assert!(sf2::load(&mut font, 1).is_err());
+    for broken in [&b""[..], b"RIFF", b"RIFF\0\0\0\0WAVE", b"RIFF\0\0\0\0sfbk"] {
+        assert!(sf2::load(&mut Cursor::new(broken), 0).is_err());
+    }
+}
+
+/// Counts the bytes read from a file in memory.
+struct Counted {
+    file: Cursor<Vec<u8>>,
+    read: usize,
+}
+
+impl Read for Counted {
+    fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+        let count = self.file.read(buffer)?;
+        self.read += count;
+        Ok(count)
+    }
+}
+
+impl Seek for Counted {
+    fn seek(&mut self, to: SeekFrom) -> std::io::Result<u64> {
+        self.file.seek(to)
+    }
+}
+
+#[test]
+fn sf2_audio_the_preset_does_not_play_is_not_read() {
+    let small = sf2::load(&mut Cursor::new(tiny_sf2()), 0).expect("loads");
+    let mut font = Counted {
+        file: Cursor::new(sf2_with(1_000, 4 << 20)),
+        read: 0,
+    };
+    assert_eq!(sf2::preset_names(&mut font).expect("names"), ["Test Keys"]);
+    let large = sf2::load(&mut font, 0).expect("loads");
+    assert!(font.read < 8_192, "read {} bytes", font.read);
+    assert_eq!(large.regions.len(), small.regions.len());
+    assert_eq!(large.samples.len(), small.samples.len());
+    for (large, small) in large.samples.iter().zip(&small.samples) {
+        assert_eq!(large.len(), small.len());
+        assert!((0..small.len()).all(|frame| large.frame(frame) == small.frame(frame)));
+    }
+}
+
+/// Prints how long picking a preset of a 140 MB SoundFont takes: the check,
+/// then the load. The preset holds 1.6 MB, about twice the average of a
+/// General MIDI bank of that size.
+#[test]
+#[ignore = "prints timings"]
+fn sf2_timing() {
+    let path = folder("sf2-timing").join("large.sf2");
+    std::fs::write(&path, sf2_with(400_000, 140 << 20)).expect("write sf2");
+    let ms = |started: Instant| started.elapsed().as_secs_f64() * 1e3;
+    for _ in 0..5 {
+        let started = Instant::now();
+        // What it was: the whole file in memory, twice.
+        let mut whole = Cursor::new(std::fs::read(&path).expect("reads"));
+        sf2::preset_names(&mut whole).expect("names");
+        let mut whole = Cursor::new(std::fs::read(&path).expect("reads"));
+        sf2::load(&mut whole, 0).expect("loads");
+        let before = ms(started);
+        drop(whole);
+        let started = Instant::now();
+        check_atlas_patch(&file(&path)).expect("a preset");
+        load::load(&file(&path)).expect("loads");
+        println!(
+            "whole file {before:.2} ms, headers and samples {:.3} ms",
+            ms(started)
+        );
+    }
+    std::fs::remove_file(&path).expect("removes");
 }
 
 #[test]
