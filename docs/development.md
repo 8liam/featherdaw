@@ -90,6 +90,14 @@ cargo test -p featherdaw --release frame_bench -- --ignored --nocapture
 
 `frame_ms` is root render to the end of paint, the span `--debug-overlay` reports. `tick_ms` is all UI thread work of one 16 ms tick. Nothing is presented to a GPU. Set `FRAME_BENCH_PHASE=play` to run one phase, for example under `/usr/bin/time -l` to count its instructions.
 
+While you are still changing code, time tests and benchmarks with the `quick` profile. It is optimised like `release` but skips cross-crate optimisation and splits each crate into parts, so rebuilding after an edit takes about a third of the time:
+
+```sh
+cargo test -p studio-plugin --profile quick
+```
+
+Take the final numbers, and anything you quote in a pull request, with `--release`. That is what ships.
+
 ## Window captures
 
 `window_shot` draws the whole main window to a PNG without opening one, so a layout change can be looked over before and after. It loads a demo song with the playlist, browser, channel rack and piano roll open:

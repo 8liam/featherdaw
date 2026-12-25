@@ -104,3 +104,10 @@ opt-level = 2 # dependencies optimized so audio and gpui run usable in debug
 [profile.release]
 lto = "thin"
 codegen-units = 1
+
+# Close to release speed, but rebuilds in about a third of the time.
+# Shipped builds use release.
+[profile.quick]
+inherits = "release"
+lto = false
+codegen-units = 16
