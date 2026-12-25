@@ -20,7 +20,8 @@
 //! Everything is allocated in `allocate`; `tick` only reads and writes
 //! buffers.
 
-use std::sync::Arc;
+use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use realfft::num_complex::Complex;
 use realfft::{ComplexToReal, RealFftPlanner, RealToComplex};
@@ -32,6 +33,39 @@ use super::config::{
     FORMANT_UNITY, FORMANT_VOICED_CEPSTRUM, PI,
 };
 use crate::config::CHANNELS;
+
+/// The transforms and window of one frame size. They only depend on the size,
+/// so every warp of that size shares them.
+struct Plan {
+    forward: Arc<dyn RealToComplex<f32>>,
+    inverse: Arc<dyn ComplexToReal<f32>>,
+    window: Vec<f32>,
+}
+
+impl Plan {
+    fn new(size: usize) -> Self {
+        let mut planner = RealFftPlanner::<f32>::new();
+        Self {
+            forward: planner.plan_fft_forward(size),
+            inverse: planner.plan_fft_inverse(size),
+            window: (0..size)
+                .map(|index| (0.5 - 0.5 * (2.0 * PI * index as f64 / size as f64).cos()) as f32)
+                .collect(),
+        }
+    }
+
+    /// The plan for `size`, made on first use and kept, since sizes are the
+    /// few powers of two that sample rates ask for. Locks and allocates.
+    fn shared(size: usize) -> Arc<Self> {
+        static PLANS: Mutex<BTreeMap<usize, Arc<Plan>>> = Mutex::new(BTreeMap::new());
+        let mut plans = PLANS.lock().unwrap_or_else(PoisonError::into_inner);
+        Arc::clone(
+            plans
+                .entry(size)
+                .or_insert_with(|| Arc::new(Self::new(size))),
+        )
+    }
+}
 
 /// Input and output queues of one channel.
 #[derive(Default)]
@@ -60,11 +94,9 @@ pub(in crate::builtin) struct FormantWarp {
     pivot: f32,
     /// Next queue position; frames run when it reaches `size`.
     rover: usize,
-    forward: Option<Arc<dyn RealToComplex<f32>>>,
-    inverse: Option<Arc<dyn ComplexToReal<f32>>>,
+    plan: Option<Arc<Plan>>,
     forward_scratch: Vec<Complex<f32>>,
     inverse_scratch: Vec<Complex<f32>>,
-    window: Vec<f32>,
     time: Vec<f32>,
     bins: Vec<Complex<f32>>,
     spare: Vec<Complex<f32>>,
@@ -116,18 +148,12 @@ impl FormantWarp {
         self.max_lifter = frames(FORMANT_ADAPTIVE_MAX_SECONDS).clamp(self.lifter, size / 4);
         self.frame_lifter = self.lifter;
         self.pivot = ((FORMANT_TILT_PIVOT_HZ * size as f64 / sample_rate) as f32).max(1.0);
-        let mut planner = RealFftPlanner::<f32>::new();
-        let forward = planner.plan_fft_forward(size);
-        let inverse = planner.plan_fft_inverse(size);
-        self.forward_scratch = forward.make_scratch_vec();
-        self.inverse_scratch = inverse.make_scratch_vec();
-        self.bins = forward.make_output_vec();
-        self.spare = forward.make_output_vec();
-        self.forward = Some(forward);
-        self.inverse = Some(inverse);
-        self.window = (0..size)
-            .map(|index| (0.5 - 0.5 * (2.0 * PI * index as f64 / size as f64).cos()) as f32)
-            .collect();
+        let plan = Plan::shared(size);
+        self.forward_scratch = plan.forward.make_scratch_vec();
+        self.inverse_scratch = plan.inverse.make_scratch_vec();
+        self.bins = plan.forward.make_output_vec();
+        self.spare = plan.forward.make_output_vec();
+        self.plan = Some(plan);
         self.time = vec![0.0; size];
         self.envelope = vec![0.0; size / 2 + 1];
         self.log = vec![0.0; size / 2 + 1];
@@ -220,15 +246,16 @@ impl FormantWarp {
     /// Transforms the queued input of one channel, warps it and adds it to
     /// the output.
     fn frame(&mut self, index: usize, warp: f64, tilt: f32, keep_level: bool) {
-        let (Some(forward), Some(inverse)) = (self.forward.clone(), self.inverse.clone()) else {
+        let Some(plan) = self.plan.clone() else {
             return;
         };
+        let (forward, inverse) = (plan.forward.as_ref(), plan.inverse.as_ref());
         let (size, hop) = (self.size, self.hop);
         for ((time, sample), weight) in self
             .time
             .iter_mut()
             .zip(&self.channels[index].input)
-            .zip(&self.window)
+            .zip(&plan.window)
         {
             *time = sample * weight;
         }
@@ -236,7 +263,7 @@ impl FormantWarp {
         let _ =
             forward.process_with_scratch(&mut self.time, &mut self.bins, &mut self.forward_scratch);
         if (warp - 1.0).abs() > FORMANT_UNITY || f64::from(tilt.abs()) > FORMANT_UNITY {
-            self.estimate_envelope(forward.as_ref(), inverse.as_ref());
+            self.estimate_envelope(forward, inverse);
             let before = if keep_level { self.energy() } else { 0.0 };
             self.apply_warp(warp as f32, tilt);
             let after = if keep_level { self.energy() } else { 0.0 };
@@ -256,7 +283,7 @@ impl FormantWarp {
         // Hann analysis and synthesis at a quarter hop sum to 3/2.
         let gain = 2.0 / (3.0 * size as f32);
         let channel = &mut self.channels[index];
-        for ((sum, time), weight) in channel.sum.iter_mut().zip(&self.time).zip(&self.window) {
+        for ((sum, time), weight) in channel.sum.iter_mut().zip(&self.time).zip(&plan.window) {
             *sum += time * weight * gain;
         }
         channel.output[..hop].copy_from_slice(&channel.sum[..hop]);
