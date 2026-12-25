@@ -52,6 +52,8 @@ CI compiles the crates that render audio with optimisation, because their tests 
 cargo test --locked --workspace --config .github/cargo/ci-tests.toml
 ```
 
+CI runs the tests with [cargo-nextest](https://nexte.st), which runs every crate's tests side by side. If you have it installed, replace `cargo test` with `cargo nextest run`. It does not run doctests.
+
 CI also checks dependency licences and sources against `deny.toml`. If you add or upgrade a crate, install [cargo-deny](https://github.com/EmbarkStudios/cargo-deny) and run `cargo deny check`.
 
 Tests that save projects add temporary paths to the recent files of the active config directory. Point `FEATHERDAW_CONFIG_DIR` at a scratch folder to keep your own list clean.
