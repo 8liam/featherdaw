@@ -96,13 +96,34 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        # studio-plugin holds a third of the tests and takes the longest to
+        # compile, so it gets its own runner and shares it with clippy. macOS
+        # stays whole: GitHub has few macOS runners, and a job that cannot get
+        # one within 15 minutes fails.
         include:
           - name: Linux
             runner: ubuntu-24.04
+            packages: --workspace --exclude studio-plugin
+            cache: test
+          - name: Linux plugins and clippy
+            runner: ubuntu-24.04
+            packages: --package studio-plugin
+            cache: test-plugins
+            clippy: true
           - name: macOS
             runner: macos-15
+            packages: --workspace
+            cache: test
+            clippy: true
           - name: Windows
             runner: windows-2025
+            packages: --workspace --exclude studio-plugin
+            cache: test
+          - name: Windows plugins and clippy
+            runner: windows-2025
+            packages: --package studio-plugin
+            cache: test-plugins
+            clippy: true
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -112,9 +133,10 @@ jobs:
       - run: rustup toolchain install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          key: test
+          key: ${{ matrix.cache }}
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Clippy
+        if: matrix.clippy
         run: cargo clippy --locked --workspace --all-targets -- -D warnings
       - run: bash scripts/install-nextest.sh
         shell: bash
@@ -124,16 +146,17 @@ jobs:
         # finishes one test binary before it starts the next. The skipped test
         # asserts a wall-clock search budget, which shared runners cannot
         # promise. Audio CPU-budget tests are #[ignore]d and run with
-        # `cargo test --release -- --ignored`.
+        # `cargo test --release -- --ignored`. --tests leaves out the example
+        # programs, which hold no tests. Clippy still checks that they compile.
         run: |
           export FEATHERDAW_CONFIG_DIR="$RUNNER_TEMP/featherdaw-config"
           export FEATHERDAW_CACHE_DIR="$RUNNER_TEMP/featherdaw-cache"
-          cargo nextest run --locked --workspace --no-fail-fast \
+          cargo nextest run --locked ${{ matrix.packages }} --tests --no-fail-fast \
             --config .github/cargo/ci-tests.toml --status-level slow \
             --filterset 'not test(search_100k_under_20_ms)'
       # nextest does not run doctests. They are the same on every platform.
       - name: Doctests
-        if: runner.os == 'Linux'
+        if: matrix.name == 'Linux'
         run: cargo test --locked --workspace --doc --config .github/cargo/ci-tests.toml
 
   # GitHub keeps 10 GB of caches and drops the least recently used. Every
