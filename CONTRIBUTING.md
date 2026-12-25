@@ -109,7 +109,7 @@ If the whole workspace is too heavy for your machine, run clippy and tests with 
 - Fill in the template. Write `Fixes #123` for every issue the pull request finishes, so they close when it merges. For part of an issue, write `Part of #123`. Add a screenshot or a short recording for anything visible, and a rendered WAV or a description for anything audible.
 - Open a draft if you want early feedback.
 - Tick "Allow edits by maintainers" so small fixes do not need another round.
-- CI runs clippy and the tests on Linux, macOS and Windows and takes about 13 minutes. On your first pull request a maintainer has to approve the run.
+- CI runs clippy and the tests on Linux, macOS and Windows and takes about 9 minutes. On your first pull request a maintainer has to approve the run.
 - `main` only takes pull requests with a passing "CI passed" check and no open review threads. Nobody can push to it directly or force-push it.
 
 Reviews are done by volunteers, so allow some time. If a pull request has gone quiet, leave a comment on it.
