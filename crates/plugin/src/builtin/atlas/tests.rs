@@ -8,6 +8,7 @@ use super::config::*;
 use super::patch::LoopMode;
 use super::sfz::{parse, parse_key};
 use super::{AtlasPatch, AtlasState, check_atlas_patch, load, sf2, sf2_presets};
+use crate::builtin::sampler::decode_file;
 use crate::{
     Event, EventKind, ExpressionKind, NoteEvent, NoteExpressionEvent, ParamId, ProcessBlock,
     ProcessSetup, Processor, ProcessorConfig, ProcessorId, ProcessorInstance, Registry,
@@ -282,6 +283,64 @@ fn sfz_defines_comments_and_release_triggers() {
     );
     assert_eq!(regions[0].region.keycenter, 64);
     assert!(parse("<region> lokey=1", Path::new("/")).is_err());
+}
+
+/// An SFZ file with a sample per key from 0 to 119, `frames` and the key long.
+/// Every second key also plays its neighbour's sample.
+fn sampled_piano(name: &str, frames: usize) -> PathBuf {
+    let dir = folder(name);
+    let mut text = String::new();
+    for key in 0..120usize {
+        let tone: Vec<f32> = (0..frames + key)
+            .map(|frame| (frame as f32 * (key + 1) as f32 * 1e-3).sin() * 0.5)
+            .collect();
+        wav(&dir.join(format!("{key}.wav")), &tone);
+        text += &format!("<region> sample={key}.wav key={key}\n");
+        if key % 2 == 1 {
+            text += &format!("<region> sample={}.wav key={key}\n", key - 1);
+        }
+    }
+    let sfz = dir.join("piano.sfz");
+    std::fs::write(&sfz, text).expect("write sfz");
+    sfz
+}
+
+#[test]
+fn sfz_regions_keep_their_own_samples_in_a_large_patch() {
+    let sfz = sampled_piano("piano", 50);
+    let patch = load::load(&file(&sfz)).expect("loads");
+    assert_eq!(patch.samples.len(), 120);
+    assert_eq!(patch.regions.len(), 180);
+    for region in &patch.regions {
+        let first = usize::from(region.lokey) == region.sample;
+        assert!(first || usize::from(region.lokey) == region.sample + 1);
+        let (_, frames) =
+            decode_file(&sfz.with_file_name(format!("{}.wav", region.sample))).expect("decodes");
+        let sample = &patch.samples[region.sample];
+        assert_eq!(sample.len(), 50 + region.sample);
+        assert_eq!(region.end, sample.len());
+        assert!((0..sample.len()).all(|frame| sample.frame(frame) == frames[frame].map(f64::from)));
+    }
+}
+
+/// Prints how long a sampled piano takes to load, against one file after
+/// another.
+#[test]
+#[ignore = "prints timings"]
+fn sfz_timing() {
+    let sfz = sampled_piano("sfz-timing", RATE as usize * 6);
+    for _ in 0..4 {
+        let started = Instant::now();
+        for key in 0..120 {
+            decode_file(&sfz.with_file_name(format!("{key}.wav"))).expect("decodes");
+        }
+        let alone = started.elapsed().as_secs_f64() * 1e3;
+        let started = Instant::now();
+        load::load(&file(&sfz)).expect("loads");
+        let together = started.elapsed().as_secs_f64() * 1e3;
+        println!("120 samples: one by one {alone:.1} ms, loaded {together:.1} ms");
+    }
+    std::fs::remove_dir_all(sfz.parent().expect("a folder")).expect("removes");
 }
 
 // ---------------------------------------------------------------- SF2

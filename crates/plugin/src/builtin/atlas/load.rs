@@ -10,6 +10,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 use std::time::SystemTime;
 
+use studio_utils::parallel;
+
 use super::builtin_patches::builtin;
 use super::config::{ATLAS_BUILTIN_PATCHES, ATLAS_ID, SFZ_EXTENSION};
 use super::patch::{Patch, SampleData};
@@ -141,25 +143,27 @@ fn load_sfz(path: &Path) -> Result<Patch, String> {
     let base = path.parent().unwrap_or(Path::new(""));
     let parsed = sfz::parse(&text, base)?;
     let mut files: Vec<PathBuf> = Vec::new();
-    let mut samples: Vec<Arc<SampleData>> = Vec::new();
+    let mut known: HashMap<PathBuf, usize> = HashMap::new();
     let mut regions = Vec::with_capacity(parsed.len());
     for sfz::SfzRegion {
         path: file,
         mut region,
     } in parsed
     {
-        let index = match files.iter().position(|known| *known == file) {
-            Some(index) => index,
-            None => {
-                let (rate, frames) = decode_file(&file).map_err(reason)?;
-                files.push(file);
-                samples.push(Arc::new(SampleData::Stereo { rate, frames }));
-                samples.len() - 1
-            }
-        };
-        region.sample = index;
-        region.fit(samples[index].len());
+        region.sample = *known.entry(file).or_insert_with_key(|file| {
+            files.push(file.clone());
+            files.len() - 1
+        });
         regions.push(region);
+    }
+    let samples = parallel::map(&files, parallel::all_cores(), |file| {
+        let (rate, frames) = decode_file(file).map_err(reason)?;
+        Ok(Arc::new(SampleData::Stereo { rate, frames }))
+    })
+    .into_iter()
+    .collect::<Result<Vec<_>, String>>()?;
+    for region in &mut regions {
+        region.fit(samples[region.sample].len());
     }
     Ok(Patch { samples, regions })
 }
