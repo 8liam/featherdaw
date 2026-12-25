@@ -60,6 +60,12 @@ cargo clippy --locked --workspace --all-targets -- -D warnings
 cargo test --locked --workspace
 ```
 
+CI compiles the crates that render audio with optimisation, because their tests are several times slower without it. To test the way CI does, add its Cargo settings:
+
+```sh
+cargo test --locked --workspace --config .github/cargo/ci-tests.toml
+```
+
 CI also checks dependency licences and sources against `deny.toml`. If you add or upgrade a crate, install [cargo-deny](https://github.com/EmbarkStudios/cargo-deny) and run `cargo deny check`.
 
 Tests that save projects add temporary paths to the recent files of the active config directory. Point `FEATHERDAW_CONFIG_DIR` at a scratch folder to keep your own list clean.

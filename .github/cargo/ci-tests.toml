@@ -1,0 +1,16 @@
+# Passed to cargo with --config by the test job in workflows/ci.yml.
+#
+# Most of the test time is rendering audio, which takes several times longer
+# without optimisation. Only the crates that render or measure audio are
+# listed, plus studio-library and studio-utils below them: rustc shares
+# generic code with the crates above, so left unoptimised they put slow
+# iterators into the audio loops. Optimising the interface crates too costs
+# more compile time than their tests win back. Debug assertions and overflow
+# checks stay on.
+[profile.test.package]
+studio-analysis.opt-level = 1
+studio-engine.opt-level = 1
+studio-library.opt-level = 1
+studio-media.opt-level = 1
+studio-plugin.opt-level = 1
+studio-utils.opt-level = 1

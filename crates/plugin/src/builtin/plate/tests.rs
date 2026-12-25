@@ -170,11 +170,7 @@ fn the_plate_renders_as_before() {
         hash
     });
     for ((params, debug, release), hash) in CASES.iter().zip(hashes) {
-        let expected = if cfg!(debug_assertions) {
-            debug
-        } else {
-            release
-        };
+        let expected = if cfg!(optimised) { release } else { debug };
         assert_eq!(hash, *expected, "{params:?}");
     }
 }
