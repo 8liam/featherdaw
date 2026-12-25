@@ -263,13 +263,15 @@ pub(super) fn compile_automation(
     audible: impl Fn(&studio_core::Clip) -> bool,
     slots: &ProcessorSlots,
 ) -> Vec<RenderAutomation> {
+    // Every target is resolved once, however many clips drive it.
     let envelopes: HashMap<AutomationId, _> = project
         .automation
         .iter()
         .filter(|automation| !automation.points.is_empty())
-        .map(|automation| {
+        .filter_map(|automation| {
+            let (target, scale) = resolve(project, automation.target, channels, slots)?;
             let points: Arc<[_]> = Arc::from(automation.points.as_slice());
-            (automation.id, (automation.target, points))
+            Some((automation.id, (target, scale, points)))
         })
         .collect();
     let mut by_pattern: HashMap<PatternId, Vec<AutomationId>> = HashMap::new();
@@ -283,16 +285,9 @@ pub(super) fn compile_automation(
     for clip in project.playlist.clips.iter().filter(|clip| audible(clip)) {
         match clip.source {
             ClipSource::Automation { automation, offset } => {
-                if let Some((target, points)) = envelopes.get(&automation) {
+                if let Some(envelope) = envelopes.get(&automation) {
                     let end = clip.start.saturating_add(clip.length);
-                    clips.push((
-                        *target,
-                        clip.start,
-                        end,
-                        clip.id,
-                        offset,
-                        Arc::clone(points),
-                    ));
+                    clips.push((envelope, clip.start, end, clip.id, offset));
                 }
             }
             ClipSource::Pattern { pattern, offset } => {
@@ -304,8 +299,8 @@ pub(super) fn compile_automation(
                 let loop_length = found.length_ticks(project.time_signature);
                 for (start, end, skip) in pattern_spans(clip, offset, loop_length) {
                     for automation in owned {
-                        if let Some((target, points)) = envelopes.get(automation) {
-                            clips.push((*target, start, end, clip.id, skip, Arc::clone(points)));
+                        if let Some(envelope) = envelopes.get(automation) {
+                            clips.push((envelope, start, end, clip.id, skip));
                         }
                     }
                 }
@@ -313,29 +308,28 @@ pub(super) fn compile_automation(
             ClipSource::Audio { .. } => {}
         }
     }
-    clips.sort_by_key(|(_, start, _, id, _, _)| (*start, *id));
-    for (target, start, end, _, offset, points) in clips {
-        let Some((engine, scale)) = resolve(project, target, channels, slots) else {
-            continue;
-        };
+    clips.sort_by_key(|(_, start, _, id, _)| (*start, *id));
+    for ((target, scale, points), start, end, _, offset) in clips {
         let span = RenderAutomationSpan {
             start,
             end,
             offset,
-            points,
+            points: Arc::clone(points),
         };
-        if let Some(lane) = lanes.iter_mut().find(|lane| lane.target == engine) {
-            if let Some(last) = lane.spans.last_mut()
-                && last.end > span.start
-            {
-                last.end = span.start;
+        if let Some(lane) = lanes.iter_mut().find(|lane| lane.target == *target) {
+            // Only the last span can reach past this start or be empty: the
+            // ones before it were cut when it was added.
+            if let Some(last) = lane.spans.last_mut() {
+                last.end = last.end.min(span.start);
+                if last.end <= last.start {
+                    lane.spans.pop();
+                }
             }
-            lane.spans.retain(|span| span.end > span.start);
             lane.spans.push(span);
         } else if lanes.len() < MAX_AUTOMATION_LANES {
             lanes.push(RenderAutomation {
-                target: engine,
-                scale,
+                target: *target,
+                scale: scale.clone(),
                 spans: vec![span],
             });
         } else {

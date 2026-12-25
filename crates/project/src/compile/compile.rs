@@ -5,13 +5,13 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use studio_core::{
-    ACCENT_VELOCITY_BOOST, AudioClipParams, Bpm, ChannelId, ChannelKind, ClipFades, ClipNeighbors,
-    ClipSource, CurveKey, DEFAULT_ROOT_KEY, MAX_EFFECT_SLOTS, MAX_MIXER_SENDS, MixerTrackIndex,
-    PlaylistTrackId, ProcessorKey, Project, RenderAutomation, RenderAutomationTarget,
-    RenderChannel, RenderClip, RenderClipAudio, RenderClipKind, RenderCurve, RenderEffect,
-    RenderMixerTrack, RenderNote, RenderPattern, RenderSend, RenderSong, RenderStereo,
-    STEREO_SEPARATION_MAX, STEREO_SEPARATION_MIN, STRETCH_UNITY_PPM, SampleBuffer, SampleId,
-    SamplePool, TempoMap, Tick,
+    ACCENT_VELOCITY_BOOST, AudioClipParams, AutomationTarget, Bpm, ChannelId, ChannelKind,
+    ClipFades, ClipNeighbors, ClipSource, CurveKey, DEFAULT_ROOT_KEY, MAX_EFFECT_SLOTS,
+    MAX_MIXER_SENDS, MixerTrackIndex, PlaylistTrackId, ProcessorKey, Project, RenderAutomation,
+    RenderAutomationTarget, RenderChannel, RenderClip, RenderClipAudio, RenderClipKind,
+    RenderCurve, RenderEffect, RenderMixerTrack, RenderNote, RenderPattern, RenderSend, RenderSong,
+    RenderStereo, STEREO_SEPARATION_MAX, STEREO_SEPARATION_MIN, STRETCH_UNITY_PPM, SampleBuffer,
+    SampleId, SamplePool, TempoMap, Tick,
 };
 
 use studio_core::rack::{channel_loop, loop_starts, played_start};
@@ -343,6 +343,13 @@ impl ClipBuffers {
 /// Song seconds for each tick, following the project's tempo automation as
 /// the engine plays it in song mode. For the toolbar, ruler and exports.
 pub fn tempo_map(project: &Project) -> TempoMap {
+    if !project
+        .automation
+        .iter()
+        .any(|automation| automation.target == AutomationTarget::Tempo)
+    {
+        return TempoMap::new(project.tempo, None);
+    }
     let audible_tracks = audible_tracks(project);
     let automation = compile_automation(
         project,
