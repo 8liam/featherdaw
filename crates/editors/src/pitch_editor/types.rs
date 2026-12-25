@@ -4,12 +4,12 @@ use std::cell::Cell;
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::rc::Rc;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use gpui::{Bounds, FocusHandle, Pixels, Point, SharedString, Subscription};
 use studio_core::ClipId;
 use studio_media::edit::AudioDoc;
-use studio_media::pitch::PitchDoc;
+use studio_media::pitch::{PitchDoc, VoiceMarks};
 
 /// The editor panel. Edits of a clip are saved in the project, but nothing
 /// sounds different until they are rendered or written to a pattern.
@@ -39,6 +39,8 @@ pub(super) struct Voice {
     /// The clip a render goes into.
     pub(super) clip: Option<ClipId>,
     pub(super) audio: Arc<AudioDoc>,
+    /// The periods of `audio`, found by the first render that needs them.
+    pub(super) marks: Arc<OnceLock<VoiceMarks>>,
     pub(super) doc: PitchDoc,
     /// `PitchDoc::shifts` of `doc`.
     pub(super) shifts: Arc<Vec<f32>>,

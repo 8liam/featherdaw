@@ -3,8 +3,9 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use studio_library::LibraryFolder;
+
 use super::config::HIDDEN_PREFIX;
-use super::types::Library;
 use crate::apply::{check_patch_path, check_sample_path};
 use crate::error::ControlError;
 use crate::view::{EntryKindView, EntryView, Response};
@@ -18,11 +19,9 @@ fn canonical(path: &Path) -> Result<PathBuf, ControlError> {
 
 /// Lists subfolders, audio files and Atlas patches (.sfz, .sf2) of `path`, which must be inside one of
 /// the library folders. Folders come first, each group sorted by name.
-pub(super) fn browse(library: &Library, path: &Path) -> Result<Response, ControlError> {
+pub(super) fn browse(folders: &[LibraryFolder], path: &Path) -> Result<Response, ControlError> {
     let folder = canonical(path)?;
-    let inside = library
-        .config
-        .folders
+    let inside = folders
         .iter()
         .filter_map(|root| fs::canonicalize(&root.path).ok())
         .any(|root| folder.starts_with(root));

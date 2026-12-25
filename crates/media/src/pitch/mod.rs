@@ -24,7 +24,8 @@ pub use config::{
 pub use detect::detect;
 pub use error::PitchError;
 pub use file::{clip_voice, free_output, open_voice, save_render};
-pub use psola::render;
+pub use marks::VoiceMarks;
+pub use psola::{render, render_part};
 pub use types::{NoteChange, PitchDoc, PitchNote, PitchSettings, PitchTrack};
 
 #[cfg(test)]

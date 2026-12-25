@@ -35,5 +35,9 @@ harness = false
 name = "load_save"
 harness = false
 
+[[bench]]
+name = "stretched_clips"
+harness = false
+
 [lints]
 workspace = true

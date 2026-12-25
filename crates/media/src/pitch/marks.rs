@@ -2,8 +2,9 @@
 //! the cycle, so grains cut around the marks fit together at any spacing.
 
 use super::config::{PERIOD_SEARCH, UNVOICED_SECONDS};
-use super::detect::{hz_of, runs};
-use super::types::PitchTrack;
+use super::detect::{hz_of, mono, runs};
+use super::types::{PitchDoc, PitchTrack};
+use crate::edit::AudioDoc;
 
 /// The middle of one grain.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -14,9 +15,22 @@ pub(super) struct Mark {
     pub(super) voiced: bool,
 }
 
+/// Where the periods of a voice lie. They follow from the audio and its pitch
+/// track alone, so one set serves every edit of the notes.
+#[derive(Debug, Clone, PartialEq)]
+pub struct VoiceMarks(pub(super) Vec<Mark>);
+
+impl VoiceMarks {
+    /// Finds the periods of the voice `doc` was detected in. Slow on a long
+    /// file: run it off the UI thread.
+    pub fn find(audio: &AudioDoc, doc: &PitchDoc) -> Self {
+        Self(marks(&mono(audio), &doc.track))
+    }
+}
+
 /// Marks from the first to the last frame: one per period where the track
 /// has a pitch, evenly spaced elsewhere.
-pub(super) fn marks(samples: &[f32], track: &PitchTrack) -> Vec<Mark> {
+fn marks(samples: &[f32], track: &PitchTrack) -> Vec<Mark> {
     let spacing = f64::from(track.sample_rate) * UNVOICED_SECONDS;
     let mut marks = vec![Mark {
         at: 0.0,

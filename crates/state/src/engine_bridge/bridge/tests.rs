@@ -745,3 +745,92 @@ fn a_file_is_analyzed_in_the_background_and_the_last_one_asked_for_wins(cx: &mut
     wait(cx);
     assert_eq!(*done.borrow(), [second]);
 }
+
+/// A song with more stretched clips than the cache keeps idle still stretches
+/// them in the background, and is sent once with all of them.
+#[gpui::test]
+fn many_stretched_clips_are_prepared_before_the_song_is_sent(cx: &mut TestAppContext) {
+    use studio_core::{
+        AudioClipParams, Channel, ChannelKind, Clip, ClipStretch, SampleBuffer, SampleId,
+    };
+
+    const CLIPS: u32 = 40;
+    let log = setup(cx);
+    wait(cx);
+    let sample = SampleId(91_001);
+    let (channel, track) = cx.update(|cx| {
+        let state = AppState::global(cx);
+        let (project, samples) = (state.project.clone(), state.samples.clone());
+        let frames = 9_600;
+        let buffer = SampleBuffer {
+            sample_rate: 48_000,
+            channels: 1,
+            frames,
+            data: (0..frames).map(|i| (i as f32 * 0.05).sin()).collect(),
+        };
+        samples.update(cx, |samples, _| {
+            samples.pool.insert(sample, Arc::new(buffer))
+        });
+        project.update(cx, |project, _| {
+            (
+                project.allocate_channel_id(),
+                project.project().playlist.tracks[0].id,
+            )
+        })
+    });
+    let mut audio_channel = Channel::sampler(channel, "Loop");
+    audio_channel.kind = ChannelKind::AudioClip { sample };
+    apply(
+        cx,
+        Edit::AddChannel {
+            channel: audio_channel,
+            index: 0,
+        },
+    );
+    let clips = (0..CLIPS)
+        .map(|index| Clip {
+            id: studio_core::ClipId(10_000 + u64::from(index)),
+            track,
+            start: Tick(u64::from(index) * 100),
+            length: Tick(50),
+            source: ClipSource::Audio {
+                channel,
+                offset_frames: 0,
+                audio: AudioClipParams {
+                    stretch: ClipStretch::Ratio {
+                        ppm: 1_100_000 + index * 1_000,
+                    },
+                    ..AudioClipParams::default()
+                },
+            },
+            muted: false,
+        })
+        .collect();
+    apply(cx, Edit::AddClips { clips });
+    let sent = swaps(&log);
+    bridge(cx).update(cx, |bridge, cx| {
+        bridge.tick(cx);
+        assert!(bridge.stretching.is_some());
+    });
+    assert_eq!(swaps(&log), sent, "the song waits for its audio");
+    wait(cx);
+    wait(cx);
+    assert_eq!(swaps(&log), sent + 1);
+    let buffers = |log: &Rc<RefCell<Log>>| match log.borrow().commands.last() {
+        Some(EngineCommand::SwapSong(song)) => song.clip_buffers.clone(),
+        other => panic!("expected a song, got {other:?}"),
+    };
+    let first = buffers(&log);
+    assert_eq!(first.len(), CLIPS as usize);
+    bridge(cx).read_with(cx, |bridge, _| assert!(bridge.stretched.is_empty()));
+
+    // The next edit reuses them and does not wait.
+    set_tempo(cx, 90.0);
+    bridge(cx).update(cx, |bridge, cx| {
+        bridge.tick(cx);
+        assert!(bridge.stretching.is_none());
+    });
+    assert_eq!(swaps(&log), sent + 2);
+    let again = buffers(&log);
+    assert!(first.iter().zip(&again).all(|(a, b)| Arc::ptr_eq(a, b)));
+}

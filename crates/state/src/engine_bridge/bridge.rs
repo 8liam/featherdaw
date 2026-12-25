@@ -12,7 +12,7 @@ use studio_engine::{StreamFault, StreamSignals};
 use studio_plugin::chain::CableEnds;
 use studio_plugin::config::MIN_SAMPLE_RATE;
 use studio_plugin::{ParamId, ProcessSetup, Registry};
-use studio_project::{PendingStretch, ProcessorHost};
+use studio_project::{ProcessorHost, run_stretches};
 
 use super::config::{
     ACTIVE_POLL_INTERVAL, DEFAULT_SAMPLE_RATE, DROP_WARNING_INTERVAL, IDLE_POLL_INTERVAL,
@@ -101,6 +101,7 @@ impl EngineBridge {
             last_tweaked: None,
             sent_monitor_routes: NO_MONITOR_ROUTES,
             stretching: None,
+            stretched: Vec::new(),
             analyses: Vec::new(),
             loading: HashMap::new(),
             _poll: poll,
@@ -549,11 +550,12 @@ impl EngineBridge {
         }
         let work = cx
             .background_executor()
-            .spawn(async move { pending.into_iter().for_each(PendingStretch::run) });
+            .spawn(async move { run_stretches(&pending) });
         self.stretching = Some(cx.spawn(async move |this, cx| {
-            work.await;
+            let stretched = work.await;
             let _ = this.update(cx, |bridge, _| {
                 bridge.stretching = None;
+                bridge.stretched = stretched;
                 bridge.song_dirty = true;
             });
         }));
@@ -591,6 +593,8 @@ impl EngineBridge {
         );
         if self.try_send(EngineCommand::SwapSong(Box::new(song))) {
             self.song_dirty = false;
+            // The song holds them now.
+            self.stretched.clear();
         }
         let routes = self.project.read(cx).project().mixer.monitor_routes();
         if self.sent_monitor_routes != routes

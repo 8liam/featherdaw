@@ -1,20 +1,29 @@
 //! SoundFont 2 reader: one preset becomes a patch. Instrument zones give the
 //! sample, key and velocity ranges, root key, tuning, loop, pan, attenuation
 //! and volume envelope. Preset zones narrow the ranges and add tuning and
-//! attenuation. Modulators are ignored. Only the samples the preset uses are
-//! decoded.
+//! attenuation. Modulators are ignored. Only the headers and the samples the
+//! preset uses are read: a SoundFont can hold gigabytes of audio.
 
+use std::io::{Read, Seek, SeekFrom};
 use std::sync::Arc;
 
 use super::config::{CENTS, MAX_KEY};
 use super::patch::{EnvSpec, LoopMode, Patch, Region, SampleData};
 
+/// Bytes of a chunk's id and size.
+const CHUNK_HEADER: u64 = 8;
+/// Bytes before the first chunk: the RIFF id, size and form type.
+const RIFF_HEADER: u64 = 12;
+/// Bytes of the type at the start of a list.
+const LIST_TYPE: u64 = 4;
 const PHDR_SIZE: usize = 38;
 const BAG_SIZE: usize = 4;
 const GEN_SIZE: usize = 4;
 const INST_SIZE: usize = 22;
 const SHDR_SIZE: usize = 46;
 const NAME_SIZE: usize = 20;
+/// Bytes of one 16-bit frame.
+const SAMPLE_BYTES: u64 = 2;
 const ROM_SAMPLE: u16 = 0x8000;
 const I16_SCALE: f32 = 1.0 / 32_768.0;
 const COARSE_FRAMES: i64 = 32_768;
@@ -56,15 +65,30 @@ mod generator {
     pub const COUNT: usize = 61;
 }
 
-struct Chunks<'a> {
-    smpl: &'a [u8],
-    phdr: &'a [u8],
-    pbag: &'a [u8],
-    pgen: &'a [u8],
-    inst: &'a [u8],
-    ibag: &'a [u8],
-    igen: &'a [u8],
-    shdr: &'a [u8],
+/// A stretch of the file, in bytes.
+#[derive(Clone, Copy, Default)]
+struct Span {
+    start: u64,
+    end: u64,
+}
+
+impl Span {
+    fn len(self) -> u64 {
+        self.end.saturating_sub(self.start)
+    }
+}
+
+/// The preset headers, and where the audio is.
+#[derive(Default)]
+struct Chunks {
+    smpl: Span,
+    phdr: Vec<u8>,
+    pbag: Vec<u8>,
+    pgen: Vec<u8>,
+    inst: Vec<u8>,
+    ibag: Vec<u8>,
+    igen: Vec<u8>,
+    shdr: Vec<u8>,
 }
 
 fn u16_at(data: &[u8], at: usize) -> u16 {
@@ -83,52 +107,80 @@ fn name_at(data: &[u8], at: usize) -> String {
     String::from_utf8_lossy(&bytes[..end]).trim().to_owned()
 }
 
-/// Iterates the `(id, body)` sub-chunks of a RIFF list body.
-fn chunks(mut data: &[u8]) -> impl Iterator<Item = (&[u8], &[u8])> {
-    std::iter::from_fn(move || {
-        if data.len() < 8 {
-            return None;
-        }
-        let id = &data[..4];
-        let size = u32_at(data, 4) as usize;
-        let body = data.get(8..8 + size).unwrap_or(&data[8..]);
-        let next = (8 + size + (size & 1)).min(data.len());
-        data = &data[next..];
-        Some((id, body))
-    })
+fn read_at(file: &mut (impl Read + Seek), span: Span) -> Result<Vec<u8>, String> {
+    let mut bytes = Vec::new();
+    file.seek(SeekFrom::Start(span.start))
+        .and_then(|_| file.take(span.len()).read_to_end(&mut bytes))
+        .map_err(|error| error.to_string())?;
+    Ok(bytes)
 }
 
-fn find_chunks(file: &[u8]) -> Result<Chunks<'_>, String> {
-    if file.get(..4) != Some(b"RIFF") || file.get(8..12) != Some(b"sfbk") {
+/// The `(id, body)` sub-chunks of a RIFF list body. A body that runs past
+/// the list is cut there.
+fn chunks(file: &mut (impl Read + Seek), list: Span) -> Result<Vec<([u8; 4], Span)>, String> {
+    let mut found = Vec::new();
+    let mut at = list.start;
+    while at + CHUNK_HEADER <= list.end {
+        let start = at + CHUNK_HEADER;
+        let header = read_at(
+            file,
+            Span {
+                start: at,
+                end: start,
+            },
+        )?;
+        let id = header.first_chunk::<4>().copied().unwrap_or_default();
+        let size = u64::from(u32_at(&header, 4));
+        let end = (start + size).min(list.end);
+        found.push((id, Span { start, end }));
+        at = start + size + (size & 1);
+    }
+    Ok(found)
+}
+
+fn find_chunks(file: &mut (impl Read + Seek)) -> Result<Chunks, String> {
+    let length = file
+        .seek(SeekFrom::End(0))
+        .map_err(|error| error.to_string())?;
+    let riff = read_at(
+        file,
+        Span {
+            start: 0,
+            end: RIFF_HEADER,
+        },
+    )?;
+    if riff.get(..4) != Some(b"RIFF") || riff.get(8..12) != Some(b"sfbk") {
         return Err("not a SoundFont 2 file".to_owned());
     }
-    let mut found = Chunks {
-        smpl: &[],
-        phdr: &[],
-        pbag: &[],
-        pgen: &[],
-        inst: &[],
-        ibag: &[],
-        igen: &[],
-        shdr: &[],
+    let mut found = Chunks::default();
+    let body = Span {
+        start: RIFF_HEADER,
+        end: (u64::from(u32_at(&riff, 4)) + CHUNK_HEADER).min(length),
     };
-    let size = (u32_at(file, 4) as usize).saturating_add(8).min(file.len());
-    for (id, body) in chunks(&file[12..size]) {
-        if id != b"LIST" || body.len() < 4 {
+    for (id, list) in chunks(file, body)? {
+        if &id != b"LIST" || list.len() < LIST_TYPE {
             continue;
         }
-        for (sub, data) in chunks(&body[4..]) {
-            match sub {
-                b"smpl" => found.smpl = data,
-                b"phdr" => found.phdr = data,
-                b"pbag" => found.pbag = data,
-                b"pgen" => found.pgen = data,
-                b"inst" => found.inst = data,
-                b"ibag" => found.ibag = data,
-                b"igen" => found.igen = data,
-                b"shdr" => found.shdr = data,
-                _ => {}
-            }
+        let list = Span {
+            start: list.start + LIST_TYPE,
+            ..list
+        };
+        for (sub, span) in chunks(file, list)? {
+            let headers = match &sub {
+                b"smpl" => {
+                    found.smpl = span;
+                    continue;
+                }
+                b"phdr" => &mut found.phdr,
+                b"pbag" => &mut found.pbag,
+                b"pgen" => &mut found.pgen,
+                b"inst" => &mut found.inst,
+                b"ibag" => &mut found.ibag,
+                b"igen" => &mut found.igen,
+                b"shdr" => &mut found.shdr,
+                _ => continue,
+            };
+            *headers = read_at(file, span)?;
         }
     }
     if found.phdr.len() < 2 * PHDR_SIZE || found.shdr.is_empty() {
@@ -138,11 +190,11 @@ fn find_chunks(file: &[u8]) -> Result<Chunks<'_>, String> {
 }
 
 /// Preset names in file order.
-pub(super) fn preset_names(file: &[u8]) -> Result<Vec<String>, String> {
+pub(super) fn preset_names(file: &mut (impl Read + Seek)) -> Result<Vec<String>, String> {
     let chunks = find_chunks(file)?;
     let count = chunks.phdr.len() / PHDR_SIZE - 1;
     Ok((0..count)
-        .map(|index| name_at(chunks.phdr, index * PHDR_SIZE))
+        .map(|index| name_at(&chunks.phdr, index * PHDR_SIZE))
         .collect())
 }
 
@@ -260,7 +312,7 @@ fn offset(base: usize, fine: Option<i16>, coarse: Option<i16>) -> usize {
 }
 
 /// Builds preset `preset` (file order, from 0) as a patch.
-pub(super) fn load(file: &[u8], preset: usize) -> Result<Patch, String> {
+pub(super) fn load(file: &mut (impl Read + Seek), preset: usize) -> Result<Patch, String> {
     let chunks = find_chunks(file)?;
     let presets = chunks.phdr.len() / PHDR_SIZE - 1;
     if preset >= presets {
@@ -269,13 +321,13 @@ pub(super) fn load(file: &[u8], preset: usize) -> Result<Patch, String> {
         ));
     }
     let instruments = (chunks.inst.len() / INST_SIZE).saturating_sub(1);
-    let name = name_at(chunks.phdr, preset * PHDR_SIZE);
+    let name = name_at(&chunks.phdr, preset * PHDR_SIZE);
     let (preset_global, preset_zones) = zones(
-        chunks.phdr,
+        &chunks.phdr,
         PHDR_SIZE,
         24,
-        chunks.pbag,
-        chunks.pgen,
+        &chunks.pbag,
+        &chunks.pgen,
         preset,
         generator::INSTRUMENT,
     );
@@ -291,11 +343,11 @@ pub(super) fn load(file: &[u8], preset: usize) -> Result<Patch, String> {
             continue;
         }
         let (inst_global, inst_zones) = zones(
-            chunks.inst,
+            &chunks.inst,
             INST_SIZE,
             20,
-            chunks.ibag,
-            chunks.igen,
+            &chunks.ibag,
+            &chunks.igen,
             instrument,
             generator::SAMPLE_ID,
         );
@@ -304,13 +356,13 @@ pub(super) fn load(file: &[u8], preset: usize) -> Result<Patch, String> {
             let Some(id) = zone.unsigned(generator::SAMPLE_ID).map(usize::from) else {
                 continue;
             };
-            let Some(header) = sample_header(chunks.shdr, id) else {
+            let Some(header) = sample_header(&chunks.shdr, id) else {
                 continue;
             };
             let index = match sample_ids.iter().position(|&known| known == id) {
                 Some(index) => index,
                 None => {
-                    let Some(data) = decode(chunks.smpl, &header) else {
+                    let Some(data) = decode(file, chunks.smpl, &header)? else {
                         continue;
                     };
                     sample_ids.push(id);
@@ -328,22 +380,33 @@ pub(super) fn load(file: &[u8], preset: usize) -> Result<Patch, String> {
 }
 
 /// The frames from `header.start` to `header.end` as mono floats.
-fn decode(smpl: &[u8], header: &SampleHeader) -> Option<SampleData> {
-    let start = header.start.checked_mul(2)?;
-    let end = header.end.checked_mul(2)?.min(smpl.len());
+fn decode(
+    file: &mut (impl Read + Seek),
+    smpl: Span,
+    header: &SampleHeader,
+) -> Result<Option<SampleData>, String> {
+    let start = header.start as u64 * SAMPLE_BYTES;
+    let end = (header.end as u64 * SAMPLE_BYTES).min(smpl.len());
     if end <= start || header.rate == 0 {
-        return None;
+        return Ok(None);
     }
-    let frames = smpl[start..end]
+    let bytes = read_at(
+        file,
+        Span {
+            start: smpl.start + start,
+            end: smpl.start + end,
+        },
+    )?;
+    let frames = bytes
         .as_chunks::<2>()
         .0
         .iter()
         .map(|&b| f32::from(i16::from_le_bytes(b)) * I16_SCALE)
         .collect();
-    Some(SampleData::Mono {
+    Ok(Some(SampleData::Mono {
         rate: f64::from(header.rate),
         frames,
-    })
+    }))
 }
 
 fn region(zone: &Zone, preset: &Zone, header: &SampleHeader, sample: usize) -> Region {

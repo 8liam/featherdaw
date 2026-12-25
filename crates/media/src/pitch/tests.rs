@@ -273,6 +273,80 @@ fn unedited_audio_comes_back_unchanged() {
 }
 
 #[test]
+fn a_part_renders_as_it_sounds_in_the_whole() {
+    let mut audio = voice(2.4, phrase);
+    let quiet = audio.planes[0].iter().map(|v| v * 0.5).collect();
+    audio.planes.push(quiet);
+    let mut doc = detect(&audio);
+    let marks = VoiceMarks::find(&audio, &doc);
+    let change = NoteChange {
+        shift: Some(-3.0),
+        formant: Some(2.0),
+        ..Default::default()
+    };
+    doc.change(1, change).unwrap();
+    let (start, end) = (doc.notes[2].out_start, doc.notes[2].out_end);
+    doc.stretch(2, start, end + 4_000).unwrap();
+    assert_eq!(
+        marks,
+        VoiceMarks::find(&audio, &doc),
+        "edits keep the marks"
+    );
+
+    let whole = render(&audio, &doc);
+    let frames = doc.out_frames();
+    let note = doc.notes[1].out_start..doc.notes[1].out_end;
+    for part in [note, 0..1, 777..50_000, frames - 5..frames + 5, 9..9] {
+        let rendered = render_part(&audio, &doc, &marks, part.clone());
+        for (a, b) in rendered.planes.iter().zip(&whole.planes) {
+            assert_eq!(a[..], b[part.start..part.end.min(frames)]);
+        }
+    }
+}
+
+/// Time to hear one note of a 3-minute take after an edit.
+/// `cargo test -p studio-media --release --lib listen_timing -- --ignored --nocapture`.
+#[test]
+#[ignore = "timing harness"]
+fn listen_timing() {
+    const RUNS: usize = 7;
+    let audio = voice(180.0, |at| Some(57.0 + (at * 2.0).floor() % 5.0));
+    let mut doc = detect(&audio);
+    for index in 0..doc.notes.len() {
+        let change = NoteChange {
+            shift: Some(1.3),
+            ..Default::default()
+        };
+        doc.change(index, change).unwrap();
+    }
+    let note = &doc.notes[doc.notes.len() / 2];
+    let part = note.out_start..note.out_end;
+    let median = |work: &dyn Fn()| {
+        let mut times: Vec<f64> = (0..RUNS)
+            .map(|_| {
+                let started = std::time::Instant::now();
+                work();
+                started.elapsed().as_secs_f64() * 1e3
+            })
+            .collect();
+        times.sort_by(f64::total_cmp);
+        times[RUNS / 2]
+    };
+    let marks = VoiceMarks::find(&audio, &doc);
+    let whole = median(&|| {
+        std::hint::black_box(render(&audio, &doc));
+    });
+    let first = median(&|| {
+        let marks = VoiceMarks::find(&audio, &doc);
+        std::hint::black_box(render_part(&audio, &doc, &marks, part.clone()));
+    });
+    let again = median(&|| {
+        std::hint::black_box(render_part(&audio, &doc, &marks, part.clone()));
+    });
+    println!("whole {whole:.1} ms | part {first:.1} ms | part with marks kept {again:.1} ms");
+}
+
+#[test]
 fn moving_one_note_leaves_the_others_alone() {
     let audio = voice(2.4, phrase);
     let mut doc = detect(&audio);

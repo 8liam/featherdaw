@@ -6,7 +6,8 @@ use studio_core::{
 };
 
 use super::*;
-use crate::PendingStretch;
+use crate::config::STRETCH_CACHE_IDLE_ENTRIES;
+use crate::run_stretches;
 
 fn note(id: u64, tick: u64, muted: bool) -> Note {
     Note {
@@ -959,12 +960,56 @@ fn pending_stretches_warm_the_cache_for_the_next_compile() {
     let (project, pool) = fitted_clip(SampleId(9_001), 1);
     let pending = pending_stretches(&project, &pool);
     assert_eq!(pending.len(), 1, "the fitted clip needs one buffer");
-    pending.into_iter().for_each(PendingStretch::run);
+    let stretched = run_stretches(&pending);
     assert!(pending_stretches(&project, &pool).is_empty());
     let first = compile_song(&project, &pool, &ProcessorSlots::default());
     let again = compile_song(&project, &pool, &ProcessorSlots::default());
-    assert_eq!(first.clip_buffers.len(), 1);
+    assert_eq!(first.clip_buffers, stretched);
     assert!(Arc::ptr_eq(&first.clip_buffers[0], &again.clip_buffers[0]));
+}
+
+/// A song may play more stretched buffers than the cache keeps idle. Each
+/// compile must still reuse all of them, or every edit stretches them again.
+#[test]
+fn an_edit_reuses_every_stretched_buffer_of_a_big_song() {
+    let count = STRETCH_CACHE_IDLE_ENTRIES + 8;
+    let (mut project, pool) = fitted_clip(SampleId(9_002), 1);
+    let clip = project.playlist.clips[0];
+    project.playlist.clips = (0..count)
+        .map(|index| {
+            let mut clip = clip;
+            clip.id = ClipId(1 + index as u64);
+            clip.start = Tick(index as u64 * 100);
+            if let ClipSource::Audio { audio, .. } = &mut clip.source {
+                audio.stretch = studio_core::ClipStretch::Ratio {
+                    ppm: 1_100_000 + index as u32 * 1_000,
+                };
+            }
+            clip
+        })
+        .collect();
+
+    let pending = pending_stretches(&project, &pool);
+    assert_eq!(pending.len(), count, "all of them can be made in advance");
+    let stretched = run_stretches(&pending);
+    let mut song = compile_song(&project, &pool, &ProcessorSlots::default());
+    drop(stretched);
+    let source = pool.get(SampleId(9_002)).unwrap();
+    for (index, buffer) in song.clip_buffers.iter().enumerate() {
+        let ratio = 1.1 + index as f64 * 0.001;
+        assert_eq!(**buffer, studio_media::time_stretch(source, ratio));
+    }
+
+    for volume in [0.5, 0.6, 0.7] {
+        project.mixer.tracks[1].volume = volume;
+        assert!(pending_stretches(&project, &pool).is_empty());
+        let next = compile_song(&project, &pool, &ProcessorSlots::default());
+        assert_eq!(next.clip_buffers.len(), count);
+        for (before, after) in song.clip_buffers.iter().zip(&next.clip_buffers) {
+            assert!(Arc::ptr_eq(before, after));
+        }
+        song = next;
+    }
 }
 
 /// UI-thread time after Fit to tempo on a 3-minute stereo clip: before,
@@ -987,11 +1032,12 @@ fn fit_tempo_ui_timing() {
     let pending = pending_stretches(&project, &pool);
     let list = ms(started);
     let started = std::time::Instant::now();
-    pending.into_iter().for_each(PendingStretch::run);
+    let stretched = run_stretches(&pending);
     let background = ms(started);
     let started = std::time::Instant::now();
     std::hint::black_box(compile_song(&project, &pool, &ProcessorSlots::default()));
     let compile = ms(started);
+    drop(stretched);
     println!(
         "before: compile {before:.2} ms on UI | after: list {list:.3} ms + compile {compile:.3} ms on UI, stretch {background:.2} ms in background"
     );
@@ -1133,4 +1179,116 @@ fn a_channel_time_shift_plays_its_notes_late() {
     let song = compile_song(&project, &SamplePool::default(), &ProcessorSlots::default());
     let starts: Vec<_> = song.patterns[0].notes.iter().map(|n| n.start.0).collect();
     assert_eq!(starts, vec![12, 95], "the last note stays in the pattern");
+}
+
+/// Overlapping clips of one target become spans that each end where the next
+/// begins, and clips left with no time are dropped.
+#[test]
+fn overlapping_automation_clips_are_cut_where_the_next_starts() {
+    use studio_core::{Automation, AutomationTarget};
+
+    let mut project = Project::new_default();
+    project.playlist.clips.clear();
+    let id = project.allocate_automation_id();
+    let tempo = Automation::flat(id, "Tempo", AutomationTarget::Tempo, 0.5, Tick(960));
+    project.automation.push(tempo);
+    let mut seed = 7_u64;
+    let mut next = |below: u64| {
+        seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+        (seed >> 33) % below
+    };
+    for _ in 0..300 {
+        let (start, length) = (next(2_000), next(200));
+        let clip = automation_clip(&mut project, id, start, length);
+        project.playlist.clips.push(clip);
+    }
+    let mut clips = project.playlist.clips.clone();
+    clips.sort_by_key(|clip| (clip.start, clip.id));
+    let starts = clips.iter().skip(1).map(|clip| clip.start);
+    let expected: Vec<_> = clips
+        .iter()
+        .zip(starts.chain([Tick(u64::MAX)]))
+        .map(|(clip, next)| (clip.start, clip.start.saturating_add(clip.length).min(next)))
+        .filter(|(start, end)| end > start)
+        .collect();
+
+    let song = compile_song(&project, &SamplePool::new(), &ProcessorSlots::default());
+    let spans: Vec<_> = song.automation[0]
+        .spans
+        .iter()
+        .map(|span| (span.start, span.end))
+        .collect();
+    assert_eq!(spans, expected);
+    assert_eq!(tempo_map(&project), song.tempo_map);
+    project.automation.clear();
+    assert!(!tempo_map(&project).is_automated());
+}
+
+/// Compile time of a long arrangement whose patterns carry their own
+/// envelopes: 8 tracks of 40 clips, each looping a one-bar pattern 16 times.
+/// `cargo test -p studio-project --release --lib automation_timing -- --ignored --nocapture`.
+#[test]
+#[ignore = "timing harness"]
+fn automation_timing() {
+    const RUNS: usize = 9;
+    let project = looped_envelopes(8, 40, 16);
+    let median = |work: &dyn Fn()| {
+        let mut times: Vec<f64> = (0..RUNS)
+            .map(|_| {
+                let started = std::time::Instant::now();
+                work();
+                started.elapsed().as_secs_f64() * 1e3
+            })
+            .collect();
+        times.sort_by(f64::total_cmp);
+        times[RUNS / 2]
+    };
+    let pool = SamplePool::new();
+    let song = median(&|| {
+        std::hint::black_box(compile_song(&project, &pool, &ProcessorSlots::default()));
+    });
+    let map = median(&|| {
+        std::hint::black_box(tempo_map(&project));
+    });
+    println!("compile {song:.3} ms | tempo map {map:.3} ms");
+}
+
+/// A project of `tracks` playlist tracks, each with its own one-bar pattern
+/// that automates a mixer volume, in `clips` clips of `loops` bars.
+fn looped_envelopes(tracks: usize, clips: u64, loops: u64) -> Project {
+    use studio_core::{Automation, AutomationTarget, MixerAutomation};
+
+    let mut project = Project::new_default();
+    project.playlist.clips.clear();
+    let mut pattern = project.patterns[0].clone();
+    pattern.lanes.clear();
+    project.patterns.clear();
+    for index in 0..tracks {
+        pattern.id = project.allocate_pattern_id();
+        project.patterns.push(pattern.clone());
+        let bar = pattern.length_ticks(project.time_signature).0;
+        let target = AutomationTarget::MixerTrack {
+            track: MixerTrackIndex(1 + index as u16),
+            param: MixerAutomation::Volume,
+        };
+        let id = project.allocate_automation_id();
+        let mut automation = Automation::flat(id, "Pump", target, 0.5, Tick(bar));
+        automation.pattern = Some(pattern.id);
+        project.automation.push(automation);
+        for clip in 0..clips {
+            let id = project.allocate_clip_id();
+            project.playlist.clips.push(Clip {
+                id,
+                track: project.playlist.tracks[index].id,
+                start: Tick(clip * loops * bar),
+                length: Tick(loops * bar),
+                source: ClipSource::Pattern {
+                    pattern: pattern.id,
+                    offset: Tick::ZERO,
+                },
+                muted: false,
+            });
+        }
+    }
+    project
 }

@@ -8,23 +8,21 @@ use gpui::App;
 use studio_control::{
     Applied, AudioEditSpec, AudioProbes, AudioToMidiSpec, BouncePatternSpec, ChopAudioSpec,
     ConsolidateSpec, ControlError, CrashedPluginView, EngineHealth, GhostNotesView, Invalid,
-    LaunchAction, LaunchedTrackView, LaunchesView, Library, LiveCommand, PanelSpec,
-    PatternEditorSpec, PitchJob, PitchSpec, PlayModeSpec, PluginsView, ProcessorOwner,
-    PunchModeSpec, PunchSpec, QueuedLaunchView, RecordFilterView, RenderSettings, RequestPayload,
-    ResampleSpec, Response, SessionCommand, SessionStatus, StemSettings, ThemeSpec, ThemeView,
-    UiView, WireError, amplitude_db, analyze_audio, apply_batch_probed, apply_probed,
-    check_processors, check_sample_path, edit_audio_file, edit_preset, effect_meters_readout,
-    explain, export_midi, export_package, fill_current_points, hosted_plugin, import_flp,
-    list_templates, new_project, pending_resynthesis, plan_chop, query, query_catalog,
-    query_library, render_wav, save_template, save_user_preset, template_project, unpack_package,
-    visualizer_readout,
+    LaunchAction, LaunchedTrackView, LaunchesView, LiveCommand, PanelSpec, PatternEditorSpec,
+    PitchJob, PitchSpec, PlayModeSpec, PluginsView, ProcessorOwner, PunchModeSpec, PunchSpec,
+    QueuedLaunchView, RecordFilterView, RenderSettings, RequestPayload, ResampleSpec, Response,
+    SessionCommand, SessionStatus, StemSettings, ThemeSpec, ThemeView, UiView, WireError,
+    amplitude_db, analyze_audio, apply_batch_probed, apply_probed, check_processors,
+    check_sample_path, edit_audio_file, edit_preset, effect_meters_readout, explain, export_midi,
+    export_package, fill_current_points, hosted_plugin, import_flp, list_templates, new_project,
+    pending_resynthesis, plan_chop, query, query_catalog, query_library, render_wav, save_template,
+    save_user_preset, template_project, unpack_package, visualizer_readout,
 };
 use studio_core::audio::LaunchTarget;
 use studio_core::{
     EditError, EngineCommand, LaunchQuantize, MAX_LAUNCH_SCENES, PanelKind, PlayMode,
     PlaylistTrackId, ProcessorKey, Project, ThemeChoice, Tick,
 };
-use studio_library::LibraryConfig;
 use studio_media::pitch::clip_voice;
 use studio_plugin::Registry;
 use studio_project::{ProcessorHost, user_templates_dir};
@@ -65,13 +63,8 @@ pub(crate) fn handle(payload: RequestPayload, probes: &AudioProbes, cx: &mut App
         }
         RequestPayload::Library(read) => {
             let store = AppState::global(cx).library.read(cx);
-            let library = Library {
-                config: LibraryConfig {
-                    folders: store.folders().to_vec(),
-                },
-                index: store.index().clone(),
-            };
-            Handled::Ready(query_library(&library, read).map_err(wire))
+            let answer = query_library(store.folders(), store.index(), read);
+            Handled::Ready(answer.map_err(wire))
         }
         RequestPayload::Session(command) => session(command, cx),
         RequestPayload::Live(command) => Handled::Ready(live(command, cx)),

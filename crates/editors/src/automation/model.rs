@@ -150,27 +150,32 @@ pub(super) fn move_selection(
     dt: i64,
     dv: f32,
 ) -> Vec<AutomationPoint> {
+    let time = |index: usize| origin.get(index).map(|point| point.time.0 as i64);
+    let chosen: Vec<usize> = selected
+        .iter()
+        .copied()
+        .take_while(|index| *index < origin.len())
+        .collect();
     let mut low = i64::MIN;
     let mut high = i64::MAX;
-    for &index in selected {
-        let Some(point) = origin.get(index) else {
-            continue;
-        };
-        let time = point.time.0 as i64;
-        let before = (0..index).rev().find(|at| !selected.contains(at));
-        let floor = if index == 0 {
-            time
-        } else {
-            before.map_or(0, |at| origin[at].time.0 as i64)
-        };
-        let after = (index + 1..origin.len()).find(|at| !selected.contains(at));
-        let ceiling = if index == 0 {
-            time
-        } else {
-            after.map_or(i64::MAX, |at| origin[at].time.0 as i64)
-        };
-        low = low.max(floor - time);
-        high = high.min(ceiling.saturating_sub(time));
+    // Points next to each other share the unselected neighbors on both sides.
+    for run in chosen.chunk_by(|a, b| a + 1 == *b) {
+        let before = run.first().and_then(|first| first.checked_sub(1));
+        let floor = before.and_then(time).unwrap_or(0);
+        let after = run.last().and_then(|last| time(last + 1));
+        let ceiling = after.unwrap_or(i64::MAX);
+        for &index in run {
+            let Some(time) = time(index) else {
+                continue;
+            };
+            let (floor, ceiling) = if index == 0 {
+                (time, time)
+            } else {
+                (floor, ceiling)
+            };
+            low = low.max(floor - time);
+            high = high.min(ceiling.saturating_sub(time));
+        }
     }
     let dt = if low > high { 0 } else { dt.clamp(low, high) };
     let mut points = origin.to_vec();
@@ -499,5 +504,79 @@ mod tests {
         assert_eq!(flat.len(), 2);
         assert_eq!(flat[1].time, Tick(144));
         assert!(flat.iter().all(|point| point.value == 0.3));
+    }
+
+    /// The move limits, looking for the neighbors of each point on its own.
+    fn move_one_by_one(
+        origin: &[AutomationPoint],
+        selected: &BTreeSet<usize>,
+        dt: i64,
+    ) -> Vec<Tick> {
+        let mut low = i64::MIN;
+        let mut high = i64::MAX;
+        for &index in selected {
+            let time = origin[index].time.0 as i64;
+            let before = (0..index).rev().find(|at| !selected.contains(at));
+            let after = (index + 1..origin.len()).find(|at| !selected.contains(at));
+            if index == 0 {
+                (low, high) = (low.max(0), high.min(0));
+            } else {
+                low = low.max(before.map_or(0, |at| origin[at].time.0 as i64) - time);
+                high = high.min(after.map_or(i64::MAX, |at| origin[at].time.0 as i64) - time);
+            }
+        }
+        let dt = if low > high { 0 } else { dt.clamp(low, high) };
+        let mut times: Vec<Tick> = origin.iter().map(|point| point.time).collect();
+        for &index in selected {
+            times[index] = Tick((times[index].0 as i64 + dt).max(0) as u64);
+        }
+        times
+    }
+
+    /// `count` points at uneven distances.
+    fn uneven(count: u64) -> Vec<AutomationPoint> {
+        (0..count)
+            .map(|index| AutomationPoint {
+                time: Tick(index * 40 + index * index % 17),
+                value: 0.5,
+                shape: CurveShape::Single,
+                tension: 0.0,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn any_selection_stops_at_its_unselected_neighbors() {
+        let points = uneven(10);
+        for bits in 0..1_usize << points.len() {
+            let selected = (0..points.len()).filter(|at| bits >> at & 1 == 1).collect();
+            for dt in [-1_000, -13, 0, 13, 1_000] {
+                let moved: Vec<Tick> = move_selection(&points, &selected, dt, 0.0)
+                    .iter()
+                    .map(|point| point.time)
+                    .collect();
+                let expected = move_one_by_one(&points, &selected, dt);
+                assert_eq!(moved, expected, "{selected:?} by {dt}");
+            }
+        }
+    }
+
+    /// Prints how long one pointer move takes with every point selected.
+    #[test]
+    #[ignore = "prints timings"]
+    fn move_timing() {
+        for count in [100, 500, 2_000] {
+            let points = uneven(count);
+            let selected = (0..points.len()).collect();
+            for _ in 0..3 {
+                let started = std::time::Instant::now();
+                std::hint::black_box(move_one_by_one(&points, &selected, 5));
+                let before = started.elapsed().as_secs_f64() * 1e3;
+                let started = std::time::Instant::now();
+                std::hint::black_box(move_selection(&points, &selected, 5, 0.0));
+                let after = started.elapsed().as_secs_f64() * 1e3;
+                println!("{count} points: one by one {before:.3} ms, by run {after:.4} ms");
+            }
+        }
     }
 }

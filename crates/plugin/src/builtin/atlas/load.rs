@@ -10,6 +10,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 use std::time::SystemTime;
 
+use studio_utils::parallel;
+
 use super::builtin_patches::builtin;
 use super::config::{ATLAS_BUILTIN_PATCHES, ATLAS_ID, SFZ_EXTENSION};
 use super::patch::{Patch, SampleData};
@@ -53,6 +55,10 @@ fn read(path: &Path) -> Result<Vec<u8>, String> {
     fs::read(path).map_err(|e| format!("{}: {e}", path.display()))
 }
 
+fn open(path: &Path) -> Result<fs::File, String> {
+    fs::File::open(path).map_err(|e| format!("{}: {e}", path.display()))
+}
+
 fn is_sfz(path: &Path) -> bool {
     path.extension()
         .and_then(|ext| ext.to_str())
@@ -75,9 +81,7 @@ pub(super) fn check(patch: &AtlasPatch) -> Result<(), PluginError> {
         AtlasPatch::File { path, preset } => (path, *preset),
     };
     if is_sf2(path) {
-        let count = sf2::preset_names(&read(path).map_err(failed)?)
-            .map_err(failed)?
-            .len();
+        let count = sf2_presets(path)?.len();
         if usize::from(preset) >= count {
             return Err(failed(format!(
                 "preset {preset} does not exist; the SoundFont has {count}"
@@ -125,7 +129,7 @@ pub(super) fn load(patch: &AtlasPatch) -> Result<Arc<Patch>, PluginError> {
 
 fn load_file(path: &Path, preset: u16) -> Result<Patch, String> {
     if is_sf2(path) {
-        return sf2::load(&read(path)?, usize::from(preset));
+        return sf2::load(&mut open(path)?, usize::from(preset));
     }
     if !is_sfz(path) {
         return Err(format!("{}: not an .sfz or .sf2 file", path.display()));
@@ -139,25 +143,27 @@ fn load_sfz(path: &Path) -> Result<Patch, String> {
     let base = path.parent().unwrap_or(Path::new(""));
     let parsed = sfz::parse(&text, base)?;
     let mut files: Vec<PathBuf> = Vec::new();
-    let mut samples: Vec<Arc<SampleData>> = Vec::new();
+    let mut known: HashMap<PathBuf, usize> = HashMap::new();
     let mut regions = Vec::with_capacity(parsed.len());
     for sfz::SfzRegion {
         path: file,
         mut region,
     } in parsed
     {
-        let index = match files.iter().position(|known| *known == file) {
-            Some(index) => index,
-            None => {
-                let (rate, frames) = decode_file(&file).map_err(reason)?;
-                files.push(file);
-                samples.push(Arc::new(SampleData::Stereo { rate, frames }));
-                samples.len() - 1
-            }
-        };
-        region.sample = index;
-        region.fit(samples[index].len());
+        region.sample = *known.entry(file).or_insert_with_key(|file| {
+            files.push(file.clone());
+            files.len() - 1
+        });
         regions.push(region);
+    }
+    let samples = parallel::map(&files, parallel::all_cores(), |file| {
+        let (rate, frames) = decode_file(file).map_err(reason)?;
+        Ok(Arc::new(SampleData::Stereo { rate, frames }))
+    })
+    .into_iter()
+    .collect::<Result<Vec<_>, String>>()?;
+    for region in &mut regions {
+        region.fit(samples[region.sample].len());
     }
     Ok(Patch { samples, regions })
 }
@@ -182,6 +188,5 @@ pub fn sfz_sample_files(path: &Path) -> Result<Vec<PathBuf>, PluginError> {
 
 /// Preset names of the SF2 file at `path`, in file order.
 pub fn sf2_presets(path: &Path) -> Result<Vec<String>, PluginError> {
-    let bytes = fs::read(path).map_err(|e| failed(format!("{}: {e}", path.display())))?;
-    sf2::preset_names(&bytes).map_err(failed)
+    sf2::preset_names(&mut open(path).map_err(failed)?).map_err(failed)
 }

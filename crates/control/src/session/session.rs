@@ -98,7 +98,10 @@ impl Session {
             RequestPayload::Batch { label, commands } => self.batch(label, commands),
             RequestPayload::Query(read) => query(&self.project, read),
             RequestPayload::Catalog(read) => query_catalog(&self.registry, &self.project, read),
-            RequestPayload::Library(read) => query_library(self.library()?, read),
+            RequestPayload::Library(read) => {
+                let library = self.library()?;
+                query_library(&library.config.folders, &library.index, read)
+            }
             RequestPayload::Session(command) => self.session(command),
             RequestPayload::Live(_) => Err(ControlError::LiveOnly),
         }

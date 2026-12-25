@@ -252,20 +252,30 @@ fn measure(
     sections: Vec<Section>,
     leads: &[u16],
 ) -> Result<Checked, ToolError> {
-    let mix = Heard::from(renderer.render(project)?);
     let input = before_master(project);
-    let dips = {
-        let before = Heard::from(renderer.render(&input)?);
-        gain_dips(&before.mono(), &mix.mono(), LISTEN_RATE)
-    };
+    let tracks = stem_tracks(project);
+    let alone: Vec<Project> = tracks
+        .iter()
+        .map(|index| isolate_track(&input, *index))
+        .collect();
+    let mut parts = Vec::new();
+    // Each part is measured where it rendered, so only a few songs of audio
+    // are held at once.
+    let measured = renderer.render_each(&alone, |audio| {
+        let alone = Heard::from(audio);
+        (alone.lufs(), alone.scan())
+    })?;
+    let mut whole = renderer.render_each(&[project.clone(), input], Heard::from)?;
+    let before = whole.pop().unwrap_or_default();
+    let mix = whole.pop().unwrap_or_default();
+    let dips = gain_dips(&before.mono(), &mix.mono(), LISTEN_RATE);
+    drop(before);
     let mix_scan = mix.scan()?;
     let all = 0..mix_scan.len();
-    let mut parts = Vec::new();
-    for index in stem_tracks(project) {
+    for (index, (lufs, scan)) in tracks.into_iter().zip(measured) {
         let Some(strip) = project.mixer_track(index) else {
             continue;
         };
-        let alone = Heard::from(renderer.render(&isolate_track(&input, index))?);
         let role = if leads.contains(&index.0) {
             Role::Lead
         } else {
@@ -276,8 +286,8 @@ fn measure(
             name: strip.name.clone(),
             role,
             volume: strip.volume,
-            lufs: alone.lufs(),
-            scan: alone.scan()?,
+            lufs,
+            scan: scan?,
         });
     }
     // Returns and buses hold other tracks' sound again, so they are left

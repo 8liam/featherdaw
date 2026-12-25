@@ -6,7 +6,9 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use gpui::{Entity, Subscription, Task};
-use studio_core::{AutomationTarget, EngineControl, EngineState, PlayMode, ProcessorKey, Tick};
+use studio_core::{
+    AutomationTarget, EngineControl, EngineState, PlayMode, ProcessorKey, SampleBuffer, Tick,
+};
 use studio_engine::StreamSignals;
 use studio_project::ProcessorHost;
 
@@ -63,6 +65,8 @@ pub struct EngineBridge {
     /// Clip buffers being stretched in the background for the next song.
     /// The song stays dirty until it ends.
     pub(crate) stretching: Option<Task<()>>,
+    /// The buffers made last, held until a song that plays them is sent.
+    pub(crate) stretched: Vec<Arc<SampleBuffer>>,
     /// Files being analyzed for instruments that resynthesize them.
     pub(crate) analyses: Vec<Analysis>,
     /// The file asked for last at each instrument, until it is analyzed.
