@@ -5,11 +5,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use gpui::Context;
-use studio_core::{
-    ClipId, Edit, EditLabel, PitchSheet, SampleBuffer, heard_pattern, swap_clip_file,
-};
+use studio_core::{ClipId, Edit, EditLabel, PitchSheet, heard_pattern, swap_clip_file};
 use studio_media::edit::{AudioDoc, EditReport};
-use studio_media::pitch::{PitchDoc, free_output, render, save_render};
+use studio_media::pitch::{PitchDoc, VoiceMarks, free_output, render_part, save_render};
 use studio_state::AppState;
 
 use super::actions::file_name;
@@ -31,13 +29,14 @@ impl PitchEditor {
             (Some(first), Some(last)) => first.out_start..last.out_end,
             _ => self.view.start as usize..doc.out_frames(),
         };
-        let (audio, doc) = (voice.audio.clone(), doc.clone());
+        let (audio, doc, marks) = (voice.audio.clone(), doc.clone(), voice.marks.clone());
         self.busy = true;
         self.status = RENDERING.into();
         cx.notify();
-        let task = cx
-            .background_executor()
-            .spawn(async move { part_of(&render(&audio, &doc), part) });
+        let task = cx.background_executor().spawn(async move {
+            let marks = marks.get_or_init(|| VoiceMarks::find(&audio, &doc));
+            render_part(&audio, &doc, marks, part).to_buffer()
+        });
         cx.spawn(async move |this, cx| {
             let buffer = task.await;
             let _ = this.update(cx, |this, cx| {
@@ -197,19 +196,4 @@ fn place(path: &Path, report: EditReport, cx: &mut Context<PitchEditor>) -> Stri
     });
     let outcome = if placed.is_some() { PLACED } else { NOT_PLACED };
     format!("{outcome} {}", file_name(path))
-}
-
-/// The frames `part` of `audio`, for playback.
-fn part_of(audio: &AudioDoc, part: std::ops::Range<usize>) -> SampleBuffer {
-    let end = part.end.min(audio.frames());
-    let part = part.start.min(end)..end;
-    AudioDoc {
-        sample_rate: audio.sample_rate,
-        planes: audio
-            .planes
-            .iter()
-            .map(|plane| plane[part.clone()].to_vec())
-            .collect(),
-    }
-    .to_buffer()
 }

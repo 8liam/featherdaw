@@ -22,6 +22,7 @@ impl Voice {
             path,
             clip,
             audio,
+            marks: Arc::default(),
             shifts: Arc::new(doc.shifts()),
             loudest: doc
                 .track

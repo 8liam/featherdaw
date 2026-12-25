@@ -8,11 +8,11 @@
 //! the source exactly.
 
 use std::f64::consts::PI;
+use std::ops::Range;
 
 use super::config::{OCTAVE, RESYNC, UNITY_RATE};
 use super::curve::{TimeMap, db_gain};
-use super::detect::mono;
-use super::marks::{Mark, marks};
+use super::marks::{Mark, VoiceMarks};
 use super::sinc::Sinc;
 use super::types::PitchDoc;
 use crate::edit::AudioDoc;
@@ -68,14 +68,32 @@ struct Grain {
 
 /// The audio with the edits of `doc` made. Slow: run it off the UI thread.
 pub fn render(audio: &AudioDoc, doc: &PitchDoc) -> AudioDoc {
+    let marks = VoiceMarks::find(audio, doc);
+    render_part(audio, doc, &marks, 0..doc.out_frames())
+}
+
+/// The frames `part` of what `render` makes, without rendering the rest.
+/// `marks` are those of the same audio; edits to the notes keep them.
+pub fn render_part(
+    audio: &AudioDoc,
+    doc: &PitchDoc,
+    marks: &VoiceMarks,
+    part: Range<usize>,
+) -> AudioDoc {
     let frames = doc.out_frames();
-    let mut result = AudioDoc::silent(audio.sample_rate, audio.planes.len(), frames);
-    let marks = marks(&mono(audio), &doc.track);
-    let grains = lay_out(&marks, &Treatment::new(doc), &doc.time_map(), frames as f64);
+    let end = part.end.min(frames);
+    let part = part.start.min(end)..end;
+    let mut result = AudioDoc::silent(audio.sample_rate, audio.planes.len(), part.len());
+    let grains = lay_out(
+        &marks.0,
+        &Treatment::new(doc),
+        &doc.time_map(),
+        frames as f64,
+    );
     let sinc = Sinc::new();
-    let mut weight = vec![0.0_f32; frames];
+    let mut weight = vec![0.0_f32; part.len()];
     for grain in &grains {
-        add(audio, grain, &sinc, &mut result, &mut weight);
+        add(audio, grain, &sinc, &mut result, &mut weight, part.start);
     }
     // Grains packed closer than their fades overlap more than once.
     for plane in &mut result.planes {
@@ -168,19 +186,28 @@ fn unvoiced_space(marks: &[Mark], index: usize, map: &TimeMap, at: f64, right: f
     }
 }
 
-fn add(audio: &AudioDoc, grain: &Grain, sinc: &Sinc, result: &mut AudioDoc, weight: &mut [f32]) {
-    let first = (grain.at - grain.left).ceil().max(0.0) as usize;
+/// Adds the frames of `grain` that fall inside `result`, whose first frame is
+/// frame `start` of the whole.
+fn add(
+    audio: &AudioDoc,
+    grain: &Grain,
+    sinc: &Sinc,
+    result: &mut AudioDoc,
+    weight: &mut [f32],
+    start: usize,
+) {
+    let first = ((grain.at - grain.left).ceil().max(0.0) as usize).max(start);
     let last = (grain.at + grain.right).floor() + 1.0;
-    let last = (last.max(0.0) as usize).min(weight.len());
+    let last = (last.max(0.0) as usize).min(start + weight.len());
     for frame in first..last {
         let away = frame as f64 - grain.at;
         let side = if away < 0.0 { grain.left } else { grain.right };
         let fade = 0.5 + 0.5 * (PI * (away / side).clamp(-1.0, 1.0)).cos();
-        weight[frame] += fade as f32;
+        weight[frame - start] += fade as f32;
         let level = (fade * grain.gain) as f32;
         let source = grain.source + away * grain.speed;
         for (input, output) in audio.planes.iter().zip(&mut result.planes) {
-            output[frame] += level * sinc.read(input, source, grain.speed.abs());
+            output[frame - start] += level * sinc.read(input, source, grain.speed.abs());
         }
     }
 }
