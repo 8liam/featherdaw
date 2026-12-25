@@ -56,6 +56,14 @@ CI also checks dependency licences and sources against `deny.toml`. If you add o
 
 Tests that save projects add temporary paths to the recent files of the active config directory. Point `FEATHERDAW_CONFIG_DIR` at a scratch folder to keep your own list clean.
 
+### Old build output
+
+Every worktree gets its own `target` folder of 5 to 20 GB. This lists the ones no build has touched for two days, and removes them with `--delete`:
+
+```sh
+scripts/prune-targets.sh
+```
+
 ### End to end test
 
 Ignored by default. It needs a folder with `kick.wav`, `snare.wav` and `loop_130bpm_2bar.wav` (two bars at 130 BPM), an output folder and a config directory it may write to:
