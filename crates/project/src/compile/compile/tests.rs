@@ -7,6 +7,7 @@ use studio_core::{
 
 use super::*;
 use crate::PendingStretch;
+use crate::config::STRETCH_CACHE_IDLE_ENTRIES;
 
 fn note(id: u64, tick: u64, muted: bool) -> Note {
     Note {
@@ -959,12 +960,56 @@ fn pending_stretches_warm_the_cache_for_the_next_compile() {
     let (project, pool) = fitted_clip(SampleId(9_001), 1);
     let pending = pending_stretches(&project, &pool);
     assert_eq!(pending.len(), 1, "the fitted clip needs one buffer");
-    pending.into_iter().for_each(PendingStretch::run);
+    let stretched: Vec<_> = pending.into_iter().map(PendingStretch::run).collect();
     assert!(pending_stretches(&project, &pool).is_empty());
     let first = compile_song(&project, &pool, &ProcessorSlots::default());
     let again = compile_song(&project, &pool, &ProcessorSlots::default());
-    assert_eq!(first.clip_buffers.len(), 1);
+    assert_eq!(first.clip_buffers, stretched);
     assert!(Arc::ptr_eq(&first.clip_buffers[0], &again.clip_buffers[0]));
+}
+
+/// A song may play more stretched buffers than the cache keeps idle. Each
+/// compile must still reuse all of them, or every edit stretches them again.
+#[test]
+fn an_edit_reuses_every_stretched_buffer_of_a_big_song() {
+    let count = STRETCH_CACHE_IDLE_ENTRIES + 8;
+    let (mut project, pool) = fitted_clip(SampleId(9_002), 1);
+    let clip = project.playlist.clips[0];
+    project.playlist.clips = (0..count)
+        .map(|index| {
+            let mut clip = clip;
+            clip.id = ClipId(1 + index as u64);
+            clip.start = Tick(index as u64 * 100);
+            if let ClipSource::Audio { audio, .. } = &mut clip.source {
+                audio.stretch = studio_core::ClipStretch::Ratio {
+                    ppm: 1_100_000 + index as u32 * 1_000,
+                };
+            }
+            clip
+        })
+        .collect();
+
+    let pending = pending_stretches(&project, &pool);
+    assert_eq!(pending.len(), count, "all of them can be made in advance");
+    let stretched: Vec<_> = pending.into_iter().map(PendingStretch::run).collect();
+    let mut song = compile_song(&project, &pool, &ProcessorSlots::default());
+    drop(stretched);
+    let source = pool.get(SampleId(9_002)).unwrap();
+    for (index, buffer) in song.clip_buffers.iter().enumerate() {
+        let ratio = 1.1 + index as f64 * 0.001;
+        assert_eq!(**buffer, studio_media::time_stretch(source, ratio));
+    }
+
+    for volume in [0.5, 0.6, 0.7] {
+        project.mixer.tracks[1].volume = volume;
+        assert!(pending_stretches(&project, &pool).is_empty());
+        let next = compile_song(&project, &pool, &ProcessorSlots::default());
+        assert_eq!(next.clip_buffers.len(), count);
+        for (before, after) in song.clip_buffers.iter().zip(&next.clip_buffers) {
+            assert!(Arc::ptr_eq(before, after));
+        }
+        song = next;
+    }
 }
 
 /// UI-thread time after Fit to tempo on a 3-minute stereo clip: before,
@@ -987,11 +1032,12 @@ fn fit_tempo_ui_timing() {
     let pending = pending_stretches(&project, &pool);
     let list = ms(started);
     let started = std::time::Instant::now();
-    pending.into_iter().for_each(PendingStretch::run);
+    let stretched: Vec<_> = pending.into_iter().map(PendingStretch::run).collect();
     let background = ms(started);
     let started = std::time::Instant::now();
     std::hint::black_box(compile_song(&project, &pool, &ProcessorSlots::default()));
     let compile = ms(started);
+    drop(stretched);
     println!(
         "before: compile {before:.2} ms on UI | after: list {list:.3} ms + compile {compile:.3} ms on UI, stretch {background:.2} ms in background"
     );

@@ -210,6 +210,7 @@ pub fn compile_song(project: &Project, pool: &SamplePool, slots: &ProcessorSlots
         |source| resolve(source, None, &mut buffers),
         &patterns,
     );
+    stretch_cache::trim();
 
     RenderSong {
         tempo: project.tempo,
@@ -264,16 +265,15 @@ fn speed_ppm(audio: AudioClipParams, tempo: Bpm) -> u32 {
 }
 
 /// The stretched or reversed clip buffers `compile_song` would have to make
-/// because the cache lacks them. Run them off the UI thread, then compile:
-/// the compile then finds them ready. Empty when there are more than the
-/// cache holds, so such a compile stretches inline as before.
+/// because the cache lacks them. Run them off the UI thread, then compile
+/// while holding the results: the compile then finds them ready.
 pub fn pending_stretches(
     project: &Project,
     pool: &SamplePool,
 ) -> Vec<stretch_cache::PendingStretch> {
     let audible_tracks = audible_tracks(project);
     let mut seen = HashSet::new();
-    let pending: Vec<_> = project
+    project
         .playlist
         .clips
         .iter()
@@ -295,11 +295,7 @@ pub fn pending_stretches(
             }
             stretch_cache::pending(sample, pool.get(sample)?, ratio_ppm, audio.reverse)
         })
-        .collect();
-    match stretch_cache::fits(pending.len()) {
-        true => pending,
-        false => Vec::new(),
-    }
+        .collect()
 }
 
 /// Stretched or reversed clip audio of one snapshot, one buffer per sample,
