@@ -20,6 +20,7 @@ use studio_plugin::config::MIN_SAMPLE_RATE;
 use studio_plugin::{ProcessSetup, Registry};
 use studio_project::{ProcessorHost, compile_offline_hosted};
 
+use super::files::{RenderFile, render_files};
 use super::isolate::isolate_track;
 use super::types::{Consolidation, RenderOptions, RenderSettings, StemJob, StemSettings};
 use crate::command::{Command, PatternClipSpec};
@@ -471,7 +472,8 @@ pub fn check_stems(
 /// a song with flat routing and no master effects the track files sum to
 /// the master file. Master effects that are not linear (a limiter, a
 /// compressor) break the sum. A level setting is worked out on the master
-/// and its gain given to every track file. Samples are decoded once.
+/// and its gain given to every track file. Samples are decoded once and
+/// several files render at once.
 /// Blocking.
 pub fn render_stems(
     project: &Project,
@@ -482,19 +484,41 @@ pub fn render_stems(
     let project = source_project(project, options)?;
     let range = check_stems(&project, settings)?;
     let (pool, skipped_samples) = decode_samples(&project, options.sample_rate);
-    let mut stems = Vec::new();
-    let mut track_options = None;
-    for job in plan_stems(&project, settings) {
-        let options = track_options.as_ref().unwrap_or(options);
-        let report = render_compiled(&job.project, &pool, &registry, &job.path, options, range)?;
-        stems.push(job.report(&report, options.sample_rate));
-        if track_options.is_none() {
-            track_options = Some(stem_options(options, &report));
+    let jobs = plan_stems(&project, settings);
+    let setup = ProcessSetup {
+        sample_rate: options.sample_rate,
+        max_block_frames: MAX_BLOCK_FRAMES,
+    };
+    let (files, hosts): (Vec<_>, Vec<_>) = jobs
+        .iter()
+        .map(|job| {
+            let (song, processors, host) =
+                compile_offline_hosted(&job.project, &pool, Arc::clone(&registry), setup);
+            let path = job.path.clone();
+            let file = RenderFile {
+                path,
+                song,
+                processors,
+            };
+            (file, host)
+        })
+        .unzip();
+    // Progress never stops these renders, so every report comes back.
+    let reports =
+        render_files(files, options, range, |_| ControlFlow::Continue(()))?.unwrap_or_default();
+    for (job, host) in jobs.iter().zip(&hosts) {
+        if let Err(error) = check_plugins(host) {
+            let _ = std::fs::remove_file(&job.path);
+            return Err(error);
         }
     }
     Ok(StemsReport {
         sample_rate: options.sample_rate,
-        stems,
+        stems: jobs
+            .iter()
+            .zip(&reports)
+            .map(|(job, report)| job.report(report, options.sample_rate))
+            .collect(),
         skipped_samples,
     })
 }

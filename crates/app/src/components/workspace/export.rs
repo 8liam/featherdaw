@@ -18,9 +18,9 @@ use gpui::{
     Task, Window, div,
 };
 use studio_control::{
-    AudioFormatSpec, BitDepthSpec, ControlError, RangeSpec, RenderOptions, ResampleModeSpec,
-    ResampleSourceSpec, ResampleSpec, Response, StemSettings, check_plugins, decode_samples,
-    extension_of, plan_stems, render_song_file, resolve_range, source_project, stem_options,
+    AudioFormatSpec, BitDepthSpec, ControlError, RangeSpec, RenderFile, RenderOptions,
+    ResampleModeSpec, ResampleSourceSpec, ResampleSpec, Response, StemSettings, check_plugins,
+    decode_samples, extension_of, plan_stems, render_files, resolve_range, source_project,
 };
 use studio_core::Project;
 use studio_engine::config::MAX_BLOCK_FRAMES;
@@ -411,7 +411,11 @@ impl Workspace {
                 let (song, processors, host) =
                     compile_offline_hosted(&job.project, pool, Arc::clone(&registry), setup);
                 hosts.push(host);
-                (job.path, song, processors)
+                RenderFile {
+                    path: job.path,
+                    song,
+                    processors,
+                }
             })
             .collect();
         if missing > 0 {
@@ -423,35 +427,20 @@ impl Workspace {
         let cancel = Arc::new(AtomicBool::new(false));
         let done = Arc::new(AtomicBool::new(false));
         open_progress_dialog(&permille, &cancel, window, cx);
-        let paths: Vec<PathBuf> = compiled.iter().map(|(path, ..)| path.clone()).collect();
+        let paths: Vec<PathBuf> = compiled.iter().map(|file| file.path.clone()).collect();
         let task = {
             let (permille, cancel) = (Arc::clone(&permille), Arc::clone(&cancel));
             cx.background_executor().spawn(async move {
-                let count = compiled.len().max(1) as f32;
-                // The master renders first; the stems after it take its gain.
-                let mut master: Option<ExportReport> = None;
-                let mut stem = None;
-                for (index, (path, song, processors)) in compiled.into_iter().enumerate() {
-                    let options = stem.as_ref().unwrap_or(&options);
-                    let report =
-                        render_song_file(&song, processors, &path, options, range, |fraction| {
-                            let overall = (index as f32 + fraction) / count;
-                            permille.store((overall * PERMILLE_SCALE) as u32, Ordering::Relaxed);
-                            if cancel.load(Ordering::Relaxed) {
-                                ControlFlow::Break(())
-                            } else {
-                                ControlFlow::Continue(())
-                            }
-                        })?;
-                    let Some(report) = report else {
-                        return Ok::<_, ControlError>(None);
-                    };
-                    if master.is_none() {
-                        stem = Some(stem_options(options, &report));
-                        master = Some(report);
+                let reports = render_files(compiled, &options, range, |fraction| {
+                    permille.store((fraction * PERMILLE_SCALE) as u32, Ordering::Relaxed);
+                    if cancel.load(Ordering::Relaxed) {
+                        ControlFlow::Break(())
+                    } else {
+                        ControlFlow::Continue(())
                     }
-                }
-                Ok(master)
+                })?;
+                // The master comes first; its report is the one shown.
+                Ok::<_, ControlError>(reports.and_then(|reports| reports.into_iter().next()))
             })
         };
         let executor = cx.background_executor().clone();
