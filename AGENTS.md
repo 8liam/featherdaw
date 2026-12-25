@@ -2,6 +2,15 @@
 
 Read [CONTRIBUTING.md](CONTRIBUTING.md) first. Its rules for code, assets, dependencies and pull requests apply to agents too. `main` only takes pull requests: never try to push to it.
 
+## Share the machine
+
+Several agents often build this workspace on one computer at once. Keep each one's share small.
+
+- Run cargo through the queue: `scripts/cargo-slot.sh clippy -p studio-engine`. It lets two commands run at a time on the whole machine and gives each an equal share of the cores. Do not set your own job count or write your own load check. It does not run on Windows, where you call cargo directly.
+- While you work, check and test only the crates you changed: `test -p <crate> <filter>`. Do not run `check` before `clippy`, which does the same work and more.
+- Leave `--workspace` tests to CI, which runs them on three platforms for each push to a pull request. Run them here only for a change that CI cannot cover, and once. Report local results as partial.
+- Do not poll with `sleep`. Start a long command in the background and wait for its completion notice.
+
 ## Keep issues in step with the code
 
 - Before you start, search the open issues for the same work. If there is one, use its "Done when" list.

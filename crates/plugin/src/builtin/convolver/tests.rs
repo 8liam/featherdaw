@@ -4,7 +4,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use super::config::*;
-use super::convolver::{SpaceKernels, factory};
+use super::convolver::{Spaces, factory};
 use super::impulse::ImpulseSettings;
 use super::partitioned::Fft;
 use crate::PluginError;
@@ -137,6 +137,23 @@ fn every_generated_space_rings_and_stays_finite() {
         let tail = rms(&output[PARTITION + SECOND / 20..]);
         assert!(tail > 1.0e-4, "{label}: tail {tail}");
     }
+}
+
+#[test]
+fn convolvers_share_spaces_until_none_uses_them() {
+    // Stretches no other test asks for.
+    let (stretch, other) = (0.512_3, 0.523_4);
+    let rate = f64::from(SAMPLE_RATE);
+    let mut fft = Fft::new();
+    let first = Spaces::shared(rate, stretch, &mut fft);
+    let second = Spaces::shared(rate, stretch, &mut fft);
+    assert!(Arc::ptr_eq(&first, &second));
+    let stretched = Spaces::shared(rate, other, &mut fft);
+    assert!(!Arc::ptr_eq(&first, &stretched));
+    let unused = Arc::downgrade(&first);
+    drop((first, second));
+    let _again = Spaces::shared(rate, other, &mut fft);
+    assert!(unused.upgrade().is_none(), "unused spaces stay in memory");
 }
 
 #[test]
@@ -277,46 +294,4 @@ fn a_missing_file_fails_to_create_and_the_blob_is_saved() {
     let state = file_settings(&path, 1.25);
     let mut instance = factory().create(&state).expect("creates");
     assert_eq!(instance.controller.save_blob(), Some(state.blob));
-}
-
-#[test]
-fn space_kernels_are_made_once_per_rate_and_stretch() {
-    let rate = f64::from(SAMPLE_RATE);
-    let mut fft = Fft::new();
-    let mut kept = SpaceKernels::default();
-    let first = kept.get(rate, 1.0, &mut fft);
-    assert_eq!(first.len(), IMPULSE_FILE);
-    assert!(Arc::ptr_eq(&first, &kept.get(rate, 1.0, &mut fft)));
-    let stretched = kept.get(rate, 1.5, &mut fft);
-    let slower = kept.get(rate / 2.0, 1.0, &mut fft);
-    let partitions = |kernels: &Arc<Vec<_>>| {
-        let [left, _]: &super::convolver::StereoKernel = &kernels[1];
-        left.partitions()
-    };
-    assert!(partitions(&stretched) > partitions(&first));
-    assert!(partitions(&slower) < partitions(&first));
-    for step in 0..SPACE_KERNELS_KEPT {
-        kept.get(rate / 4.0, 0.5 + step as f64 / 10.0, &mut fft);
-    }
-    // The first set was pushed out, so it is made again.
-    assert!(!Arc::ptr_eq(&first, &kept.get(rate, 1.0, &mut fft)));
-}
-
-/// Prints how long creating a convolver takes.
-#[test]
-#[ignore = "prints timings"]
-fn creation_timing() {
-    let factory = factory();
-    for run in 0..5 {
-        let started = Instant::now();
-        let mut instance = factory.create(&ProcessorState::default()).unwrap();
-        instance.processor.prepare(&crate::ProcessSetup {
-            sample_rate: SAMPLE_RATE,
-            max_block_frames: 1024,
-        });
-        println!(
-            "convolver {run}: {:.3} ms",
-            started.elapsed().as_secs_f64() * 1e3
-        );
-    }
 }

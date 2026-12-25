@@ -61,7 +61,7 @@ const OPTIMISED: &[(&str, u64)] = &[("reverb every param", 0xcf0e_3878_c602_4551
 
 /// The hash `case` should render in this build.
 fn expected(case: &Case) -> u64 {
-    if cfg!(debug_assertions) {
+    if !cfg!(optimised) {
         return case.expected;
     }
     OPTIMISED

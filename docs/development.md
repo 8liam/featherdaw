@@ -44,6 +44,14 @@ cargo run -p featherdaw --release -- song.osp --play --song
 
 The audio device, sample rate and buffer size are in Options > Audio and MIDI settings. They are stored in `settings.json` in the config directory.
 
+## Several checkouts on one computer
+
+If several checkouts build on one computer, put `scripts/cargo-slot.sh` in place of `cargo`. It queues commands so that two run at a time, each with half of the cores. Set `FEATHERDAW_CARGO_SLOTS` to change the number. It needs bash with `lockf` (part of macOS) or `flock` (part of util-linux).
+
+```sh
+scripts/cargo-slot.sh test -p studio-engine
+```
+
 ## Checks
 
 ```sh
@@ -51,6 +59,14 @@ cargo fmt --all --check
 cargo clippy --locked --workspace --all-targets -- -D warnings
 cargo test --locked --workspace
 ```
+
+CI compiles the crates that render audio with optimisation, because their tests are several times slower without it. To test the way CI does, add its Cargo settings:
+
+```sh
+cargo test --locked --workspace --config .github/cargo/ci-tests.toml
+```
+
+CI runs the tests with [cargo-nextest](https://nexte.st), which runs every crate's tests side by side. If you have it installed, replace `cargo test` with `cargo nextest run`. It does not run doctests.
 
 CI also checks dependency licences and sources against `deny.toml`. If you add or upgrade a crate, install [cargo-deny](https://github.com/EmbarkStudios/cargo-deny) and run `cargo deny check`.
 

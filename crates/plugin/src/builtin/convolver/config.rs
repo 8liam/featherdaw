@@ -43,10 +43,6 @@ pub(super) const WET_DEFAULT: f64 = 0.35;
 pub const STRETCH_RANGE: (f64, f64) = (0.5, 2.0);
 pub const STRETCH_DEFAULT: f64 = 1.0;
 
-/// Sets of space kernels kept, one per host rate and stretch in use lately.
-/// A set takes about 9 MB at 48 kHz.
-pub(super) const SPACE_KERNELS_KEPT: usize = 4;
-
 /// Frames per partition. Also the latency.
 pub(super) const PARTITION: usize = 512;
 /// Longest impulse kept from a file, in seconds at its own rate.
