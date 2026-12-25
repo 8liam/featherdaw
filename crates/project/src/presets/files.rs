@@ -3,7 +3,9 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
+use std::sync::{Arc, LazyLock, Mutex, PoisonError};
+use std::time::SystemTime;
 
 use studio_library::presets;
 use studio_plugin::{Preset, ProcessorId, factory_tags};
@@ -98,6 +100,53 @@ pub fn list_user_presets() -> Vec<PresetEntry> {
     found
 }
 
+/// What the list shows of one preset file.
+#[derive(Debug)]
+struct Summary {
+    name: String,
+    tags: Vec<String>,
+    processor: ProcessorId,
+}
+
+/// The size and modification time a summary was read at.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Stamp {
+    modified: SystemTime,
+    length: u64,
+}
+
+type Summaries = HashMap<PathBuf, (Stamp, Arc<Summary>)>;
+
+/// Preset files read so far. The list is made again on every step through the
+/// presets, and reads hundreds of files to find the few of one processor.
+static SUMMARIES: LazyLock<Mutex<Summaries>> = LazyLock::new(Mutex::default);
+
+/// The summary of a preset file, read again only when the file changed.
+fn summary(path: &Path) -> Result<Arc<Summary>, ProjectError> {
+    let stamp = fs::metadata(path).ok().and_then(|file| {
+        Some(Stamp {
+            modified: file.modified().ok()?,
+            length: file.len(),
+        })
+    });
+    let summaries = || SUMMARIES.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some((known, summary)) = summaries().get(path)
+        && Some(*known) == stamp
+    {
+        return Ok(Arc::clone(summary));
+    }
+    let preset = load_preset(path)?;
+    let summary = Arc::new(Summary {
+        name: preset.name,
+        tags: preset.tags,
+        processor: preset.config.processor,
+    });
+    if let Some(stamp) = stamp {
+        summaries().insert(path.to_path_buf(), (stamp, Arc::clone(&summary)));
+    }
+    Ok(summary)
+}
+
 fn scan(
     folder: &Path,
     processor: Option<&ProcessorId>,
@@ -121,25 +170,23 @@ fn scan(
                     pending.push(path);
                 }
             } else if presets::is_preset(&path) {
-                match load_preset(&path) {
-                    Ok(preset)
-                        if processor.is_none_or(|wanted| *wanted == preset.config.processor) =>
-                    {
+                match summary(&path) {
+                    Ok(preset) if processor.is_none_or(|wanted| *wanted == preset.processor) => {
                         let key = preset_key(&path);
                         let tags = match (&key, preset.tags.is_empty()) {
                             (Some(key), true) => key
                                 .strip_prefix(FACTORY_KEY_PREFIX)
                                 .map(factory_tags)
                                 .unwrap_or_default(),
-                            _ => preset.tags,
+                            _ => preset.tags.clone(),
                         };
                         found.push(PresetEntry {
-                            name: preset.name,
+                            name: preset.name.clone(),
                             favourite: key.is_some_and(|key| favourites.contains(&key)),
                             path,
                             source,
                             tags,
-                            processor: preset.config.processor,
+                            processor: preset.processor.clone(),
                         });
                     }
                     Ok(_) => {}

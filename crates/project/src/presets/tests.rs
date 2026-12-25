@@ -225,3 +225,57 @@ fn factory_entries_carry_palette_tags() {
         .find(|entry| !entry.tags.is_empty());
     assert!(tagged.is_some());
 }
+
+#[test]
+fn a_listed_preset_is_read_again_when_its_file_changes() {
+    studio_utils::paths::isolate_config_dir();
+    let fm = ProcessorId::new(builtin::FM_ID);
+    let config = ProcessorConfig::new(fm.clone());
+    let tags_of = |name: &str| {
+        list_presets(&fm)
+            .into_iter()
+            .find(|entry| entry.name == name)
+            .map(|entry| entry.tags)
+    };
+    let tag = |tag: &str| [tag.to_owned()];
+    let (path, _) = save_user_preset(config.clone(), "Listed", &tag("lead")).unwrap();
+    assert_eq!(tags_of("Listed"), Some(tag("lead").to_vec()));
+    // The same length, so only the time of the change tells them apart.
+    save_user_preset(config, "Listed", &tag("bass")).unwrap();
+    assert_eq!(tags_of("Listed"), Some(tag("bass").to_vec()));
+    std::fs::write(&path, "{ nope").unwrap();
+    assert_eq!(tags_of("Listed"), None);
+}
+
+/// Time to list one processor's presets, as each preset arrow does.
+/// `cargo test -p studio-project --release --lib list_timing -- --ignored --nocapture`.
+#[test]
+#[ignore = "timing harness"]
+fn list_timing() {
+    const RUNS: usize = 21;
+    let ms = |started: std::time::Instant| started.elapsed().as_secs_f64() * 1e3;
+    for processor in [
+        studio_plugin::builtin::WAVETABLE_ID,
+        studio_plugin::builtin::EQ_ID,
+    ] {
+        let processor = ProcessorId::new(processor);
+        let started = std::time::Instant::now();
+        let found = list_presets(&processor).len();
+        let first = ms(started);
+        let mut times: Vec<f64> = (0..RUNS)
+            .map(|_| {
+                let started = std::time::Instant::now();
+                std::hint::black_box(list_presets(&processor));
+                ms(started)
+            })
+            .collect();
+        times.sort_by(f64::total_cmp);
+        println!(
+            "{}: {found} presets, first {first:.2} ms, then {:.2} ms ({:.2} to {:.2})",
+            processor.as_str(),
+            times[RUNS / 2],
+            times[0],
+            times[RUNS - 1]
+        );
+    }
+}
