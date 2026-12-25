@@ -5,7 +5,7 @@
 //! the kernels of every impulse at the host rate, so the impulse choice only
 //! switches an index on the audio thread.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use super::config::*;
 use super::impulse::{FileImpulse, ImpulseSettings, generate};
@@ -101,6 +101,53 @@ struct Channel {
     dry: DelayLine,
 }
 
+pub(super) type StereoKernel = [Kernel; CHANNELS];
+
+/// The kernels of `SPACES` at one rate and stretch.
+struct Spaces {
+    rate: f64,
+    stretch: f64,
+    kernels: Arc<Vec<StereoKernel>>,
+}
+
+/// The space kernels made last, newest at the end. They depend only on the
+/// rate and the stretch, and take milliseconds to make on the UI thread.
+#[derive(Default)]
+pub(super) struct SpaceKernels(Vec<Spaces>);
+
+static SPACE_KERNELS: Mutex<SpaceKernels> = Mutex::new(SpaceKernels(Vec::new()));
+
+impl SpaceKernels {
+    pub(super) fn get(&mut self, rate: f64, stretch: f64, fft: &mut Fft) -> Arc<Vec<StereoKernel>> {
+        if let Some(found) = self
+            .0
+            .iter()
+            .find(|spaces| spaces.rate == rate && spaces.stretch == stretch)
+        {
+            return Arc::clone(&found.kernels);
+        }
+        let kernels: Arc<Vec<StereoKernel>> = Arc::new(
+            SPACES
+                .iter()
+                .map(|space| stereo_kernel(&generate(space, rate, stretch), fft))
+                .collect(),
+        );
+        if self.0.len() >= SPACE_KERNELS_KEPT {
+            self.0.remove(0);
+        }
+        self.0.push(Spaces {
+            rate,
+            stretch,
+            kernels: Arc::clone(&kernels),
+        });
+        kernels
+    }
+}
+
+fn stereo_kernel(impulse: &[Vec<f32>; CHANNELS], fft: &mut Fft) -> StereoKernel {
+    impulse.each_ref().map(|channel| Kernel::new(channel, fft))
+}
+
 pub(super) struct Convolver {
     stretch: f64,
     file: Option<FileImpulse>,
@@ -111,8 +158,10 @@ pub(super) struct Convolver {
     predelay: usize,
     dry: SmoothedParam,
     wet: SmoothedParam,
-    /// One stereo kernel per impulse choice.
-    kernels: Vec<[Kernel; CHANNELS]>,
+    /// One stereo kernel per generated space, shared between convolvers.
+    spaces: Arc<Vec<StereoKernel>>,
+    /// The kernel of the loaded file.
+    file_kernel: StereoKernel,
     fft: Option<Fft>,
     channels: Vec<Channel>,
 }
@@ -128,7 +177,8 @@ impl Convolver {
             predelay: 0,
             dry: SmoothedParam::new(DRY_DEFAULT as f32),
             wet: SmoothedParam::new(WET_DEFAULT as f32),
-            kernels: Vec::new(),
+            spaces: Arc::default(),
+            file_kernel: StereoKernel::default(),
             fft: None,
             channels: Vec::new(),
         }
@@ -136,27 +186,19 @@ impl Convolver {
 
     fn build(&mut self, rate: f64) {
         let mut fft = Fft::new();
-        let mut impulses: Vec<[Vec<f32>; CHANNELS]> = SPACES
-            .iter()
-            .map(|space| generate(space, rate, self.stretch))
-            .collect();
-        impulses.push(
-            self.file
-                .as_ref()
-                .map(|file| file.fit(rate, self.stretch))
-                .unwrap_or_default(),
-        );
-        self.kernels = impulses
-            .iter()
-            .map(|impulse| {
-                impulse
-                    .each_ref()
-                    .map(|channel| Kernel::new(channel, &mut fft))
-            })
-            .collect();
+        self.spaces = SPACE_KERNELS
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(rate, self.stretch, &mut fft);
+        self.file_kernel = self
+            .file
+            .as_ref()
+            .map(|file| stereo_kernel(&file.fit(rate, self.stretch), &mut fft))
+            .unwrap_or_default();
         let longest = self
-            .kernels
+            .spaces
             .iter()
+            .chain([&self.file_kernel])
             .flatten()
             .map(Kernel::partitions)
             .max()
@@ -240,7 +282,8 @@ impl Effect for Convolver {
         _transport: &TransportInfo,
     ) {
         let frames = inputs[0].len();
-        let (Some(fft), Some(kernel)) = (self.fft.as_mut(), self.kernels.get(self.choice)) else {
+        let kernel = self.spaces.get(self.choice).unwrap_or(&self.file_kernel);
+        let Some(fft) = self.fft.as_mut() else {
             for (input, output) in inputs.into_iter().zip(outputs) {
                 output.copy_from_slice(input);
             }
