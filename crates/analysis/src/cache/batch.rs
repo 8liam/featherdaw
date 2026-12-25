@@ -2,14 +2,17 @@
 
 use std::path::{Path, PathBuf};
 
+use studio_utils::parallel;
+
 use super::types::AnalysisCache;
-use crate::config::{AUDIO_EXTENSIONS, SKIPPED_DIR_NAMES};
+use crate::config::{AUDIO_EXTENSIONS, FILES_AT_ONCE, SKIPPED_DIR_NAMES};
 use crate::error::AnalysisError;
 use crate::types::{BatchOutcome, BatchProgress, BatchReport};
 
 /// Analyzes every audio file under `root`, skipping unchanged cached ones.
 ///
-/// Files are visited in sorted path order. Names starting with a dot (and
+/// Several files are analyzed at once and reported in sorted path order,
+/// on the calling thread. Names starting with a dot (and
 /// macOS `._` sidecars) and `__MACOSX` folders are skipped, as the library
 /// scanner does. A file that fails is recorded in
 /// the report and the batch goes on. `progress` runs after each file.
@@ -22,8 +25,11 @@ pub fn analyze_folder(
     let files = audio_files(root)?;
     let total = files.len();
     let mut report = BatchReport::default();
-    for (index, path) in files.iter().enumerate() {
-        let result = cache.get_or_analyze(path);
+    let mut done = 0;
+    let analyze = |path: &PathBuf| cache.get_or_analyze(path);
+    let workers = parallel::all_cores().min(FILES_AT_ONCE);
+    parallel::for_each(&files, workers, analyze, |path, result| {
+        done += 1;
         let outcome = match &result {
             Ok((_, true)) => {
                 report.cached += 1;
@@ -40,13 +46,13 @@ pub fn analyze_folder(
             }
         };
         progress(BatchProgress {
-            done: index + 1,
+            done,
             total,
             path,
             outcome,
             analysis: result.as_ref().ok().map(|(analysis, _)| analysis),
         });
-    }
+    });
     Ok(report)
 }
 

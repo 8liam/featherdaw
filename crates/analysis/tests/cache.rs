@@ -92,3 +92,60 @@ fn missing_folder_is_an_error() {
     let cache = AnalysisCache::in_dir(store.path()).unwrap();
     assert!(analyze_folder(&cache, std::path::Path::new("/no/such/folder"), |_| {}).is_err());
 }
+
+/// Writes `count` different one-shots and loops.
+fn write_library(folder: &std::path::Path, count: usize) -> Result<(), hound::Error> {
+    for index in 0..count {
+        let path = folder.join(format!("{index:03}.wav"));
+        let samples = if index % 2 == 0 {
+            kick(0.2 + index as f32 / 200.0)
+        } else {
+            click_track(90.0 + index as f32, 8.0)
+        };
+        write_wav(&path, &samples)?;
+    }
+    Ok(())
+}
+
+#[test]
+fn folder_batch_matches_files_analyzed_alone_in_path_order() {
+    let audio = tempfile::tempdir().unwrap();
+    let (batch, alone) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    write_library(audio.path(), 12).unwrap();
+    let batch = AnalysisCache::in_dir(batch.path()).unwrap();
+    let alone = AnalysisCache::in_dir(alone.path()).unwrap();
+    let mut names = Vec::new();
+    analyze_folder(&batch, audio.path(), |progress| {
+        names.push(progress.path.file_name().unwrap().to_owned());
+        assert_eq!(progress.done, names.len());
+        let (expected, _) = alone.get_or_analyze(progress.path).unwrap();
+        assert_eq!(progress.analysis, Some(&expected));
+    })
+    .unwrap();
+    assert_eq!(names.len(), 12);
+    assert!(names.is_sorted());
+}
+
+/// Prints how long a folder takes, against one file after another.
+#[test]
+#[ignore = "prints timings"]
+fn folder_timing() {
+    let audio = tempfile::tempdir().unwrap();
+    write_library(audio.path(), 120).unwrap();
+    for _ in 0..3 {
+        let store = tempfile::tempdir().unwrap();
+        let cache = AnalysisCache::in_dir(store.path()).unwrap();
+        let started = std::time::Instant::now();
+        for index in 0..120 {
+            let path = audio.path().join(format!("{index:03}.wav"));
+            cache.get_or_analyze(&path).unwrap();
+        }
+        let alone = started.elapsed().as_secs_f64();
+        let store = tempfile::tempdir().unwrap();
+        let cache = AnalysisCache::in_dir(store.path()).unwrap();
+        let started = std::time::Instant::now();
+        analyze_folder(&cache, audio.path(), |_| {}).unwrap();
+        let together = started.elapsed().as_secs_f64();
+        println!("120 files: one by one {alone:.2} s, folder {together:.2} s");
+    }
+}

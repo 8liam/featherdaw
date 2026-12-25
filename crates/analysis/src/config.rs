@@ -18,6 +18,8 @@ pub const AUDIO_EXTENSIONS: [&str; 9] = [
 pub const NATIVE_SAMPLE_RATE: u32 = 0;
 /// Folder names a batch never enters (macOS zip residue). Dot names are skipped too.
 pub const SKIPPED_DIR_NAMES: [&str; 1] = ["__MACOSX"];
+/// Most files of a folder analyzed at once. Each is held decoded in memory.
+pub const FILES_AT_ONCE: usize = 8;
 /// Seconds per minute.
 pub const SECS_PER_MINUTE: f32 = 60.0;
 /// Pitch classes in an octave.
