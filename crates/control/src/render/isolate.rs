@@ -4,7 +4,7 @@
 use std::collections::BTreeSet;
 use std::ops::ControlFlow;
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use studio_core::{ChannelKind, MixerTrackIndex, Project, SamplePool};
 use studio_engine::config::MAX_BLOCK_FRAMES;
@@ -13,8 +13,10 @@ use studio_engine::{
 };
 use studio_plugin::{ProcessSetup, Registry};
 use studio_project::compile_offline_hosted;
+use studio_utils::parallel;
 
 use super::render::{check_plugins, check_sample_rate, decode_samples, resolve_range};
+use crate::config::RENDER_FILES_AT_ONCE;
 use crate::error::ControlError;
 use crate::model::{RangeSpec, TailSpec};
 
@@ -184,12 +186,22 @@ impl SongRenderer {
     /// Renders `project`, which is the project this was made for or a copy
     /// that uses the same samples. Blocking.
     pub fn render(&self, project: &Project) -> Result<RenderedAudio, ControlError> {
+        let mut audio = self.render_each(std::slice::from_ref(project), |audio| audio)?;
+        Ok(audio.pop().unwrap_or_default())
+    }
+
+    /// `render` for several projects at once: each result of `listen`, in the
+    /// order of `projects`. `listen` runs on the thread that rendered, so
+    /// audio it does not return is freed before the next render. Blocking.
+    pub fn render_each<R: Send>(
+        &self,
+        projects: &[Project],
+        listen: impl Fn(RenderedAudio) -> R + Sync,
+    ) -> Result<Vec<R>, ControlError> {
         let setup = ProcessSetup {
             sample_rate: self.sample_rate,
             max_block_frames: MAX_BLOCK_FRAMES,
         };
-        let (song, processors, host) =
-            compile_offline_hosted(project, &self.pool, Arc::clone(&self.registry), setup);
         let options = ExportOptions {
             bit_depth: BitDepth::Float32,
             tail: self.tail.into(),
@@ -197,14 +209,32 @@ impl SongRenderer {
             dither: false,
             level: LevelMode::Off,
         };
-        // Progress never stops this render, so audio always comes back.
-        let audio = render_offline(&song, processors, self.sample_rate, &options, |_| {
-            ControlFlow::Continue(())
+        // The hosts stay on this thread, so hosted plugins shut down where
+        // they were created.
+        let (songs, hosts): (Vec<_>, Vec<_>) = projects
+            .iter()
+            .map(|project| {
+                let (song, processors, host) =
+                    compile_offline_hosted(project, &self.pool, Arc::clone(&self.registry), setup);
+                (Mutex::new(Some((song, processors))), host)
+            })
+            .unzip();
+        let workers = parallel::all_cores().min(RENDER_FILES_AT_ONCE);
+        let heard = parallel::map(&songs, workers, |song| {
+            let song = song.lock().unwrap_or_else(PoisonError::into_inner).take();
+            let Some((song, processors)) = song else {
+                return Ok(listen(RenderedAudio::default()));
+            };
+            // Progress never stops this render, so audio always comes back.
+            let audio = render_offline(&song, processors, self.sample_rate, &options, |_| {
+                ControlFlow::Continue(())
+            })?;
+            Ok(listen(audio.unwrap_or_default()))
         });
-        let plugins = check_plugins(&host);
-        drop(host);
-        let audio = audio?.unwrap_or_default();
-        plugins?;
-        Ok(audio)
+        let heard = heard
+            .into_iter()
+            .collect::<Result<Vec<R>, ControlError>>()?;
+        hosts.iter().try_for_each(check_plugins)?;
+        Ok(heard)
     }
 }

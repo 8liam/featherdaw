@@ -8,8 +8,9 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use studio_control::{
-    RangeSpec, RenderFile, RenderOptions, StemJob, StemSettings, decode_samples, plan_stems,
-    render_files, render_stems, resolve_range, stem_options,
+    RangeSpec, RenderFile, RenderOptions, SongRenderer, StemJob, StemSettings, TailSpec,
+    decode_samples, isolate_track, plan_stems, render_files, render_stems, resolve_range,
+    stem_options, stem_tracks,
 };
 use studio_core::{PPQ, Project, SamplePool, Tick};
 use studio_engine::config::MAX_BLOCK_FRAMES;
@@ -104,6 +105,33 @@ fn stems_match_files_rendered_alone() {
     }
 }
 
+/// The song and each of its tracks alone, and a renderer for `range`.
+fn solos(project: &Project, range: RangeSpec) -> (Vec<Project>, SongRenderer) {
+    let registry = Arc::new(Registry::with_builtins());
+    let renderer = SongRenderer::new(project, registry, RATE, range, TailSpec::Cut).unwrap();
+    let mut projects = vec![project.clone()];
+    projects.extend(
+        stem_tracks(project)
+            .into_iter()
+            .map(|track| isolate_track(project, track)),
+    );
+    (projects, renderer)
+}
+
+#[test]
+fn solos_rendered_together_match_solos_rendered_alone() {
+    let range = RangeSpec::Ticks {
+        start: Tick(BAR * 16),
+        end: Tick(BAR * 18),
+    };
+    let (projects, renderer) = solos(&demo("night-drive"), range);
+    let together = renderer.render_each(&projects, |audio| audio).unwrap();
+    assert_eq!(together.len(), projects.len());
+    for (project, together) in projects.iter().zip(&together) {
+        assert!(renderer.render(project).unwrap() == *together);
+    }
+}
+
 #[test]
 fn stopping_or_failing_ends_every_file() {
     let project = demo("night-drive");
@@ -124,6 +152,29 @@ fn stopping_or_failing_ends_every_file() {
         ControlFlow::Continue(())
     });
     assert!(failed.is_err());
+}
+
+/// Prints how long hearing every track of a demo song alone takes.
+#[test]
+#[ignore = "prints timings"]
+fn solo_timing() {
+    let range = RangeSpec::Ticks {
+        start: Tick(BAR * 16),
+        end: Tick(BAR * 20),
+    };
+    let (projects, renderer) = solos(&demo("black-ice"), range);
+    for _ in 0..3 {
+        let started = Instant::now();
+        for project in &projects {
+            renderer.render(project).unwrap();
+        }
+        let alone = started.elapsed().as_secs_f64();
+        let started = Instant::now();
+        renderer.render_each(&projects, |audio| audio.peak).unwrap();
+        let together = started.elapsed().as_secs_f64();
+        let count = projects.len();
+        println!("{count} renders: one by one {alone:.2} s, together {together:.2} s");
+    }
 }
 
 /// Prints how long the stems of a demo song take.

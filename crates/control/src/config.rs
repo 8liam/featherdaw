@@ -105,7 +105,7 @@ pub const MP3_EXTENSION: &str = "mp3";
 pub const OGG_EXTENSION: &str = "ogg";
 /// Name of the master stem file, after the base name.
 pub const MASTER_STEM_NAME: &str = "Master";
-/// Most files of one export rendered at once. Each holds up to a whole song
+/// Most songs or stems rendered at once. Each holds up to a whole song
 /// of audio in memory.
 pub const RENDER_FILES_AT_ONCE: usize = 8;
 /// Separator between the base name and the track in stem file names.

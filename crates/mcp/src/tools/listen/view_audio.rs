@@ -10,7 +10,7 @@ use studio_control::{
     PatternStatsView, ProjectInfo, Query, RangeSpec, RenderSpec, RequestPayload, Response,
     SessionCommand, SongRenderer, TailSpec, isolate_track,
 };
-use studio_core::{MixerTrackIndex, Tick};
+use studio_core::{MixerTrackIndex, Project, Tick};
 
 use super::super::reference::check_audio_file;
 use super::super::registry::{Effect, ToolRegistry, ToolResult};
@@ -234,18 +234,27 @@ fn project_shots(studio: &mut Studio, args: &ViewArgs) -> Result<Vec<Shot>, Tool
         range,
         TailSpec::Cut,
     )?;
-    args.tracks
+    let titles = args
+        .tracks
         .iter()
         .map(|index| {
-            let track = MixerTrackIndex(*index);
-            let name = project
-                .mixer_track(track)
-                .map(|strip| strip.name.clone())
+            let strip = project
+                .mixer_track(MixerTrackIndex(*index))
                 .ok_or_else(|| ToolError::Arguments(format!("no mixer track {index}")))?;
-            let heard = Heard::from(renderer.render(&isolate_track(&project, track))?);
-            Ok(shot(format!("{index} {name} (bars)"), &heard))
+            Ok(format!("{index} {} (bars)", strip.name))
         })
-        .collect()
+        .collect::<Result<Vec<String>, ToolError>>()?;
+    let alone: Vec<Project> = args
+        .tracks
+        .iter()
+        .map(|index| isolate_track(&project, MixerTrackIndex(*index)))
+        .collect();
+    let heard = renderer.render_each(&alone, Heard::from)?;
+    Ok(titles
+        .into_iter()
+        .zip(&heard)
+        .map(|(title, heard)| shot(title, heard))
+        .collect())
 }
 
 fn file_shot(file: &FileArg) -> Result<Shot, ToolError> {
