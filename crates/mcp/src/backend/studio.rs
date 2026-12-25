@@ -284,13 +284,15 @@ impl Studio {
 
     fn library_query(&mut self, read: LibraryQuery) -> Result<Response, ToolError> {
         if matches!(read, LibraryQuery::Folders) {
-            let folders = Library {
-                config: self.library_config()?,
-                index: Default::default(),
-            };
-            return Ok(query_library(&folders, read)?);
+            let config = self.library_config()?;
+            return Ok(query_library(&config.folders, &Default::default(), read)?);
         }
-        Ok(query_library(self.library(false)?, read)?)
+        let library = self.library(false)?;
+        Ok(query_library(
+            &library.config.folders,
+            &library.index,
+            read,
+        )?)
     }
 
     /// The on-disk analysis cache.
