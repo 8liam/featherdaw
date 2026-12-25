@@ -10,6 +10,12 @@ The Rust toolchain pinned in `rust-toolchain.toml` (1.100, with rustfmt and clip
 cargo run -p featherdaw --release
 ```
 
+A new git worktree starts without build output. Run this first to take the compiled dependencies from the worktree built last. It needs a file system that can clone files, such as APFS, and both worktrees on one volume:
+
+```sh
+scripts/seed-target.sh
+```
+
 The binary takes an optional project and flags:
 
 ```sh
