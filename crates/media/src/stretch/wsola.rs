@@ -8,8 +8,8 @@ use std::f32::consts::TAU;
 use studio_core::SampleBuffer;
 
 use crate::config::{
-    STRETCH_MATCH_STRIDE, STRETCH_MIN_WINDOW, STRETCH_TOLERANCE_DIVISOR, STRETCH_WEIGHT_FLOOR,
-    STRETCH_WINDOW_SECONDS,
+    STRETCH_MATCH_BLOCK, STRETCH_MATCH_STRIDE, STRETCH_MIN_WINDOW, STRETCH_TOLERANCE_DIVISOR,
+    STRETCH_WEIGHT_FLOOR, STRETCH_WINDOW_SECONDS,
 };
 
 /// `buffer` played `ratio` times as long at the same pitch. A ratio of 2.0
@@ -103,7 +103,10 @@ fn mono(planes: &[&[f32]], frames: usize) -> Vec<f32> {
 
 /// The start within `tolerance` of `nominal`, no later than `latest`, whose first `length` frames
 /// look most like the frames at `natural`, the previous grain's continuation.
-fn best_match(
+/// Audio past the end of `guide` counts as silence. Candidates are scored a
+/// block at a time, which the compiler turns into vector code; each one's
+/// products are still added in the same order, so the scores are the same.
+pub(super) fn best_match(
     guide: &[f32],
     natural: usize,
     nominal: usize,
@@ -111,18 +114,37 @@ fn best_match(
     length: usize,
     latest: usize,
 ) -> usize {
-    let at = |index: usize| guide.get(index).copied().unwrap_or(0.0);
     let low = nominal.saturating_sub(tolerance);
-    let high = (nominal + tolerance).min(latest);
+    let high = (nominal + tolerance).min(latest).max(low);
     let mut best = (nominal, f32::NEG_INFINITY);
-    for candidate in low..=high.max(low) {
-        let score: f32 = (0..length)
-            .step_by(STRETCH_MATCH_STRIDE)
-            .map(|i| at(natural + i) * at(candidate + i))
-            .sum();
-        if score > best.1 {
-            best = (candidate, score);
+    let mut first = low;
+    while first <= high {
+        let mut scores = [0.0_f32; STRETCH_MATCH_BLOCK];
+        for offset in (0..length).step_by(STRETCH_MATCH_STRIDE) {
+            let Some(wanted) = guide.get(natural + offset) else {
+                break;
+            };
+            let start = first + offset;
+            if let Some(frames) = guide
+                .get(start..start + STRETCH_MATCH_BLOCK)
+                .and_then(<[f32]>::as_array::<STRETCH_MATCH_BLOCK>)
+            {
+                for (score, frame) in scores.iter_mut().zip(frames) {
+                    *score += wanted * frame;
+                }
+            } else {
+                let frames = guide.get(start..).unwrap_or_default();
+                for (score, frame) in scores.iter_mut().zip(frames) {
+                    *score += wanted * frame;
+                }
+            }
         }
+        for (candidate, score) in (first..=high).zip(scores) {
+            if score > best.1 {
+                best = (candidate, score);
+            }
+        }
+        first += STRETCH_MATCH_BLOCK;
     }
     best.0
 }

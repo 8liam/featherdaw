@@ -1,3 +1,5 @@
+use super::wsola::best_match;
+use crate::config::STRETCH_MATCH_STRIDE;
 use std::f32::consts::TAU;
 
 use studio_core::SampleBuffer;
@@ -122,5 +124,87 @@ fn stretching_adds_no_clicks() {
             .map(|pair| (pair[1] - pair[0]).abs())
             .fold(0.0, f32::max);
         assert!(jump < steepest * 1.5, "ratio {ratio}: jump {jump}");
+    }
+}
+
+/// The search as it reads on paper: one start at a time.
+fn best_match_one_by_one(
+    guide: &[f32],
+    natural: usize,
+    nominal: usize,
+    tolerance: usize,
+    length: usize,
+    latest: usize,
+) -> usize {
+    let at = |index: usize| guide.get(index).copied().unwrap_or(0.0);
+    let low = nominal.saturating_sub(tolerance);
+    let high = (nominal + tolerance).min(latest);
+    let mut best = (nominal, f32::NEG_INFINITY);
+    for candidate in low..=high.max(low) {
+        let score: f32 = (0..length)
+            .step_by(STRETCH_MATCH_STRIDE)
+            .map(|i| at(natural + i) * at(candidate + i))
+            .sum();
+        if score > best.1 {
+            best = (candidate, score);
+        }
+    }
+    best.0
+}
+
+/// Noise over a tone, so that every start scores differently.
+fn rough(frames: usize) -> Vec<f32> {
+    let mut seed = 0x1234_5678_u32;
+    (0..frames)
+        .map(|frame| {
+            seed ^= seed << 13;
+            seed ^= seed >> 17;
+            seed ^= seed << 5;
+            (frame as f32 * 0.03).sin() * 0.5 + (seed as f32 / u32::MAX as f32 - 0.5)
+        })
+        .collect()
+}
+
+#[test]
+fn scoring_starts_in_blocks_finds_the_same_one() {
+    let guide = rough(6_000);
+    let silence = vec![0.0; 6_000];
+    let (tolerance, length) = (300, 1_200);
+    for guide in [&guide, &silence] {
+        for latest in [0, 7, 3_600, 4_800, 5_999] {
+            for nominal in (0..=latest).step_by(397).chain([latest]) {
+                for natural in [0, nominal + 13, latest + length] {
+                    assert_eq!(
+                        best_match(guide, natural, nominal, tolerance, length, latest),
+                        best_match_one_by_one(guide, natural, nominal, tolerance, length, latest),
+                        "natural {natural}, nominal {nominal}, latest {latest}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// Prints how long the grain search of a 60 second clip takes.
+#[test]
+#[ignore = "prints timings"]
+fn grain_search_timing() {
+    let guide = rough(48_000 * 60);
+    let latest = guide.len() - 2_400;
+    type Search = fn(&[f32], usize, usize, usize, usize, usize) -> usize;
+    let searches: [(&str, Search); 2] = [
+        ("one by one", best_match_one_by_one),
+        ("blocks", best_match),
+    ];
+    for (name, search) in searches {
+        for _ in 0..3 {
+            let started = std::time::Instant::now();
+            let mut previous = 0;
+            for nominal in (0..latest).step_by(960) {
+                previous = search(&guide, previous + 1_200, nominal, 300, 1_200, latest);
+            }
+            std::hint::black_box(previous);
+            println!("{name}: {:.1} ms", started.elapsed().as_secs_f64() * 1e3);
+        }
     }
 }
