@@ -137,7 +137,11 @@ fn folder_words_override_the_audio_guess() {
     assert_eq!(analysis.audio_class, SampleClass::Kick);
     assert_eq!(analysis.class_source, ClassSource::Path);
 
-    let plain = dir.path().join("untitled.wav");
+    // Deep enough that the temporary folder's random name is not read as a
+    // class word: ".tmp5fx3ab" would make this an effect.
+    let misc = dir.path().join("Misc").join("Misc").join("Misc");
+    std::fs::create_dir_all(&misc).unwrap();
+    let plain = misc.join("untitled.wav");
     write_wav(&plain, &kick(0.5)).unwrap();
     let analysis = analyze_file(&plain).unwrap();
     assert_eq!(analysis.class, SampleClass::Kick);
