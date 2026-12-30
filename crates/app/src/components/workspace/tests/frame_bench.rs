@@ -251,10 +251,20 @@ impl Bench<'_> {
     /// Drags the piano roll in circles. The frame is drawn within the move.
     fn drag(&mut self) -> Phase {
         let workspace = self.workspace.clone();
-        let panel = self.cx.update(|_, cx| {
-            let roll = workspace.read(cx).floating(PanelKind::PianoRoll).unwrap();
-            roll.frame.read(cx).geometry()
+        // In front, so no other panel covers its title bar.
+        self.cx.update(|window, cx| {
+            workspace.update(cx, |this, cx| {
+                this.set_panel(PanelKind::PianoRoll, true, window, cx);
+            });
         });
+        self.cx.run_until_parked();
+        let place = |cx: &mut VisualTestContext| {
+            cx.update(|_, cx| {
+                let roll = workspace.read(cx).floating(PanelKind::PianoRoll).unwrap();
+                roll.frame.read(cx).geometry()
+            })
+        };
+        let panel = place(self.cx);
         let grab = point(
             px(DESK_CORNER.0 + panel.x + panel.width - TITLE_GRAB_FROM_RIGHT),
             px(DESK_CORNER.1 + panel.y + 12.0),
@@ -281,6 +291,7 @@ impl Bench<'_> {
                 .frames
                 .extend(cost.filter(|_| after > before).map(millis));
         }
+        assert_ne!(place(self.cx), panel, "the press missed the title bar");
         self.cx
             .simulate_mouse_up(grab, MouseButton::Left, modifiers);
         phase

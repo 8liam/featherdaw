@@ -172,9 +172,8 @@ fn window_shot() {
     settle(&mut cx);
     if let Some(drag) = option(DRAG) {
         let at: Vec<f32> = drag.split(',').map(|part| part.parse().unwrap()).collect();
-        let [from_x, from_y, to_x, to_y] = at[..] else {
-            panic!("a drag like 640,155,300,400");
-        };
+        let [from_x, from_y, to_x, to_y] =
+            <[f32; 4]>::try_from(at).expect("a drag like 640,155,300,400");
         cx.update_window(window.into(), |_, window, cx| {
             let left = MouseButton::Left;
             window.dispatch_event(
