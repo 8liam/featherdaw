@@ -203,6 +203,8 @@ Keys are written for macOS. On Windows and Linux, use Ctrl for Cmd and Alt for O
 | Enter | Maximize or restore the playlist |
 | Esc, F12 | Close the focused panel, close all |
 | Tab | Next panel |
+| Drag a panel | It sticks to the sides and to other panels. Drop it at the left or right side to fill half, near a corner a quarter |
+| Opt while dragging a panel | No sticking, no halves |
 
 </details>
 

@@ -115,9 +115,11 @@ Decisions:
 
 - The Browser docks left in a horizontal resizable split (`gpui::component::resizable::h_resizable`). Width persists in settings.
 - The Playlist fills the workspace and is always present behind floating panels, as in FL. Enter maximizes or restores it.
-- Channel rack, Piano roll and Mixer are floating panels inside the main window. FeatherDAW implements them as a `floating_panel` component: title bar with drag to move, close button, resize from the bottom-right corner, click to raise. F6, F7 and F9 toggle visibility. Escape closes the focused panel. F12 closes all. Tab cycles focus between open panels. Panel geometry persists per project, like FL.
+- Channel rack, Piano roll and Mixer are floating panels inside the main window. FeatherDAW implements them as a `floating_panel` component: title bar with drag to move, close button, resize from every edge and corner, click to raise. F6, F7 and F9 toggle visibility. Escape closes the focused panel. F12 closes all. Tab cycles focus between open panels. Panel geometry persists per project, like FL.
 - A corner notice asks for a GitHub star once, 15 minutes into a session. It waits while a dialog or a recording is open. `star_prompt_shown` in settings is written before it appears, so it never comes back.
-- Panels do not snap to each other in v1. That is a deliberate deviation.
+- A dragged or resized edge sticks within 10 points of a side of the room (the area under the toolbar and beside the browser) or of an edge of another open panel, and a line in the accent color shows where. When the pointer reaches the left or right side of the room, an outline shows the half, or near a corner the quarter, that the panel fills when it is let go. The next move gives it its old size back. Option (Alt elsewhere) turns both off while it is held.
+- The arithmetic is `panel_snap::snap` in `crates/ui`, a pure function on rectangles. `PanelSpace` measures the room, knows which panels are on show and draws the guides. A panel sticks once its owner calls `set_space` and passes it to `PanelSpace::set_shown`.
+- A panel is drawn where its title bar can be grabbed, also when its saved place is outside a smaller window. The saved place stays until the panel is dragged.
 - The macOS native menu bar carries File, Edit, Add, Patterns, View, Options, Tools and Help in FL's order, set with `cx.set_menus`. The toolbar has the same menus as words at its left, or behind one Menu button when the window is too narrow for them. Both build from one spec, `studio_state::menu::MAIN_MENU`, so items, labels and check marks match.
 - Themes: Dark (default), Light, Classic, Lagoon, and System, which follows the operating system between Dark and Light while the app runs. Each is one `Palette` in `crates/ui/src/theme/config.rs`, the only place with hex colors. `set_theme` switches live and repaints every window; the choice is `theme` in settings. Project colors are user data and stay as stored: text and notes on them take `ThemeColors::ink_on`.
 
@@ -135,7 +137,7 @@ Each row is one GPUI view (`Entity<T>` implementing `Render`) or one stateless c
 | Piano roll | `PianoRoll` view | `crates/editors/src/piano_roll/` | Keyboard, grid, notes, velocity lane, lane divider and scrollbar: all painted with `canvas`; the color swatch and the lane's target button lie over it; playhead in a separate small view |
 | Playlist | `Playlist` view | `crates/editors/src/playlist/` | Ruler, marker lane, track headers and clips in one canvas; clip picker beside it; playhead overlay view |
 | Mixer | `Mixer` view | `crates/panels/src/mixer/` | Horizontal strip list; the `meter` widget is a cached view of its own, laid over the strip beside the fader |
-| Floating panel frame | `FloatingPanel` view | `crates/ui/src/floating_panel/` | Generic container for rack, piano roll, mixer |
+| Floating panel frame | `FloatingPanel` view | `crates/ui/src/floating_panel/` | Generic container for rack, piano roll, mixer. `PanelSpace` lies over them and draws the snap guides |
 | Knob, fader, meter, LCD, step button, waveform | `RenderOnce` components | `crates/ui/src/<name>/` | Custom painted with `canvas` |
 
 ## 4. Keyboard and mouse
@@ -1006,7 +1008,7 @@ Workspace behaviour that no other section states:
 
 - Menu items whose key has no Cmd dispatch a wrapper action (`menus::FromMenu`). macOS would otherwise bind the key as a menu shortcut and take it from a text input.
 - F5 focuses the playlist before it hides it. F6, F7, F9 and Opt+F8 show or hide. Return maximizes the playlist and restores.
-- A panel drag or resize records `Edit::SetPanelLayout` once, on release, so it is one undo step. Panel visibility is copied into the project just before a save without an undo step.
+- A panel drag or resize records `Edit::SetPanelLayout` once, on release, so it is one undo step, also when the panel fills a half. Panel visibility is copied into the project just before a save without an undo step.
 - One settings window has FL's tab strip: MIDI, Audio, General, File, Project, Info, About, Appearance. F10 opens it on MIDI and F11 on Info; each Options settings item opens its tab. The theme in Appearance applies and saves at once; Cancel keeps it. Project and Info changes are undoable project edits.
 - The native menu bar is a snapshot, so the workspace rebuilds it when metronome, typing keyboard, precount, song mode or snap change, to keep the check marks right.
 - Settings keep the open panels and browser width for the next new session. An opened project brings its own panel layout.
