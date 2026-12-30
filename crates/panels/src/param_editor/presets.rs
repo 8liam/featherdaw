@@ -303,6 +303,7 @@ impl ParamEditor {
         Some(
             div()
                 .id(SAMPLE_NAME_ID)
+                .debug_selector(|| SAMPLE_NAME_ID.into())
                 .flex()
                 .items_center()
                 .gap_2()

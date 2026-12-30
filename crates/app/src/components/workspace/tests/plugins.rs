@@ -2,7 +2,7 @@
 //! them.
 
 use gpui::{KeyUpEvent, Keystroke, ModifiersChangedEvent};
-use studio_core::{ChannelId, ProcessorKey};
+use studio_core::{AutomationTarget, ChannelId, ProcessorKey};
 use studio_host_common::TypedKey;
 use studio_panels::ParamEditor;
 use studio_ui::PanelWindowState;
@@ -519,6 +519,62 @@ fn the_preset_menu_opens_over_the_panel(cx: &mut TestAppContext) {
     assert_eq!(app.plugin_stack(), [synth]);
     app.keys("escape");
     assert_eq!(app.plugin_stack(), []);
+}
+
+#[gpui::test]
+fn the_link_dialog_opens_over_the_panel(cx: &mut TestAppContext) {
+    let mut app = launch(cx);
+    let limiter = app.open_new(LIMITER);
+    app.cx.update(|window, cx| {
+        studio_panels::link_dialog::open_link(AutomationTarget::Tempo.into(), window, cx);
+    });
+    app.settle();
+    assert!(!app.no_dialog());
+    app.keys("escape");
+    assert!(app.no_dialog());
+    assert_eq!(app.plugin_stack(), [limiter]);
+}
+
+#[gpui::test]
+fn a_knob_drag_is_one_edit_and_leaves_the_panel_in_place(cx: &mut TestAppContext) {
+    let mut app = launch(cx);
+    let limiter = app.open_new(LIMITER);
+    let (place, edits) = (app.plugin_place(limiter), app.history_len());
+    let page = app.cx.debug_bounds("param-page").unwrap();
+    // The first knob, wherever the page puts it.
+    let mut at = page.origin + point(px(10.0), px(10.0));
+    while app.history_len() == edits {
+        assert!(at.y < page.bottom(), "no knob on the page");
+        app.drag_by(at, (0.0, -40.0), PLAIN);
+        at.x += px(20.0);
+        if at.x >= page.right() {
+            at = point(page.origin.x + px(10.0), at.y + px(20.0));
+        }
+    }
+    assert_eq!(app.history_len(), edits + 1);
+    assert_eq!(app.plugin_place(limiter), place);
+    let changed = app.cx.update(|_, cx| {
+        let project = AppState::global(cx).project.read(cx).project();
+        !project.processor(limiter).unwrap().state.params.is_empty()
+    });
+    assert!(changed);
+}
+
+#[gpui::test]
+fn a_sample_drops_from_the_browser_onto_an_editor(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = launch(cx);
+    super::samples::open_user_folder(app.cx, dir.path());
+    let sampler = app.open_new(SAMPLER);
+    let from = app.cx.debug_bounds("browser-row-user-hit.wav").unwrap();
+    let to = app.cx.debug_bounds("sampler-file").unwrap();
+    let way = to.center() - from.center();
+    app.drag_by(from.center(), (way.x.into(), way.y.into()), PLAIN);
+    let blob = app.cx.update(|_, cx| {
+        let project = AppState::global(cx).project.read(cx).project();
+        project.processor(sampler).unwrap().state.blob.clone()
+    });
+    assert!(String::from_utf8_lossy(&blob.0).contains("user-hit.wav"));
 }
 
 #[gpui::test]

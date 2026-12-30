@@ -42,7 +42,7 @@ fn click(cx: &mut VisualTestContext, position: Point<Pixels>) {
     cx.run_until_parked();
 }
 
-fn open_user_folder(cx: &mut VisualTestContext, dir: &Path) {
+pub(super) fn open_user_folder(cx: &mut VisualTestContext, dir: &Path) {
     let path = dir.join("User Samples");
     std::fs::create_dir(&path).unwrap();
     user_sample(&path);
