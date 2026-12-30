@@ -124,7 +124,9 @@ To try it out, choose Help > Open demo song. It loads Night drive, an 83 second 
 - CLAP and VST3 plugins are found in the standard folders, plus Audio Units on macOS. They appear next to the built-ins, grouped by format and maker.
 - Each plugin is scanned in a separate process, so a broken plugin cannot crash the scan. Options > Plugins lists what was found and rescans on request.
 - Run a plugin in its own process on macOS and Linux, so a crash only silences that plugin and a click on its slot reloads it.
-- Open a plugin's own window, or use the generic knob editor.
+- Editors of built-in instruments and effects open as panels in the main window, several at a time. They move, resize, minimize, stick and close like the piano roll.
+- Open a third-party plugin's own window, or use the generic knob editor. On macOS the window stays above FeatherDAW and out of the way of other apps.
+- The typing keyboard plays the instrument whose editor is in front, in plugin windows too (macOS).
 - A project keeps the settings of plugins you don't have, so it still works on a machine that has them.
 
 ### Automation
@@ -249,7 +251,7 @@ Keys are written for macOS. On Windows and Linux, use Ctrl for Cmd and Alt for O
 <details>
 <summary>What this alpha does not do yet</summary>
 
-- Plugin hosting is new and only tested on macOS. Plugin windows open on macOS. On Windows and Linux only CLAP plugins with their own floating window open one, and other plugins get the knob editor.
+- Plugin hosting is new and only tested on macOS. Plugin windows open on macOS. On Windows and Linux only CLAP plugins with their own floating window open one, and other plugins get the knob editor. In those floating windows the typing keyboard does not play, and neither does it in plugins that show a web page.
 - Plugin latency compensation stops at about 340 ms (16,384 frames at 48 kHz). Longer latencies are only partly compensated. Plugins get stereo audio only, with no sidechain.
 - A plugin that crashes while playing takes FeatherDAW down with it, unless you turn on "Run sandboxed" for it (macOS and Linux, off by default). Scanning runs in a separate process, so a crash there is safe.
 - Pitch bend from a MIDI keyboard plays live on the selected channel but is not recorded. A VST3 plugin bends only if it maps MIDI pitch bend to a parameter.

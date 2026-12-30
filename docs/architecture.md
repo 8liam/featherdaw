@@ -116,6 +116,7 @@ Decisions:
 - The Browser docks left in a horizontal resizable split (`gpui::component::resizable::h_resizable`). Width persists in settings.
 - The Playlist fills the workspace and is always present behind floating panels, as in FL. Enter maximizes or restores it.
 - Channel rack, Piano roll and Mixer are floating panels inside the main window. FeatherDAW implements them as a `floating_panel` component: title bar with drag to move, close button, resize from every edge and corner, click to raise. F6, F7 and F9 toggle visibility. Escape closes the focused panel. F12 closes all. Tab cycles focus between open panels. Panel geometry persists per project, like FL.
+- The editors of built-in plugins are floating panels too, in the same stack (`workspace/plugin_panels.rs`). A new one opens beside the panel it came from, or over it a little further down and right, at the height its editor wants. When the window is lower than that, the page scrolls inside. A second open raises the panel that is there. Its place and size are kept per plugin until the project closes. They are not in the project file or the undo history, and `PanelKind` does not know these panels.
 - A corner notice asks for a GitHub star once, 15 minutes into a session. It waits while a dialog or a recording is open. `star_prompt_shown` in settings is written before it appears, so it never comes back.
 - A dragged or resized edge sticks within 10 points of a side of the room (the area under the toolbar and beside the browser) or of an edge of another open panel, and a line in the accent color shows where. When the pointer reaches the left or right side of the room, an outline shows the half, or near a corner the quarter, that the panel fills when it is let go. The next move gives it its old size back. Option (Alt elsewhere) turns both off while it is held.
 - The arithmetic is `panel_snap::snap` in `crates/ui`, a pure function on rectangles. `PanelSpace` measures the room, knows which panels are on show and draws the guides. A panel sticks once its owner calls `set_space` and passes it to `PanelSpace::set_shown`.
@@ -161,7 +162,7 @@ FL Studio's own Mac build sets the precedent: the manual remaps quick quantize f
 - Single-letter tool keys (P, B, D, E, C, T, Z) and digits are also limited to the `Playlist`, `PianoRoll`, `ChannelRack` and `Mixer` contexts, so they never fire from the browser.
 - The spike confirmed that `shift-0`, `alt-1`, `=`, `-`, `f5`, `alt-f8`, `cmd-alt-q`, `pageup`, `home`, `delete`, `backspace`, `cmd-shift-z`, `shift-enter` and `alt-delete` all parse. gpui-pre-macos 0.3.16 (`events.rs`) reports Shift plus a key that is not a lowercase letter as the shifted character without Shift, so the editors bind both `shift-0` and `)`, and so on through `shift-6` and `^` (US layout). Not yet pressed on hardware.
 - On Mac laptops, Home is fn+left, PgUp/PgDown are fn+up/fn+down, Delete is fn+delete. These are macOS keyboard facts, not FL rules.
-- When typing keyboard to piano is on, letter keys play notes on the selected channel. Tools then need Shift plus the letter, as in FL. The layout is two rows: white keys Z X C V B N M and Q W E R T Y U, black keys S D G H J and 2 3 5 6 7, from MIDI key 60. It lives in `crates/app/src/keymap/config.rs`. FL's own layout was not checked against a source.
+- When typing keyboard to piano is on, letter keys play notes on the selected channel. Tools then need Shift plus the letter, as in FL. The layout is two rows: white keys Z X C V B N M and Q W E R T Y U, black keys S D G H J and 2 3 5 6 7, from MIDI key 60. It lives in `crates/app/src/keymap/config.rs`. FL's own layout was not checked against a source. The keys also play while a plugin has the keyboard: opening or clicking an instrument's editor selects its channel, and an effect leaves the selection alone. A text or number field keeps its keys. Held notes end on key up, when the window or the app loses the keyboard, and when the editor closes. See [plugins.md](plugins.md) for third-party windows.
 
 ### Global and transport (context `Workspace`)
 
@@ -997,7 +998,7 @@ src/
   utils/          command line parsing, save and export file names
   components/
     workspace/    root view: component, layout, panels, transport (action handlers),
-                  files, patterns, typing, tests (with tests/scenario.rs)
+                  files, patterns, typing, plugin_panels, tests (with tests/scenario.rs)
     dialogs/      shortcut list, rename, unsaved changes
     debug_overlay/
 ```
