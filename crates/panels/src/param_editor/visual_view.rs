@@ -5,12 +5,12 @@ use std::collections::VecDeque;
 
 use gpui::{
     AnyElement, Bounds, Context, Hsla, IntoElement, ParentElement as _, PathBuilder, Pixels, Point,
-    Styled as _, Window, canvas, div, fill, point, prelude::FluentBuilder as _, px, size,
+    Styled as _, Task, Window, canvas, div, fill, point, prelude::FluentBuilder as _, px, size,
 };
 use studio_plugin::ProcessorConfig;
 use studio_plugin::builtin::visual_params::*;
 use studio_plugin::builtin::{SPECTRUM_ID, VISUALIZER_ID};
-use studio_plugin::visual::{FFT_SIZE, SILENCE_DB, SpectrumAnalyzer, TAP_FRAMES};
+use studio_plugin::visual::{FFT_SIZE, Levels, SILENCE_DB, SpectrumAnalyzer, TAP_FRAMES};
 use studio_state::AppState;
 use studio_ui::ThemeColors;
 
@@ -31,6 +31,11 @@ pub struct VisualState {
     seen: usize,
     /// Fractional columns owed, from the speed.
     owed: f64,
+    /// Audio and levels of the drawing before, to tell when nothing moves.
+    last: [Vec<f32>; 2],
+    levels: Levels,
+    /// Waits for sound while the display stands still.
+    watch: Option<Task<()>>,
 }
 
 /// Which display a processor gets.
@@ -89,12 +94,12 @@ impl ParamEditor {
             .processors()
             .controller(self.key)?
             .visual_tap()?;
-        // Render again next frame; a cached view would otherwise stay still.
-        cx.on_next_frame(window, |_, _, cx| cx.notify());
         let rate = tap.sample_rate().max(1);
         let state = self.visual.get_or_insert_with(Box::default);
         let scope_ms = param(config, SCOPE_TIME, SCOPE_TIME_DEFAULT);
         let scope_frames = ((scope_ms / 1000.0 * f64::from(rate)) as usize).clamp(2, TAP_FRAMES);
+        std::mem::swap(&mut state.left, &mut state.last[0]);
+        std::mem::swap(&mut state.right, &mut state.last[1]);
         tap.snapshot(
             scope_frames.max(FFT_SIZE),
             &mut state.left,
@@ -131,6 +136,15 @@ impl ParamEditor {
         }
         let tail = |plane: &[f32]| plane[plane.len().saturating_sub(scope_frames)..].to_vec();
         let levels = tap.levels();
+        let moved = state.last != [&state.left, &state.right].map(Clone::clone)
+            || std::mem::replace(&mut state.levels, levels) != levels
+            || state.history.iter().any(|column| *column != state.bands);
+        if moved {
+            // Render again next frame; a cached view would otherwise stay still.
+            cx.on_next_frame(window, |_, _, cx| cx.notify());
+        } else if state.watch.is_none() {
+            state.watch = Some(watch(cx));
+        }
         let frame = Frame {
             kind,
             scope: [tail(&state.left), tail(&state.right)],
@@ -143,6 +157,38 @@ impl ParamEditor {
         };
         Some(frame.element())
     }
+}
+
+/// Repaints once the tap holds other audio than was drawn.
+fn watch(cx: &Context<ParamEditor>) -> Task<()> {
+    cx.spawn(async |this, cx| {
+        loop {
+            cx.background_executor().timer(ANALYZER_REFRESH).await;
+            let moved = this.update(cx, |this, cx| {
+                let tap = AppState::global(cx)
+                    .engine
+                    .read(cx)
+                    .processors()
+                    .controller(this.key)
+                    .and_then(|controller| controller.visual_tap());
+                let Some((tap, state)) = tap.zip(this.visual.as_mut()) else {
+                    return true;
+                };
+                let [left, right] = &mut state.last;
+                tap.snapshot(state.left.len().max(FFT_SIZE), left, right);
+                let moved =
+                    *left != state.left || *right != state.right || tap.levels() != state.levels;
+                if moved {
+                    state.watch = None;
+                    cx.notify();
+                }
+                moved
+            });
+            if !matches!(moved, Ok(false)) {
+                return;
+            }
+        }
+    })
 }
 
 /// Adds `tilt` dB per octave around 1 kHz to log-spaced bands.

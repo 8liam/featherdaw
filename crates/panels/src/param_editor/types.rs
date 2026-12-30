@@ -12,6 +12,13 @@ pub struct ParamEditor {
     pub(crate) key: ProcessorKey,
     /// Title of the plugin's own editor window.
     pub(crate) title: SharedString,
+    /// Height the page may take in a floating panel, which has the bar in
+    /// its title bar. `None` in a window of its own.
+    pub(crate) room: Option<f32>,
+    /// Height of what stays in place over the page, as last drawn.
+    pub(crate) top: f32,
+    /// What the live displays showed at the last repaint for them.
+    pub(crate) live: super::live_view::LiveView,
     /// The last preset loaded or saved here, for the arrows and the menu label.
     pub(crate) current: Option<LoadedPreset>,
     /// The preset browser under the wrapper bar, while it is open.

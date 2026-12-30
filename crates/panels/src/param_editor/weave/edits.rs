@@ -2,7 +2,7 @@
 
 use std::borrow::Cow;
 
-use gpui::{App, SharedString, Window};
+use gpui::{App, SharedString};
 use studio_core::{Edit, EditLabel, ProcessorKey};
 use studio_plugin::builtin::chain_of;
 use studio_plugin::chain::{CableEnds, Chain, ChainError, MacroCurve, MacroLink, NodeId, NodeKind};
@@ -94,15 +94,9 @@ pub(super) fn disconnect(key: ProcessorKey, ends: CableEnds, cx: &mut App) {
 
 /// Opens the editor of a plugin in the chain. The chain a new processor
 /// starts with is saved first, so the editor has something to change.
-pub(super) fn open_node(
-    key: ProcessorKey,
-    node: NodeId,
-    title: SharedString,
-    window: &mut Window,
-    cx: &mut App,
-) {
+pub(super) fn open_node(key: ProcessorKey, node: NodeId, title: SharedString, cx: &mut App) {
     if edit_chain(key, OPEN_EDIT, cx, |_| Ok(())).is_some() {
-        ParamEditor::open(key.with_node(node), title.to_string(), window, cx);
+        ParamEditor::open(key.with_node(node), title, cx);
     }
 }
 

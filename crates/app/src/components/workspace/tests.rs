@@ -20,7 +20,7 @@ use studio_project::AppSettings;
 use studio_state::{AppState, EditTool, SettingsTab};
 
 use super::config::{STAR_PROMPT_DELAY, STAR_PROMPT_RETRY};
-use super::types::{Launch, Workspace};
+use super::types::{Launch, PanelId, Workspace};
 use crate::audio::midi::{Event, Message};
 use crate::keymap;
 use crate::utils::LaunchOptions;
@@ -95,8 +95,13 @@ impl Harness<'_> {
 
     fn focused(&mut self) -> Option<PanelKind> {
         let workspace = self.workspace.clone();
-        self.cx
-            .update(|window, cx| workspace.update(cx, |this, cx| this.focused_panel(window, cx)))
+        let id = self
+            .cx
+            .update(|window, cx| workspace.update(cx, |this, cx| this.focused_panel(window, cx)));
+        match id? {
+            PanelId::Fixed(kind) => Some(kind),
+            PanelId::Plugin(_) => None,
+        }
     }
 
     fn sent_note_ons(&self) -> usize {

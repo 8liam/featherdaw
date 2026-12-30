@@ -3,14 +3,15 @@
 use gpui::component::resizable::{h_resizable, resizable_panel};
 use gpui::{
     AnyElement, Context, Div, InteractiveElement as _, IntoElement, ParentElement as _,
-    StyleRefinement, Styled as _, div, px,
+    StyleRefinement, Styled as _, canvas, div, px,
 };
 use studio_core::PanelKind;
 use studio_state::{AppState, PanelVisibility};
 use studio_ui::{header_slot, title_bar_row};
 
 use super::config::{BROWSER_MAX_WIDTH, BROWSER_MIN_WIDTH, SPLIT_HALF_GAP, SPLIT_ID};
-use super::types::Workspace;
+use super::plugin_place::Area;
+use super::types::{PanelId, Workspace};
 
 impl Workspace {
     pub(super) fn main_area(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
@@ -59,7 +60,7 @@ impl Workspace {
     /// its buttons too, gives it the focus, as on a floating panel.
     fn focus_on_press(kind: PanelKind, cx: &Context<Self>) -> Div {
         div().capture_any_mouse_down(cx.listener(move |this, _, window, cx| {
-            if this.focused_panel(window, cx) != Some(kind) {
+            if this.focused_panel(window, cx) != Some(kind.into()) {
                 this.focus_panel(kind, window, cx);
             }
         }))
@@ -67,13 +68,45 @@ impl Workspace {
 
     /// The playlist with the floating panels over it.
     fn desk(&self, panels: PanelVisibility, cx: &mut Context<Self>) -> AnyElement {
-        let floating = self.stack.iter().filter_map(|kind| {
-            panels
-                .is_visible(*kind)
-                .then(|| self.floating(*kind))
-                .flatten()
-                .map(|floating| floating.frame.clone())
+        let floating = self.stack.iter().filter_map(|id| {
+            let (visible, placed) = match *id {
+                PanelId::Fixed(kind) => (panels.is_visible(kind), true),
+                PanelId::Plugin(key) => {
+                    let panel = self.plugin(key)?;
+                    (panel.visible, panel.placed)
+                }
+            };
+            let frame = self.floating(*id).filter(|_| visible)?.frame.clone();
+            Some(if placed {
+                frame.into_any_element()
+            } else {
+                // Laid out for its height, and not seen before it has a place.
+                div()
+                    .absolute()
+                    .size_full()
+                    .invisible()
+                    .child(frame)
+                    .into_any_element()
+            })
         });
+        let (size, workspace) = (self.desk_size.clone(), cx.weak_entity());
+        let probe = canvas(
+            move |bounds, _, cx| {
+                let area = Area {
+                    width: f32::from(bounds.size.width),
+                    height: f32::from(bounds.size.height),
+                    ..Area::default()
+                };
+                if size.replace(area) != area {
+                    cx.defer(move |cx| {
+                        let _ = workspace.update(cx, |this, cx| this.desk_resized(cx));
+                    });
+                }
+            },
+            |_, (), _, _| {},
+        )
+        .absolute()
+        .size_full();
         div()
             .id("desk")
             .debug_selector(|| "desk".into())
@@ -95,6 +128,7 @@ impl Workspace {
                     )
                     .child(div().flex_1().min_h_0().child(self.playlist.clone()))
             }))
+            .child(probe)
             .children(floating)
             .into_any_element()
     }

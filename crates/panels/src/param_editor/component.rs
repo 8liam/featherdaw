@@ -1,9 +1,8 @@
-//! The editor dialog: wrapper bar, file rows, then the layout.
+//! The editor: wrapper bar, file rows, then the layout.
 
-use gpui::component::WindowExt as _;
 use gpui::{
-    App, AppContext as _, Context, IntoElement, ParentElement as _, Render, SharedString,
-    Styled as _, Window, div, px,
+    App, Context, IntoElement, ParentElement as _, Render, SharedString, Styled as _, Window,
+    canvas, div, px,
 };
 use studio_core::ProcessorKey;
 use studio_plugin::builtin::{PRISM_ID, TIDELINE_ID, editor_layout, layout_spec};
@@ -20,28 +19,6 @@ use super::types::ParamEditor;
 use crate::plugin_sandbox::crash_badge;
 
 impl ParamEditor {
-    /// Opens a dialog with the parameters of `key`.
-    pub fn open(key: ProcessorKey, title: String, window: &mut Window, cx: &mut App) {
-        let processor = AppState::global(cx)
-            .project
-            .read(cx)
-            .project()
-            .processor(key)
-            .map(|config| config.processor.clone());
-        let width = Self::dialog_width(processor.as_ref().map(|processor| processor.as_str()));
-        let editor = cx.new(|cx| {
-            let mut editor = Self::new(key, cx);
-            editor.title = title.into();
-            editor
-        });
-        window.open_dialog(cx, move |dialog, _, _| {
-            dialog
-                .close_button(false)
-                .w(px(width))
-                .child(editor.clone())
-        });
-    }
-
     /// Width of the dialog that shows the editor of `processor`.
     pub fn dialog_width(processor: Option<&str>) -> f32 {
         match processor {
@@ -66,6 +43,9 @@ impl ParamEditor {
         Self {
             key,
             title: SharedString::default(),
+            room: None,
+            top: 0.0,
+            live: Default::default(),
             current: None,
             browser: None,
             ab: Default::default(),
@@ -113,6 +93,37 @@ impl ParamEditor {
 }
 
 impl ParamEditor {
+    /// Height the editor may take in all. In a panel too low for `least`
+    /// under the rows over the page, the panel scrolls instead.
+    fn page_room(&self, least: f32, window: &Window) -> f32 {
+        match self.room {
+            Some(room) => room.max(self.top + GAP + least),
+            None => f32::from(window.viewport_size().height) - DIALOG_CHROME,
+        }
+    }
+
+    /// Measures the rows over the page for [`Self::page_room`].
+    fn top_probe(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
+        let editor = cx.weak_entity();
+        let known = self.top;
+        canvas(
+            move |bounds, _, cx| {
+                let top = f32::from(bounds.size.height);
+                if (top - known).abs() > FIT_SLACK {
+                    cx.defer(move |cx| {
+                        let _ = editor.update(cx, |editor, cx| {
+                            editor.top = top;
+                            cx.notify();
+                        });
+                    });
+                }
+            },
+            |_, (), _, _| {},
+        )
+        .absolute()
+        .size_full()
+    }
+
     /// Starts or stops the repaint timer a live display needs.
     fn keep_refreshing(&mut self, analyzer: bool, cx: &mut Context<Self>) {
         if !analyzer {
@@ -125,7 +136,12 @@ impl ParamEditor {
         self.analyzer_refresh = Some(cx.spawn(async move |this, cx| {
             loop {
                 cx.background_executor().timer(ANALYZER_REFRESH).await;
-                if this.update(cx, |_, cx| cx.notify()).is_err() {
+                let live = this.update(cx, |this, cx| {
+                    if this.live_changed(cx) {
+                        cx.notify();
+                    }
+                });
+                if live.is_err() {
                     return;
                 }
             }
@@ -162,7 +178,10 @@ impl Render for ParamEditor {
         let readout =
             readout.filter(|readout| !(own_meters && matches!(readout, Readout::Gain(_))));
         let window_state = loaded.as_ref().and_then(|(_, window)| *window);
-        let bar = self.wrapper_bar(&config, window_state, colors, cx);
+        let bar = self
+            .room
+            .is_none()
+            .then(|| self.wrapper_bar(&config, window_state, colors, cx));
         let browser = self.browser_panel(colors, cx);
         let sampler = self.sampler_row(&config, colors, cx);
         let slicer = self.slicer_rows(&config, colors, cx);
@@ -176,22 +195,31 @@ impl Render for ParamEditor {
             .flatten();
         let visual = self.visual_row(&config, colors, window, cx);
         let readout = readout.map(|readout| self.readout_row(&config, readout, colors, cx));
+        let rows: Vec<_> = [
+            bar,
+            crash_badge(key, cx).map(IntoElement::into_any_element),
+            browser,
+            sampler,
+            slicer,
+            slackline,
+            pads,
+            weave,
+            atlas,
+            wavetables,
+            visual,
+            readout,
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
+        let gap = px(if rows.is_empty() { 0.0 } else { GAP });
         let column = div()
+            .relative()
             .flex()
             .flex_col()
             .gap(px(GAP))
-            .child(bar)
-            .children(crash_badge(key, cx))
-            .children(browser)
-            .children(sampler)
-            .children(slicer)
-            .children(slackline)
-            .children(pads)
-            .children(weave)
-            .children(atlas)
-            .children(wavetables)
-            .children(visual)
-            .children(readout);
+            .child(self.top_probe(cx))
+            .children(rows);
         let Some((params, _)) = loaded else {
             let text = error.unwrap_or_else(|| LOADING.to_owned());
             return column.child(message(text, colors)).into_any_element();
@@ -215,11 +243,11 @@ impl Render for ParamEditor {
             let body = self.tideline_body(&config, &params, &layout, colors, cx);
             // As on a laid-out page, the band controls scroll in the room the
             // window leaves, under the graph and chips.
-            let room = f32::from(window.viewport_size().height) - DIALOG_CHROME;
+            let room = self.page_room(TIDELINE_MIN_HEIGHT, window);
             return div()
                 .flex()
                 .flex_col()
-                .gap(px(GAP))
+                .gap(gap)
                 .max_h(px(room))
                 .child(column.flex_shrink_0())
                 .child(body)
@@ -250,11 +278,11 @@ impl Render for ParamEditor {
         );
         // The page takes the room the rows over it leave in the window, and
         // scrolls when that is less than its height.
-        let room = f32::from(window.viewport_size().height) - DIALOG_CHROME;
+        let room = self.page_room(height.min(BODY_MIN_HEIGHT), window);
         div()
             .flex()
             .flex_col()
-            .gap(px(GAP))
+            .gap(gap)
             .max_h(px(room))
             .child(column.flex_shrink_0())
             .child(body)

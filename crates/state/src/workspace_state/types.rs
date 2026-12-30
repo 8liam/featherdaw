@@ -179,7 +179,7 @@ impl RecordFilter {
 
 /// Requests the workspace view acts on. The state cannot raise or focus a
 /// panel itself; the view does that when it hears this.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum WorkspaceEvent {
     /// Bring this panel to the front with the focus. It is already marked
     /// visible.
@@ -197,4 +197,7 @@ pub enum WorkspaceEvent {
     /// Open the settings of this channel, as a double-click on an audio
     /// clip's title bar does in FL.
     OpenChannelSettings(studio_core::ChannelId),
+    /// Open the editor of this processor as a panel under this title, or
+    /// bring it to the front.
+    OpenPluginEditor(studio_core::ProcessorKey, SharedString),
 }

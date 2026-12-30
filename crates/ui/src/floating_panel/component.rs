@@ -86,6 +86,13 @@ impl FloatingPanel {
         cx.notify();
     }
 
+    /// Shows a minimized panel at its place again.
+    pub fn restore(&mut self, cx: &mut Context<Self>) {
+        if self.state == PanelWindowState::Minimized {
+            self.toggle(PanelWindowState::Minimized, cx);
+        }
+    }
+
     /// Current panel geometry.
     pub fn geometry(&self) -> PanelGeometry {
         self.geometry

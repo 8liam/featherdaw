@@ -30,7 +30,7 @@ pub fn open_channel_settings(id: ChannelId, window: &mut Window, cx: &mut App) {
     };
     let title = channel.name.clone();
     if matches!(channel.kind, ChannelKind::Instrument { .. }) {
-        ParamEditor::open(ProcessorKey::Channel(id), title, window, cx);
+        ParamEditor::open(ProcessorKey::Channel(id), title, cx);
         return;
     }
     open_settings_dialog(id, window, cx);

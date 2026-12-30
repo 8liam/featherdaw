@@ -143,7 +143,7 @@ impl ParamEditor {
                     {
                         cx.stop_propagation();
                         let _ = press.update(cx, |this, cx| {
-                            this.press_graph(&pressed, place(event.position), event, window, cx);
+                            this.press_graph(&pressed, place(event.position), event, cx);
                         });
                     }
                 });
@@ -173,7 +173,6 @@ impl ParamEditor {
         graph: &Graph,
         at: At,
         event: &MouseDownEvent,
-        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let key = self.key;
@@ -191,7 +190,7 @@ impl ParamEditor {
                     .filter(|node| opens(&node.kind));
                 if let Some(plugin) = plugin {
                     let title = self.node_title(plugin, cx);
-                    open_node(key, node, title, window, cx);
+                    open_node(key, node, title, cx);
                 }
             }
             Some(Hit::Socket(from)) => self.weave.drag = Some(Drag::Cable { from, at }),

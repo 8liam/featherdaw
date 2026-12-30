@@ -14,6 +14,8 @@ mod midi_files;
 mod monitoring;
 mod panels;
 mod patterns;
+mod plugin_panels;
+mod plugin_place;
 mod project_files;
 mod recording;
 mod settings;

@@ -2,7 +2,7 @@
 
 use gpui::{Context, Entity, EventEmitter, SharedString};
 use smallvec::smallvec;
-use studio_core::{ChannelId, PanelKind, PatternId, PlayMode, Project, Snap, Tick};
+use studio_core::{ChannelId, PanelKind, PatternId, PlayMode, ProcessorKey, Project, Snap, Tick};
 
 use super::config::INITIAL_METRONOME;
 use super::types::{ChannelSelection, GhostNotes, PitchSource, WorkspaceEvent, WorkspaceState};
@@ -278,6 +278,16 @@ impl WorkspaceState {
         cx.emit(WorkspaceEvent::OpenChannelSettings(channel));
     }
 
+    /// Asks the workspace view to open the editor of `key` under `title`.
+    pub fn open_plugin_editor(
+        &mut self,
+        key: ProcessorKey,
+        title: SharedString,
+        cx: &mut Context<Self>,
+    ) {
+        cx.emit(WorkspaceEvent::OpenPluginEditor(key, title));
+    }
+
     /// FL's mini piano roll click: hides the piano roll when it already
     /// shows `channel`, else opens it there.
     pub fn toggle_piano_roll(&mut self, channel: ChannelId, cx: &mut Context<Self>) {
@@ -420,7 +430,7 @@ mod tests {
         let seen = Rc::clone(&shown);
         cx.update(|cx| {
             cx.subscribe(&workspace, move |_, event: &WorkspaceEvent, _| {
-                seen.borrow_mut().push(*event)
+                seen.borrow_mut().push(event.clone())
             })
             .detach()
         });

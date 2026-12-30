@@ -14,12 +14,15 @@
 //! | `WINDOW_SHOT_LAYOUT` | `default` for the panel positions of a new project |
 //! | `WINDOW_SHOT_PROJECT` | A project file to show, panels included, instead of the demo |
 //! | `WINDOW_SHOT_PATTERN` | Name of the pattern to select. The last one by default |
+//! | `WINDOW_SHOT_PLUGINS` | Processor ids to add to the project and open, split by commas |
 
 use std::path::PathBuf;
 use std::sync::Arc;
 
 use gpui::{HeadlessAppContext, PlatformTextSystem, platform};
-use studio_core::ThemeChoice;
+use studio_core::{Channel, EffectSlot, MixerTrackIndex, ProcessorKey, ThemeChoice};
+use studio_panels::ParamEditor;
+use studio_plugin::{ProcessorConfig, ProcessorId, ProcessorKind};
 use studio_state::ChannelSelection;
 
 use super::*;
@@ -34,6 +37,7 @@ const SCALE: &str = "WINDOW_SHOT_SCALE";
 const LAYOUT: &str = "WINDOW_SHOT_LAYOUT";
 const PROJECT: &str = "WINDOW_SHOT_PROJECT";
 const PATTERN: &str = "WINDOW_SHOT_PATTERN";
+const PLUGINS: &str = "WINDOW_SHOT_PLUGINS";
 const DEFAULT_LAYOUT: &str = "default";
 const DEFAULT_SIZE: (f32, f32) = (2000.0, 1125.0);
 /// Lets the engine bridge poll and the window settle.
@@ -65,6 +69,42 @@ fn named<T: std::fmt::Debug + Copy>(choices: &[T], word: &str) -> T {
         .iter()
         .find(|choice| format!("{choice:?}").eq_ignore_ascii_case(word.trim()))
         .expect("a panel or theme name")
+}
+
+/// Adds the processor `id` to the project: an instrument on a new channel, an
+/// effect on insert 1. Returns its key and name.
+pub(super) fn add_plugin(id: &str, cx: &mut App) -> (ProcessorKey, String) {
+    let app = AppState::global(cx);
+    let id = ProcessorId::new(id);
+    let registry = app.engine.read(cx).processors().registry();
+    let info = registry.get(&id).expect("a processor id").info().clone();
+    let config = ProcessorConfig::new(id);
+    let project = app.project.clone();
+    let key = project.update(cx, |store, cx| {
+        let (edit, key) = match info.kind {
+            ProcessorKind::Instrument => {
+                let id = store.allocate_channel_id();
+                let channel = Channel::instrument(id, &info.name, config);
+                let index = store.project().channels.len();
+                (
+                    Edit::AddChannel { channel, index },
+                    ProcessorKey::Channel(id),
+                )
+            }
+            ProcessorKind::Effect => {
+                let id = store.allocate_effect_slot_id();
+                let edit = Edit::AddEffect {
+                    track: MixerTrackIndex(1),
+                    slot: EffectSlot::new(id, config),
+                    index: 0,
+                };
+                (edit, ProcessorKey::Effect(id))
+            }
+        };
+        store.apply(edit, cx).unwrap();
+        key
+    });
+    (key, info.name)
 }
 
 /// The text system of the platform. The macOS platform only starts on the main
@@ -168,6 +208,16 @@ fn window_shot() {
         });
     });
     settle(&mut cx);
+    for id in option(PLUGINS).iter().flat_map(|list| list.split(',')) {
+        cx.update(|cx| {
+            let (key, name) = add_plugin(id, cx);
+            ParamEditor::open(key, name, cx);
+        });
+        settle(&mut cx);
+        // Menus and dialogs fade in on the real clock.
+        std::thread::sleep(SETTLE * SETTLE_ROUNDS as u32);
+        settle(&mut cx);
+    }
     cx.capture_screenshot(window.into())
         .unwrap()
         .save(&out)
