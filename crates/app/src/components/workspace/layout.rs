@@ -2,8 +2,8 @@
 
 use gpui::component::resizable::{h_resizable, resizable_panel};
 use gpui::{
-    AnyElement, Context, Div, InteractiveElement as _, IntoElement, ParentElement as _,
-    StyleRefinement, Styled as _, canvas, div, px,
+    AnyElement, Context, DispatchPhase, Div, InteractiveElement as _, IntoElement, MouseDownEvent,
+    ParentElement as _, StyleRefinement, Styled as _, canvas, div, px,
 };
 use studio_core::PanelKind;
 use studio_state::{AppState, PanelVisibility};
@@ -90,6 +90,7 @@ impl Workspace {
             })
         });
         let (size, workspace) = (self.desk_size.clone(), cx.weak_entity());
+        let pressed = workspace.clone();
         let probe = canvas(
             move |bounds, _, cx| {
                 let area = Area {
@@ -103,7 +104,14 @@ impl Workspace {
                     });
                 }
             },
-            |_, (), _, _| {},
+            move |_, (), window, _| {
+                // Panels hide the presses on them from what is under them.
+                window.on_mouse_event(move |_: &MouseDownEvent, phase, window, cx| {
+                    if phase == DispatchPhase::Capture {
+                        let _ = pressed.update(cx, |this, cx| this.leave_plugin_text(window, cx));
+                    }
+                });
+            },
         )
         .absolute()
         .size_full();
