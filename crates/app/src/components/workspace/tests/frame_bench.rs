@@ -7,7 +7,8 @@
 //! phases add mouse wheel scrolling and zooming over the playlist, then the
 //! engine stops: `idle` times ticks where nothing changes, and `overlay`
 //! ticks where only the layer above the workspace does, as while a tooltip
-//! fades in.
+//! fades in. `drag` runs before them: the piano roll goes round over the
+//! other panels by its title bar, one mouse move for each frame.
 //!
 //! `frame` is the debug overlay's probe: root render to the end of paint,
 //! the same span `--debug-overlay` reports. `tick` is all UI thread work of
@@ -16,15 +17,21 @@
 //!
 //! Run in release:
 //! `cargo test -p featherdaw --release frame_bench -- --ignored --nocapture`
-//! Set `FRAME_BENCH_PHASE=play` to run one phase.
+//! Set `FRAME_BENCH_PHASE=play` to run one phase, and `FRAME_BENCH_PLUGINS=1`
+//! to have three plugin panels open in all of them, their processors fed with
+//! a moving tone so that every display moves.
 
+use std::collections::HashMap;
 use std::path::PathBuf;
 
 use gpui::{ScrollDelta, ScrollEvent};
 use studio_core::config::{MAX_CHANNELS, MAX_MIXER_TRACKS, PPQ};
 use studio_core::{StereoPeak, Tick};
+use studio_panels::ParamEditor;
+use studio_plugin::{ProcessBlock, Processor, TransportInfo};
 use studio_state::ChannelSelection;
 
+use super::window_shot::add_plugin;
 use super::*;
 
 const DENSE_DEMO: &str = "../../assets/demo/black-ice.osp";
@@ -36,10 +43,25 @@ const SCROLL_TICKS: usize = 312;
 const ZOOM_TICKS: usize = 312;
 /// 5 s with the engine stopped and nothing changing.
 const IDLE_TICKS: usize = 312;
+/// Five times round with a panel.
+const DRAG_TICKS: usize = 600;
+const DRAG_ROUND: usize = 120;
+/// How far the panel goes to each side of where it was, in pixels.
+const DRAG_RADIUS: f32 = 60.0;
+/// Corner of the area panels float in. A release build does not record it.
+const DESK_CORNER: (f32, f32) = (218.0, 84.0);
+const DRAG_PHASE: &str = "drag";
 const IDLE_PHASE: &str = "idle";
 const OVERLAY_PHASE: &str = "overlay";
 /// Names the one phase to run, so a whole-process counter measures it alone.
 const PHASE_ENV: &str = "FRAME_BENCH_PHASE";
+/// Opens the plugin panels.
+const PLUGINS_ENV: &str = "FRAME_BENCH_PLUGINS";
+/// Two effects with displays that move with the sound, and the synth in front.
+const PLUGINS: [&str; 3] = ["openstudio.eq", "openstudio.compressor", "openstudio.synth"];
+/// Frames of audio per tick, at 48 kHz, in blocks of `BLOCK_FRAMES`.
+const BLOCK_FRAMES: usize = 256;
+const BLOCKS_PER_TICK: usize = 3;
 /// Ticks before the wheel turns the other way, so the view stays in range.
 const WHEEL_SWING: usize = 30;
 /// Wheel step in pixels.
@@ -56,6 +78,38 @@ const PERCENTILES: [usize; 3] = [50, 95, 99];
 struct Playback {
     shared: Rc<RefCell<EngineState>>,
     snapshot: EngineState,
+    plugins: Rc<RefCell<Plugins>>,
+}
+
+/// Processors of the open panels, which no audio thread runs here.
+#[derive(Default)]
+struct Plugins {
+    /// Whether processors installed now are kept.
+    keep: bool,
+    running: HashMap<u32, Box<dyn Processor>>,
+}
+
+impl Plugins {
+    /// Plays a tone that wanders and swells, `step` ticks in.
+    fn process(&mut self, step: u64) {
+        let swell = (step as f32 * 0.13).sin().abs();
+        let pitch = 0.02 + 0.2 * (step as f32 * 0.05).sin().abs();
+        let input: [f32; BLOCK_FRAMES] =
+            std::array::from_fn(|frame| (frame as f32 * pitch).sin() * swell);
+        for processor in self.running.values_mut() {
+            for _ in 0..BLOCKS_PER_TICK {
+                let (mut left, mut right) = ([0.0; BLOCK_FRAMES], [0.0; BLOCK_FRAMES]);
+                processor.process(&mut ProcessBlock {
+                    frames: BLOCK_FRAMES,
+                    inputs: [&input, &input],
+                    outputs: [&mut left, &mut right],
+                    sidechain: None,
+                    events: &[],
+                    transport: TransportInfo::default(),
+                });
+            }
+        }
+    }
 }
 
 impl EngineControl for Playback {
@@ -64,6 +118,12 @@ impl EngineControl for Playback {
         match command {
             EngineCommand::Play => state.playing = true,
             EngineCommand::Stop | EngineCommand::Pause => state.playing = false,
+            EngineCommand::InstallProcessor { slot, processor } => {
+                let mut plugins = self.plugins.borrow_mut();
+                if plugins.keep {
+                    plugins.running.insert(slot, processor.0);
+                }
+            }
             _ => {}
         }
         Ok(())
@@ -111,6 +171,7 @@ fn millis(duration: Duration) -> f64 {
 struct Bench<'a> {
     workspace: Entity<Workspace>,
     engine: Rc<RefCell<EngineState>>,
+    plugins: Rc<RefCell<Plugins>>,
     cx: &'a mut VisualTestContext,
     step: u64,
 }
@@ -118,9 +179,11 @@ struct Bench<'a> {
 impl Bench<'_> {
     fn open(cx: &mut TestAppContext) -> Bench<'_> {
         let engine = Rc::new(RefCell::new(EngineState::default()));
+        let plugins = Rc::new(RefCell::new(Plugins::default()));
         let control = Playback {
             shared: engine.clone(),
             snapshot: EngineState::default(),
+            plugins: plugins.clone(),
         };
         let (workspace, cx) = launch_window(cx, Box::new(control));
         let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(DENSE_DEMO);
@@ -158,9 +221,13 @@ impl Bench<'_> {
         let mut bench = Bench {
             workspace,
             engine,
+            plugins,
             cx,
             step: 0,
         };
+        if std::env::var_os(PLUGINS_ENV).is_some() {
+            bench.open_plugins();
+        }
         {
             let mut state = bench.engine.borrow_mut();
             state.playing = true;
@@ -170,9 +237,29 @@ impl Bench<'_> {
         bench
     }
 
+    fn open_plugins(&mut self) {
+        self.plugins.borrow_mut().keep = true;
+        for id in PLUGINS {
+            self.cx.update(|_, cx| {
+                let (key, name) = add_plugin(id, cx);
+                ParamEditor::open(key, name, cx);
+            });
+            // Its instance exists after a poll of the engine bridge.
+            for _ in 0..4 {
+                self.tick();
+            }
+        }
+        let open = self
+            .workspace
+            .read_with(self.cx, |this, _| this.plugins.iter().all(|it| it.placed));
+        assert!(open, "a plugin panel did not open");
+        assert_eq!(self.plugins.borrow().running.len(), PLUGINS.len());
+    }
+
     /// Moves the playhead and meters one frame on.
     fn advance_engine(&mut self) {
         self.step += 1;
+        self.plugins.borrow_mut().process(self.step);
         let ticks_per_frame = FAKE_BPM / SECONDS_PER_MINUTE * f64::from(PPQ) * TICK.as_secs_f64();
         let mut state = self.engine.borrow_mut();
         state.playhead = Tick((self.step as f64 * ticks_per_frame) as u64);
@@ -239,6 +326,55 @@ impl Bench<'_> {
         });
     }
 
+    /// Drags the piano roll in circles. The frame is drawn within the move.
+    fn drag(&mut self) -> Phase {
+        let workspace = self.workspace.clone();
+        // In front, so no other panel covers its title bar.
+        self.cx.update(|window, cx| {
+            workspace.update(cx, |this, cx| {
+                this.set_panel(PanelKind::PianoRoll, true, window, cx);
+            });
+        });
+        self.cx.run_until_parked();
+        let place = |cx: &mut VisualTestContext| {
+            cx.update(|_, cx| {
+                let roll = workspace.read(cx).floating(PanelKind::PianoRoll).unwrap();
+                roll.frame.read(cx).geometry()
+            })
+        };
+        let panel = place(self.cx);
+        let grab = point(
+            px(DESK_CORNER.0 + panel.x + panel.width - TITLE_GRAB_FROM_RIGHT),
+            px(DESK_CORNER.1 + panel.y + 12.0),
+        );
+        let modifiers = Modifiers::default();
+        self.cx
+            .simulate_mouse_down(grab, MouseButton::Left, modifiers);
+        let mut phase = Phase::default();
+        for index in 0..DRAG_TICKS {
+            let turn = index as f32 / DRAG_ROUND as f32 * std::f32::consts::TAU;
+            let at = grab + point(px(turn.sin() * DRAG_RADIUS), px(turn.cos() * DRAG_RADIUS));
+            let last = |bench: &mut Self| {
+                bench
+                    .cx
+                    .update(|_, cx| workspace.read(cx).overlay.last_frame())
+            };
+            let (before, _) = last(self);
+            let started = Instant::now();
+            self.cx
+                .simulate_mouse_move(at, MouseButton::Left, modifiers);
+            phase.ticks.push(millis(started.elapsed()));
+            let (after, cost) = last(self);
+            phase
+                .frames
+                .extend(cost.filter(|_| after > before).map(millis));
+        }
+        assert_ne!(place(self.cx), panel, "the press missed the title bar");
+        self.cx
+            .simulate_mouse_up(grab, MouseButton::Left, modifiers);
+        phase
+    }
+
     fn run(&mut self, ticks: usize, wheel: Option<Modifiers>) -> Phase {
         let mut phase = Phase::default();
         for index in 0..ticks {
@@ -280,6 +416,13 @@ fn frame_bench_dense_demo(cx: &mut TestAppContext) {
     bench.engine.borrow_mut().playing = false;
     // Lets the views settle on the stopped state before timing starts.
     bench.tick();
+    if only.as_deref().is_none_or(|only| only == DRAG_PHASE) {
+        let mut phase = bench.drag();
+        assert!(!phase.frames.is_empty(), "drag: no frames drawn");
+        println!("frame_bench drag frame_ms {}", describe(&mut phase.frames));
+        println!("frame_bench drag tick_ms {}", describe(&mut phase.ticks));
+        bench.tick();
+    }
     for name in [IDLE_PHASE, OVERLAY_PHASE] {
         if only.as_deref().is_some_and(|only| only != name) {
             continue;

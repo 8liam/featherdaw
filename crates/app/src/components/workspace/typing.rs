@@ -88,8 +88,9 @@ impl Workspace {
         self._subscriptions.push(subscription);
     }
 
-    /// Plays the piano keys typed in the windows of third-party plugins.
-    pub(super) fn hear_plugin_windows(&mut self, cx: &mut Context<Self>) {
+    /// Plays the piano keys typed in the windows of third-party plugins. Call
+    /// it once: those windows have one listener in the whole process.
+    pub(crate) fn hear_plugin_windows(&mut self, cx: &mut Context<Self>) {
         let (keys, queue) = async_channel::unbounded();
         studio_host_common::listen_to_typing(move |key| {
             let _ = keys.try_send(key);
@@ -133,13 +134,14 @@ impl Workspace {
 
     /// macOS sends no key up for a key released while Command is down, so
     /// a typed note held into a Command chord ends when Command goes down.
+    /// Shift turns a held 2 into another key, whose key up would not match.
     pub(super) fn modifiers_changed(
         &mut self,
         event: &ModifiersChangedEvent,
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if event.modifiers.platform {
+        if event.modifiers.platform || event.modifiers.shift {
             self.release_notes(cx);
         }
     }

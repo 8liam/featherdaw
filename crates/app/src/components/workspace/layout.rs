@@ -68,16 +68,27 @@ impl Workspace {
 
     /// The playlist with the floating panels over it.
     fn desk(&self, panels: PanelVisibility, cx: &mut Context<Self>) -> AnyElement {
-        let floating = self.stack.iter().filter_map(|id| {
-            let (visible, placed) = match *id {
-                PanelId::Fixed(kind) => (panels.is_visible(kind), true),
-                PanelId::Plugin(key) => {
-                    let panel = self.plugin(key)?;
-                    (panel.visible, panel.placed)
-                }
-            };
-            let frame = self.floating(*id).filter(|_| visible)?.frame.clone();
-            Some(if placed {
+        let floating: Vec<_> = self
+            .stack
+            .iter()
+            .filter_map(|id| {
+                let (visible, placed) = match *id {
+                    PanelId::Fixed(kind) => (panels.is_visible(kind), true),
+                    PanelId::Plugin(key) => {
+                        let panel = self.plugin(key)?;
+                        (panel.visible, panel.placed)
+                    }
+                };
+                let frame = self.floating(*id).filter(|_| visible)?.frame.clone();
+                Some((frame, placed))
+            })
+            .collect();
+        self.space.update(cx, |space, _| {
+            let placed = floating.iter().filter(|(_, placed)| *placed);
+            space.set_shown(placed.map(|(frame, _)| frame));
+        });
+        let floating = floating.into_iter().map(|(frame, placed)| {
+            if placed {
                 frame.into_any_element()
             } else {
                 // Laid out for its height, and not seen before it has a place.
@@ -87,7 +98,7 @@ impl Workspace {
                     .invisible()
                     .child(frame)
                     .into_any_element()
-            })
+            }
         });
         let (size, workspace) = (self.desk_size.clone(), cx.weak_entity());
         let pressed = workspace.clone();
@@ -138,6 +149,7 @@ impl Workspace {
             }))
             .child(probe)
             .children(floating)
+            .child(self.space.clone())
             .into_any_element()
     }
 }

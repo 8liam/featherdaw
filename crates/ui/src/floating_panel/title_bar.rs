@@ -82,7 +82,7 @@ impl FloatingPanel {
         }
         area.cursor_move().on_mouse_down(
             MouseButton::Left,
-            cx.listener(|this, event, _, cx| this.begin(event, false, cx)),
+            cx.listener(|this, event, _, cx| this.begin(event, None, cx)),
         )
     }
 

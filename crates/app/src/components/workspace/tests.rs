@@ -29,6 +29,7 @@ mod controls;
 mod devices;
 mod frame_bench;
 mod mpe;
+mod panels;
 mod plugins;
 mod samples;
 mod scenario;

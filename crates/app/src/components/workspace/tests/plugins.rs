@@ -8,6 +8,7 @@ use studio_panels::ParamEditor;
 use studio_ui::PanelWindowState;
 
 use super::super::plugin_place::Area;
+use super::panels::PLAIN;
 use super::window_shot::add_plugin;
 use super::*;
 
@@ -84,10 +85,6 @@ impl Harness<'_> {
         })
     }
 
-    fn desk(&mut self) -> gpui::Bounds<gpui::Pixels> {
-        self.cx.debug_bounds("desk").unwrap()
-    }
-
     /// Window position of a point of a panel, from its corners: negative
     /// values count from the right and the bottom.
     fn on(&mut self, key: ProcessorKey, x: f32, y: f32) -> gpui::Point<gpui::Pixels> {
@@ -99,19 +96,6 @@ impl Harness<'_> {
                 px(from(place.x, place.width, x)),
                 px(from(place.y, place.height, y)),
             )
-    }
-
-    fn drag_by(&mut self, from: gpui::Point<gpui::Pixels>, by: (f32, f32)) {
-        let none = Modifiers::default();
-        self.cx.simulate_mouse_down(from, MouseButton::Left, none);
-        for step in 1..=4 {
-            let share = step as f32 / 4.0;
-            let at = from + point(px(by.0 * share), px(by.1 * share));
-            self.cx.simulate_mouse_move(at, MouseButton::Left, none);
-        }
-        let end = from + point(px(by.0), px(by.1));
-        self.cx.simulate_mouse_up(end, MouseButton::Left, none);
-        self.settle();
     }
 
     fn click_at(&mut self, at: gpui::Point<gpui::Pixels>) {
@@ -258,11 +242,11 @@ fn a_place_lasts_until_the_project_closes(cx: &mut TestAppContext) {
     });
     let first = app.plugin_place(limiter);
     let title = app.on(limiter, 8.0, 12.0);
-    app.drag_by(title, (30.0, 40.0));
+    app.drag_by(title, (30.0, 40.0), PLAIN);
     let moved = app.plugin_place(limiter);
     assert_ne!((moved.x, moved.y), (first.x, first.y));
     let grip = app.on(limiter, -5.0, -5.0);
-    app.drag_by(grip, (-60.0, -50.0));
+    app.drag_by(grip, (-60.0, -50.0), PLAIN);
     let sized = app.plugin_place(limiter);
     assert!(sized.width < first.width && sized.height < first.height);
     app.keys("escape");
@@ -284,6 +268,48 @@ fn a_place_lasts_until_the_project_closes(cx: &mut TestAppContext) {
     assert_eq!(app.plugin_stack(), []);
     app.cx
         .update(|_, cx| assert!(workspace.read(cx).plugin_places.is_empty()));
+}
+
+#[gpui::test]
+fn a_plugin_panel_sticks_to_other_panels(cx: &mut TestAppContext) {
+    let mut app = launch(cx);
+    let rack = app.geometry(PanelKind::ChannelRack);
+    let limiter = app.open_new(LIMITER);
+    // Its left edge ends 6 points off the right side of the rack.
+    let from = app.plugin_place(limiter);
+    let title = app.on(limiter, 8.0, 12.0);
+    let delta = rack.x + rack.width + 6.0 - from.x;
+    app.drag_by(title, (delta, 90.0), PLAIN);
+    let stuck = app.plugin_place(limiter);
+    assert_eq!(stuck.x, rack.x + rack.width);
+    // A second one sticks below the first.
+    let gate = app.open_new(EQ);
+    let from = app.plugin_place(gate);
+    let title = app.on(gate, 8.0, 12.0);
+    let by = (
+        stuck.x - 5.0 - from.x,
+        stuck.y + stuck.height + 5.0 - from.y,
+    );
+    app.drag_by(title, by, PLAIN);
+    let below = app.plugin_place(gate);
+    assert_eq!((below.x, below.y), (stuck.x, stuck.y + stuck.height));
+}
+
+#[gpui::test]
+fn a_plugin_panel_fills_half_of_the_room(cx: &mut TestAppContext) {
+    let mut app = launch(cx);
+    let limiter = app.open_new(LIMITER);
+    let title = app.on(limiter, 8.0, 12.0);
+    let desk = app.desk();
+    let left = desk.origin.x - title.x + px(1.0);
+    app.drag_by(title, (f32::from(left), 300.0), PLAIN);
+    let half = app.plugin_place(limiter);
+    assert_eq!(half.width, f32::from(desk.size.width) / 2.0);
+    assert_eq!(half.height, f32::from(desk.size.height));
+    // Its editor does not pull it back to the height it wants.
+    app.cx.simulate_resize(gpui::size(px(1440.0), px(800.0)));
+    app.settle();
+    assert_eq!(app.plugin_place(limiter), half);
 }
 
 #[gpui::test]

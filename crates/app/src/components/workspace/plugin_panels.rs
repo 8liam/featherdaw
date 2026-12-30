@@ -151,6 +151,7 @@ impl Workspace {
         let frame = cx.new(|cx| {
             let content = views.pane.clone().into();
             let mut frame = FloatingPanel::new(title, content, geometry(start), cx);
+            frame.set_space(self.space.clone(), cx);
             frame.set_header_controls(Some(views.header), cx);
             frame.set_tab_order(order, cx);
             frame
@@ -176,6 +177,7 @@ impl Workspace {
             visible: true,
             placed: place.is_some(),
             settled: place.is_some(),
+            size: (start.width, start.height),
             follows,
             opener,
             order,
@@ -199,21 +201,32 @@ impl Workspace {
             }
             FloatingPanelEvent::CloseRequested => self.close_plugin(key, window, cx),
             FloatingPanelEvent::StateChanged(_) => self.raise(key, cx),
-            FloatingPanelEvent::Moved(_) => {
+            FloatingPanelEvent::Moved(place) => {
                 if let Some(panel) = self.plugin_mut(key) {
                     panel.settled = true;
+                    // Let go at a side of the room, it fills a half of it.
+                    if panel.size != (place.width, place.height) {
+                        self.keep_size(key, frame, cx);
+                    }
                 }
             }
-            // From here on the panel keeps the size the user gave it.
-            FloatingPanelEvent::Resized(_) => {
-                if let Some(panel) = self.plugin_mut(key) {
-                    panel.follows = false;
-                    let pane = panel.pane.clone();
-                    pane.update(cx, |pane, cx| pane.set_room(None, cx));
-                }
-                frame.update(cx, |_, cx| cx.notify());
-            }
+            FloatingPanelEvent::Resized(_) => self.keep_size(key, frame, cx),
         }
+    }
+
+    /// From here on the panel keeps the size the user gave it.
+    fn keep_size(
+        &mut self,
+        key: ProcessorKey,
+        frame: &Entity<FloatingPanel>,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(panel) = self.plugin_mut(key) {
+            panel.follows = false;
+            let pane = panel.pane.clone();
+            pane.update(cx, |pane, cx| pane.set_room(None, cx));
+        }
+        frame.update(cx, |_, cx| cx.notify());
     }
 
     /// Gives a panel the height its editor wants, and a new one its place.
@@ -248,6 +261,7 @@ impl Workspace {
         };
         panel.placed = true;
         panel.settled |= loaded;
+        panel.size = (place.width, place.height);
         self.move_plugin(key, place, cx);
         cx.notify();
     }

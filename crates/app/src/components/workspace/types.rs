@@ -16,7 +16,7 @@ use studio_engine::EngineError;
 use studio_panels::{Browser, ChannelRack, EditorPane, Mixer, Performance, Toolbar};
 use studio_project::{AppSettings, BuiltinTemplate};
 use studio_state::PanelVisibility;
-use studio_ui::FloatingPanel;
+use studio_ui::{FloatingPanel, PanelSpace};
 
 use super::plugin_place::Area;
 use crate::components::debug_overlay::DebugOverlay;
@@ -63,6 +63,8 @@ pub(super) struct PluginPanel {
     pub(super) placed: bool,
     /// Whether that place stands: its plugin has loaded, or the user moved it.
     pub(super) settled: bool,
+    /// The width and height it last got from the workspace.
+    pub(super) size: (f32, f32),
     /// Whether the height follows the editor, until the user resizes it.
     pub(super) follows: bool,
     /// The panel it was opened from.
@@ -129,6 +131,8 @@ pub(crate) struct Workspace {
     pub(super) performance: Entity<Performance>,
     pub(super) pitch_editor: Entity<PitchEditor>,
     pub(super) floating: Vec<Floating>,
+    /// The area the floating panels stick to.
+    pub(super) space: Entity<PanelSpace>,
     /// Holds the playlist and its title bar.
     pub(super) playlist_frame: FocusHandle,
     /// Floating panels, back to front.

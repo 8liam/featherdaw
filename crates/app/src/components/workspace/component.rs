@@ -57,6 +57,7 @@ impl Workspace {
             performance: cx.new(|cx| Performance::new(window, cx)),
             pitch_editor: cx.new(PitchEditor::new),
             floating: Vec::new(),
+            space: cx.new(|_| Default::default()),
             playlist_frame: cx.focus_handle(),
             stack: FLOATING.map(PanelId::from).to_vec(),
             plugins: Vec::new(),
@@ -78,7 +79,6 @@ impl Workspace {
         this.build_floating(window, cx);
         this.follow(window, cx);
         if audio::initialized(cx) {
-            this.hear_plugin_windows(cx);
             this.start_midi(
                 launch.midi.clone(),
                 launch.settings.audio.midi_inputs.clone(),
