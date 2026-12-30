@@ -7,7 +7,8 @@
 //! phases add mouse wheel scrolling and zooming over the playlist, then the
 //! engine stops: `idle` times ticks where nothing changes, and `overlay`
 //! ticks where only the layer above the workspace does, as while a tooltip
-//! fades in.
+//! fades in. `drag` runs before them: the piano roll goes round over the
+//! other panels by its title bar, one mouse move for each frame.
 //!
 //! `frame` is the debug overlay's probe: root render to the end of paint,
 //! the same span `--debug-overlay` reports. `tick` is all UI thread work of
@@ -36,6 +37,12 @@ const SCROLL_TICKS: usize = 312;
 const ZOOM_TICKS: usize = 312;
 /// 5 s with the engine stopped and nothing changing.
 const IDLE_TICKS: usize = 312;
+/// Five times round with a panel.
+const DRAG_TICKS: usize = 600;
+const DRAG_ROUND: usize = 120;
+/// How far the panel goes to each side of where it was, in pixels.
+const DRAG_RADIUS: f32 = 60.0;
+const DRAG_PHASE: &str = "drag";
 const IDLE_PHASE: &str = "idle";
 const OVERLAY_PHASE: &str = "overlay";
 /// Names the one phase to run, so a whole-process counter measures it alone.
@@ -239,6 +246,46 @@ impl Bench<'_> {
         });
     }
 
+    /// Drags the piano roll in circles. The frame is drawn within the move.
+    fn drag(&mut self) -> Phase {
+        let workspace = self.workspace.clone();
+        let desk = self.cx.debug_bounds("desk").unwrap();
+        let panel = self.cx.update(|_, cx| {
+            let roll = workspace.read(cx).floating(PanelKind::PianoRoll).unwrap();
+            roll.frame.read(cx).geometry()
+        });
+        let grab = desk.origin
+            + point(
+                px(panel.x + panel.width - TITLE_GRAB_FROM_RIGHT),
+                px(panel.y + 12.0),
+            );
+        let modifiers = Modifiers::default();
+        self.cx
+            .simulate_mouse_down(grab, MouseButton::Left, modifiers);
+        let mut phase = Phase::default();
+        for index in 0..DRAG_TICKS {
+            let turn = index as f32 / DRAG_ROUND as f32 * std::f32::consts::TAU;
+            let at = grab + point(px(turn.sin() * DRAG_RADIUS), px(turn.cos() * DRAG_RADIUS));
+            let last = |bench: &mut Self| {
+                bench
+                    .cx
+                    .update(|_, cx| workspace.read(cx).overlay.last_frame())
+            };
+            let (before, _) = last(self);
+            let started = Instant::now();
+            self.cx
+                .simulate_mouse_move(at, MouseButton::Left, modifiers);
+            phase.ticks.push(millis(started.elapsed()));
+            let (after, cost) = last(self);
+            phase
+                .frames
+                .extend(cost.filter(|_| after > before).map(millis));
+        }
+        self.cx
+            .simulate_mouse_up(grab, MouseButton::Left, modifiers);
+        phase
+    }
+
     fn run(&mut self, ticks: usize, wheel: Option<Modifiers>) -> Phase {
         let mut phase = Phase::default();
         for index in 0..ticks {
@@ -280,6 +327,13 @@ fn frame_bench_dense_demo(cx: &mut TestAppContext) {
     bench.engine.borrow_mut().playing = false;
     // Lets the views settle on the stopped state before timing starts.
     bench.tick();
+    if only.as_deref().is_none_or(|only| only == DRAG_PHASE) {
+        let mut phase = bench.drag();
+        assert!(!phase.frames.is_empty(), "drag: no frames drawn");
+        println!("frame_bench drag frame_ms {}", describe(&mut phase.frames));
+        println!("frame_bench drag tick_ms {}", describe(&mut phase.ticks));
+        bench.tick();
+    }
     for name in [IDLE_PHASE, OVERLAY_PHASE] {
         if only.as_deref().is_some_and(|only| only != name) {
             continue;
