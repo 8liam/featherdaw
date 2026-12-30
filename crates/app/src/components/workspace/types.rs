@@ -1,5 +1,7 @@
 //! Workspace types.
 
+use std::cell::Cell;
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::Instant;
@@ -8,14 +10,15 @@ use gpui::component::dialog::DialogId;
 use gpui::component::resizable::ResizableState;
 use gpui::{Entity, FocusHandle, Subscription};
 use studio_control::{MidiModeSpec, ScaleSpec};
-use studio_core::PanelKind;
+use studio_core::{PanelKind, ProcessorKey};
 use studio_editors::{AudioEditor, PianoRoll, PitchEditor, Playlist};
 use studio_engine::EngineError;
-use studio_panels::{Browser, ChannelRack, Mixer, Performance, Toolbar};
+use studio_panels::{Browser, ChannelRack, EditorPane, Mixer, Performance, Toolbar};
 use studio_project::{AppSettings, BuiltinTemplate};
 use studio_state::PanelVisibility;
 use studio_ui::{FloatingPanel, PanelSpace};
 
+use super::plugin_place::Area;
 use crate::components::debug_overlay::DebugOverlay;
 use crate::utils::LaunchOptions;
 
@@ -29,9 +32,58 @@ pub(crate) struct Launch {
     pub(crate) autosave: Option<crate::autosave::Autosave>,
 }
 
+/// A panel of the window: one of the fixed ones, which the project saves, or
+/// the editor of a plugin.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum PanelId {
+    Fixed(PanelKind),
+    Plugin(ProcessorKey),
+}
+
+impl From<PanelKind> for PanelId {
+    fn from(kind: PanelKind) -> Self {
+        Self::Fixed(kind)
+    }
+}
+
+impl From<ProcessorKey> for PanelId {
+    fn from(key: ProcessorKey) -> Self {
+        Self::Plugin(key)
+    }
+}
+
+/// The open editor of a plugin. Its frame is in `Workspace::floating`.
+pub(super) struct PluginPanel {
+    pub(super) key: ProcessorKey,
+    pub(super) pane: Entity<EditorPane>,
+    /// False while the playlist is shown alone.
+    pub(super) visible: bool,
+    /// Whether it has a place. Until its height is known it is laid out but
+    /// not drawn.
+    pub(super) placed: bool,
+    /// Whether that place stands: its plugin has loaded, or the user moved it.
+    pub(super) settled: bool,
+    /// The width and height it last got from the workspace.
+    pub(super) size: (f32, f32),
+    /// Whether the height follows the editor, until the user resizes it.
+    pub(super) follows: bool,
+    /// The panel it was opened from.
+    pub(super) opener: Option<Area>,
+    /// Place in the tab order, after the fixed panels.
+    pub(super) order: isize,
+    pub(super) _subscriptions: [Subscription; 2],
+}
+
+/// Where a closed plugin panel was.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct PluginPlace {
+    pub(super) area: Area,
+    pub(super) follows: bool,
+}
+
 /// A floating panel and the focus handle of its content.
 pub(super) struct Floating {
-    pub(super) kind: PanelKind,
+    pub(super) id: PanelId,
     pub(super) frame: Entity<FloatingPanel>,
     pub(super) focus: FocusHandle,
 }
@@ -84,7 +136,13 @@ pub(crate) struct Workspace {
     /// Holds the playlist and its title bar.
     pub(super) playlist_frame: FocusHandle,
     /// Floating panels, back to front.
-    pub(super) stack: Vec<PanelKind>,
+    pub(super) stack: Vec<PanelId>,
+    /// Open plugin editors, in the order they were opened.
+    pub(super) plugins: Vec<PluginPanel>,
+    /// Places of closed plugin editors, until the project closes.
+    pub(super) plugin_places: HashMap<ProcessorKey, PluginPlace>,
+    /// Size of the area the panels float over, as last drawn.
+    pub(super) desk_size: Rc<Cell<Area>>,
     /// Panels to bring back when the playlist leaves full size.
     pub(super) restore: Option<PanelVisibility>,
     pub(super) split: Entity<ResizableState>,

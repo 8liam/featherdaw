@@ -9,6 +9,7 @@ use studio_state::AppState;
 
 use super::config::{COALESCE, CRASH_HINT};
 use super::types::{PendingChange, PluginLibrary};
+use crate::components::workspace::select_channel_of;
 
 impl PluginLibrary {
     /// One idle pass: lets plugins run their main-thread work, then records
@@ -18,7 +19,7 @@ impl PluginLibrary {
         let engine = AppState::global(cx).engine.clone();
         let mut changes = std::mem::take(&mut self.changes);
         let was_open = self.editors_open;
-        let (open, crashed) = engine.update(cx, |bridge, cx| {
+        let (open, focused, crashed) = engine.update(cx, |bridge, cx| {
             let host = bridge.processors_mut();
             host.idle(&mut changes);
             let open = host.any_editor_open();
@@ -26,9 +27,16 @@ impl PluginLibrary {
             if open != was_open {
                 cx.notify();
             }
-            (open, bridge.check_crashes(cx))
+            let focused = host.focused_editor();
+            (open, focused, bridge.check_crashes(cx))
         });
         self.editors_open = open;
+        if focused != self.focused {
+            self.focused = focused;
+            if let Some(key) = focused {
+                select_channel_of(key, cx);
+            }
+        }
         if crashed {
             let workspace = AppState::global(cx).workspace.clone();
             workspace.update(cx, |state, cx| state.set_hint(CRASH_HINT.to_owned(), cx));

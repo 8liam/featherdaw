@@ -1,11 +1,10 @@
-//! The wrapper bar: plugin name, preset arrows and menu, detach and close;
+//! The wrapper bar: plugin name, preset arrows and menu, detach;
 //! and the file row of the Sampler and of Prism.
 
 use std::path::{Path, PathBuf};
 use studio_ui::TooltipExt as _;
 
 use gpui::component::Sizable as _;
-use gpui::component::WindowExt as _;
 use gpui::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui::component::progress::Progress;
 
@@ -33,8 +32,8 @@ use super::types::ParamEditor;
 use crate::presets::{self, LoadedPreset};
 
 impl ParamEditor {
-    /// The FL-style wrapper bar: plugin name, preset arrows and menu, then
-    /// the detach button of a plugin with its own editor and close.
+    /// The FL-style wrapper bar: plugin name, then the controls. An editor in
+    /// a panel has them in the title bar instead.
     pub(super) fn wrapper_bar(
         &self,
         config: &ProcessorConfig,
@@ -42,6 +41,37 @@ impl ParamEditor {
         colors: ThemeColors,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        div()
+            .flex()
+            .items_center()
+            .gap(px(BAR_PADDING))
+            .h(px(BAR_HEIGHT))
+            .px(px(BAR_PADDING))
+            .rounded(px(SECTION_CORNER))
+            .bg(colors.title_bar)
+            .border_1()
+            .border_color(colors.border)
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .text_sm()
+                    .text_color(colors.text)
+                    .child(self.title.clone()),
+            )
+            .children(self.bar_controls(config, window_state, cx))
+            .into_any_element()
+    }
+
+    /// Preset browser, arrows and menu, compare and randomize, then the
+    /// detach button of a plugin with its own editor.
+    pub(super) fn bar_controls(
+        &self,
+        config: &ProcessorConfig,
+        window_state: Option<bool>,
+        cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
         let this = cx.entity().downgrade();
         let processor = config.processor.clone();
         let current = self.current.as_ref().map(|loaded| loaded.path.clone());
@@ -107,58 +137,38 @@ impl ParamEditor {
             glyph_button(DETACH_ID, FlIcon::Detach, PLUGIN_WINDOW_TOOLTIP, open, cx)
                 .on_click(move |_, _, cx| toggle_plugin_window(key, &title, cx))
         });
-        div()
-            .flex()
-            .items_center()
-            .gap(px(BAR_PADDING))
-            .h(px(BAR_HEIGHT))
-            .px(px(BAR_PADDING))
-            .rounded(px(SECTION_CORNER))
-            .bg(colors.title_bar)
-            .border_1()
-            .border_color(colors.border)
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .text_sm()
-                    .text_color(colors.text)
-                    .child(self.title.clone()),
-            )
-            .child(
-                glyph_button(
-                    BROWSE_ID,
-                    FlIcon::Browser,
-                    BROWSE_TOOLTIP,
-                    self.browser.is_some(),
-                    cx,
-                )
-                .on_click(cx.listener(|this, _, window, cx| this.toggle_browser(window, cx))),
-            )
-            .child(
-                glyph_button(
-                    "preset-previous",
-                    FlIcon::Previous,
-                    PREVIOUS_TOOLTIP,
-                    false,
-                    cx,
-                )
-                .on_click(cx.listener(|this, _, _, cx| this.step(-1, cx))),
-            )
-            .child(menu)
-            .child(
-                glyph_button("preset-next", FlIcon::Next, NEXT_TOOLTIP, false, cx)
-                    .on_click(cx.listener(|this, _, _, cx| this.step(1, cx))),
-            )
-            .child(self.compare_buttons(cx))
-            .child(self.random_menu())
-            .children(detach)
-            .child(
-                glyph_button(CLOSE_ID, FlIcon::Close, CLOSE_TOOLTIP, false, cx)
-                    .on_click(|_, window, cx| window.close_dialog(cx)),
-            )
-            .into_any_element()
+        let browse = glyph_button(
+            BROWSE_ID,
+            FlIcon::Browser,
+            BROWSE_TOOLTIP,
+            self.browser.is_some(),
+            cx,
+        )
+        .on_click(cx.listener(|this, _, window, cx| this.toggle_browser(window, cx)));
+        let previous = glyph_button(
+            "preset-previous",
+            FlIcon::Previous,
+            PREVIOUS_TOOLTIP,
+            false,
+            cx,
+        )
+        .on_click(cx.listener(|this, _, _, cx| this.step(-1, cx)));
+        let next = glyph_button("preset-next", FlIcon::Next, NEXT_TOOLTIP, false, cx)
+            .on_click(cx.listener(|this, _, _, cx| this.step(1, cx)));
+        [
+            browse.into_any_element(),
+            previous.into_any_element(),
+            div()
+                .debug_selector(|| PRESET_MENU.into())
+                .child(menu)
+                .into_any_element(),
+            next.into_any_element(),
+            self.compare_buttons(cx),
+            self.random_menu(),
+        ]
+        .into_iter()
+        .chain(detach.map(|detach| detach.into_any_element()))
+        .collect()
     }
 
     /// The A and B compare buttons and the copy button between them.
@@ -261,14 +271,13 @@ impl ParamEditor {
                 .small()
                 .label(EDIT_PITCH)
                 .tip(EDIT_PITCH_TOOLTIP)
-                .on_click(move |_, window, cx| {
+                .on_click(move |_, _, cx| {
                     let source = PitchSource {
                         path: path.clone(),
                         clip: None,
                     };
                     let workspace = AppState::global(cx).workspace.clone();
                     workspace.update(cx, |state, cx| state.open_pitch_editor(source, cx));
-                    window.close_dialog(cx);
                 })
         });
         let edit = editable.map(|path| {
@@ -276,7 +285,7 @@ impl ParamEditor {
                 .small()
                 .label(EDIT_SAMPLE)
                 .tip(EDIT_SAMPLE_TOOLTIP)
-                .on_click(move |_, window, cx| {
+                .on_click(move |_, _, cx| {
                     let workspace = AppState::global(cx).workspace.clone();
                     let target = match key {
                         ProcessorKey::Channel(channel) => Some(SampleTarget::Channel(channel)),
@@ -289,12 +298,12 @@ impl ParamEditor {
                     workspace.update(cx, |state, cx| {
                         state.open_audio_editor(path.clone(), target, cx);
                     });
-                    window.close_dialog(cx);
                 })
         });
         Some(
             div()
                 .id(SAMPLE_NAME_ID)
+                .debug_selector(|| SAMPLE_NAME_ID.into())
                 .flex()
                 .items_center()
                 .gap_2()
@@ -730,6 +739,7 @@ fn glyph_button(
     let colors = studio_ui::theme(cx).colors;
     div()
         .id(id)
+        .debug_selector(move || id.to_owned())
         .flex_shrink_0()
         .size(px(GLYPH_BUTTON))
         .rounded(px(GLYPH_CORNER))

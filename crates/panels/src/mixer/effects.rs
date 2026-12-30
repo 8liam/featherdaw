@@ -64,6 +64,21 @@ impl Render for Inspector {
     }
 }
 
+/// The title of the editor of slot `id`: the track, then the effect.
+pub fn effect_title(id: EffectSlotId, cx: &App) -> Option<String> {
+    let app = AppState::global(cx);
+    let tracks = &app.project.read(cx).project().mixer.tracks;
+    let (track, slot) = tracks.iter().find_map(|track| {
+        let slot = track.effects.iter().find(|slot| slot.id == id)?;
+        Some((track, slot))
+    })?;
+    let name = slot.name.clone().unwrap_or_else(|| {
+        let registry = app.engine.read(cx).processors().registry();
+        effect_name(registry, &slot.processor.processor)
+    });
+    Some(format!("{}: {name}", track.name))
+}
+
 /// Ten slots, then the output picker and the sends of `index`. `rename` is
 /// the slot whose name is being edited, if any.
 pub(super) fn effect_column(
@@ -220,11 +235,11 @@ fn effect_row(
     let registry = Arc::clone(registry);
     let menu = move |menu: PopupMenu, window: &mut Window, cx: &mut gpui::Context<PopupMenu>| {
         let open = open.clone();
-        let menu = menu.item(PopupMenuItem::new(OPEN_EDITOR_LABEL).on_click(
-            move |_, window, cx| {
-                ParamEditor::open(ProcessorKey::Effect(id), open.clone(), window, cx);
-            },
-        ));
+        let menu = menu.item(
+            PopupMenuItem::new(OPEN_EDITOR_LABEL).on_click(move |_, _, cx| {
+                ParamEditor::open(ProcessorKey::Effect(id), open.clone(), cx);
+            }),
+        );
         let registry = Arc::clone(&registry);
         let menu = menu.submenu(REPLACE_EFFECT_LABEL, window, cx, move |menu, window, cx| {
             let on_pick: OnPick = Rc::new(move |processor, _, _, cx| replace(id, processor, cx));
@@ -389,8 +404,8 @@ fn slot_name(id: EffectSlotId, name: String, title: String, enabled: bool, cx: &
         .when(!enabled, |name| name.opacity(BYPASSED_OPACITY))
         .tip(title.clone())
         .control(Role::Button, cx)
-        .on_click(move |_, window, cx| {
-            ParamEditor::open(ProcessorKey::Effect(id), title.clone(), window, cx);
+        .on_click(move |_, _, cx| {
+            ParamEditor::open(ProcessorKey::Effect(id), title.clone(), cx);
         })
         .child(name)
         .into_any_element()

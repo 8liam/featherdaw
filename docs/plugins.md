@@ -575,7 +575,9 @@ The processor and controller of one instance share the plugin object. CLAP insta
 
 ### Plugin windows and edits from them
 
-The parameter editor dialog has a Plugin window button when the plugin has an editor. It opens the plugin's own editor; the knobs stay in the dialog as the fallback. On macOS the editor view goes into a separate floating `NSWindow` owned by the host, for all three formats; gpui has no API to embed a foreign `NSView`. On Windows and Linux only CLAP plugins that offer a floating window of their own open one. Other plugins there use the knobs.
+The parameter editor panel has a Plugin window button when the plugin has an editor. It opens the plugin's own editor; the knobs stay in the panel as the fallback. On macOS the editor view goes into a separate `NSWindow` owned by the host, for all three formats. It is a child of the main window: it floats above it, moves with it, goes away with it when the app is hidden or minimized, and lets other apps cover it; gpui has no API to embed a foreign `NSView`. On Windows and Linux only CLAP plugins that offer a floating window of their own open one. Other plugins there use the knobs.
+
+With typing to piano on, that window takes the plain piano keys before the plugin sees them (`crates/host-common/src/editor/macos/window.rs`) and leaves it every other key, and every key held with Cmd, Ctrl, Option or Shift. When a text field of the plugin has the keyboard, the plugin gets everything. A field counts when it is an AppKit text view, or when the focused view is an `NSTextInputClient` with a selection, which is how JUCE shows it. A web view does not tell, so it keeps all keys.
 
 While an editor is open, an idle timer runs every 16 ms (every 250 ms otherwise). It calls `Controller::idle` for timers, resize requests and closed windows, then reads the parameter changes the plugins made themselves from their lock-free queues. A change between a gesture's begin and end becomes one `Edit::SetProcessorParam` when the gesture ends. A change outside a gesture is recorded after it has been still for 300 ms. Either way the edit lands in the project and in undo. When the project changes a value, `ProcessorHost` tells the plugin through `host_param_changed`, so its editor follows undo and the knobs.
 
@@ -592,7 +594,7 @@ The helper is the app binary started again as `featherdaw --sandbox-plugin`, one
 
 When the helper ends, or finishes no block for 5 seconds, the plugin counts as crashed. It plays silence, and its mixer slot, channel row and parameter editor show "Crashed: reload" with the reason in the tooltip. The project is not touched. The helper sends the plugin's state at most 3 seconds after it changed, and Reload starts a new helper from the last one, so at most the last few seconds of edits made in the plugin's own window are lost. Saving the project while a plugin is down saves that last state too. An export or bounce in which a sandboxed plugin crashes fails instead of writing a file with a gap.
 
-The plugin's editor is a window of the helper process, since a view cannot be embedded across processes. It opens from the same button. It can fall behind the main window like the window of any other app. On Linux only CLAP plugins with their own floating window open one, as without the sandbox.
+The plugin's editor is a window of the helper process, since a view cannot be embedded across processes. It opens from the same button. The app tells the helper the number of its main window and whether that is minimized or hidden. The helper keeps the editor at the floating level while the app or one of its helpers is in front, puts it right above the main window when another app comes to the front, and takes it off the screen while the main window is away. Piano keys typed in it go over the socket to the app, whose reading thread passes them on at once. On Linux only CLAP plugins with their own floating window open one, as without the sandbox.
 
 Windows has no sandbox yet: the choice is kept in the project and the plugin runs in the app.
 
@@ -615,7 +617,7 @@ No block was late and the added latency was 0 samples, with other builds running
 
 `cargo test -p studio-host-au` runs Apple's AUDelay and DLSMusicDevice with no setup, on any Mac: rendering, notes to the instrument, state save and restore, and the host callbacks read back from a real unit. `cargo test -p studio-mcp --test hosted` drives the `featherdaw-mcp` binary in headless mode: it lists the Apple units, adds DLSMusicDevice as an instrument channel and AUDelay on the master, sets and reads back AUDelay's wet/dry mix, renders, saves, reopens and renders again.
 
-`FEATHERDAW_OPEN_PLUGIN=<processor id>` makes the app add that plugin on start, as an instrument channel or as the first effect on insert 1, and open its editor: the plugin's own window, or the parameter editor dialog for a built-in. It is for demos and screenshots.
+`FEATHERDAW_OPEN_PLUGIN=<processor id>` makes the app add that plugin on start, as an instrument channel or as the first effect on insert 1, and open its editor: the plugin's own window, or the parameter editor panel for a built-in. It is for demos and screenshots.
 
 ### Support matrix (macOS)
 
@@ -641,7 +643,8 @@ No commercial plugin has been tested in this repository, since none can be insta
 
 - Stereo only. Hosted VST3, AU and CLAP plugins get no sidechain input: their extra input buses get silence, so a sidechain send keys built-ins only. Wiring it needs per-format bus activation and a second input buffer in each host wrapper.
 - A track has one sidechain key, the sum of its sidechain sends. FL lets each plugin pick which sidechain input it listens to; FeatherDAW feeds the same key to every keyed effect on the track.
-- Plugin windows open on macOS for every format, and on Windows and Linux only for CLAP plugins with a floating window. They float next to the main window instead of sitting inside it.
+- Plugin windows open on macOS for every format, and on Windows and Linux only for CLAP plugins with a floating window. They float above the main window instead of sitting inside it.
+- The typing keyboard does not play in a floating window that a CLAP plugin owns, in a popup window a plugin opens itself, or in a plugin whose editor is a web page.
 - No MIDI CC is sent to plugins, Audio Units and MIDI-only CLAP plugins play notes without their fine pitch or expression curves, VST3 plugins bend only if they map MIDI pitch bend to a parameter, and plugin output events other than parameter changes are dropped.
 - Plugins are tested on macOS only. The Windows and Linux builds compile but have not loaded a plugin.
 - A plugin that crashes after it was scanned, while it plays or in its editor, takes the app down with it unless it runs sandboxed. The sandbox is off by default and missing on Windows. Audio Units are not loaded during the scan at all, so without the sandbox a unit that crashes when opened takes the app down the first time it is added.

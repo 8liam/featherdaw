@@ -27,6 +27,7 @@ impl PluginLibrary {
                 pending: Default::default(),
                 changes: Vec::new(),
                 editors_open: false,
+                focused: None,
                 hook: launch::from_env(),
                 _scan: None,
                 _idle: None,

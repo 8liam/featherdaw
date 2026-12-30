@@ -1,6 +1,6 @@
 //! Parameter editor labels and layout constants.
 
-/// Dialog widths for each layout width hint.
+/// Editor widths for each layout width hint.
 pub(super) const NARROW_WIDTH: f32 = 500.0;
 pub(super) const MEDIUM_WIDTH: f32 = 680.0;
 pub(super) const WIDE_WIDTH: f32 = 900.0;
@@ -17,7 +17,7 @@ pub(super) const CONTROL_GAP: f32 = 4.0;
 pub(super) const SECTION_PADDING: f32 = 6.0;
 pub(super) const SECTION_CORNER: f32 = 2.0;
 pub(super) const SECTION_BORDER: f32 = 1.0;
-/// The dialog's padding on each side, so the page is the dialog width less
+/// The padding around an editor, so the page is the editor's width less
 /// twice this.
 pub(super) const DIALOG_INSET: f32 = 16.0;
 /// Sections no wider than this, without pictures, stack into a side column.
@@ -40,12 +40,20 @@ pub(super) const KNOB_DIAMETER: f32 = 36.0;
 /// Height of a compact LCD and of a small dropdown.
 pub(super) const LCD_HEIGHT: f32 = 16.0;
 pub(super) const CHOICE_HEIGHT: f32 = 20.0;
-/// Least height of the tab strip and page, below which the dialog scrolls
+/// Least height of the tab strip and page, below which the panel scrolls
 /// as a whole.
 pub(super) const BODY_MIN_HEIGHT: f32 = 320.0;
-/// Height of the window an editor cannot use: the dialog's margins, padding
-/// and border, above and below.
+/// Height an editor leaves free in a window of its own, above and below.
 pub(super) const DIALOG_CHROME: f32 = 2.0 * (16.0 + DIALOG_INSET + 1.0);
+/// Least height of Tideline's graph, chips and band controls together.
+pub(super) const TIDELINE_MIN_HEIGHT: f32 = 460.0;
+/// The scrolling content of an editor panel.
+pub(super) const PANE_ID: &str = "editor-pane";
+/// How narrow a page is drawn, as a share of its own width, before the panel
+/// scrolls sideways.
+pub(super) const PAGE_SQUEEZE: f32 = 0.9;
+/// Change of the wanted height too small to follow, in pixels.
+pub(super) const FIT_SLACK: f32 = 0.5;
 pub(super) const BODY_ID: &str = "param-body";
 /// Everything on the open page, for tests to measure.
 pub(super) const PAGE_ID: &str = "param-page";
@@ -108,8 +116,6 @@ pub(super) const GLYPH_BUTTON: f32 = 20.0;
 pub(super) const GLYPH_SIZE: f32 = 12.0;
 pub(super) const GLYPH_CORNER: f32 = 1.5;
 pub(super) const DETACH_ID: &str = "plugin-detach";
-pub(super) const CLOSE_ID: &str = "plugin-close";
-pub(super) const CLOSE_TOOLTIP: &str = "Close";
 /// Line height of a parameter name.
 pub(super) const NAME_LINE: f32 = 16.0;
 /// Most lines a parameter name may wrap to.
@@ -332,6 +338,7 @@ pub(super) const BROWSE_ID: &str = "preset-browse";
 pub(super) const BROWSE_TOOLTIP: &str = "Browse presets";
 pub(super) const SAVE_FILE: &str = "Save to file...";
 pub(super) const FAVOURITE_MARK: &str = "* ";
+pub(super) const PRESET_SEARCH_ID: &str = "preset-search";
 pub(super) const PRESET_SEARCH: &str = "Search presets";
 pub(super) const PRESET_LIST_ID: &str = "preset-list";
 pub(super) const PRESET_ROW_ID: &str = "preset-row";

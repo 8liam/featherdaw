@@ -4,7 +4,7 @@
 use std::io::{self, Read, Write};
 
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
-use studio_host_common::PluginDescriptor;
+use studio_host_common::{MainWindow, PluginDescriptor, TypedKey};
 use studio_plugin::{ParamChange, ParamDescriptor, ParamId, ParamValue};
 
 use super::config::MAX_MESSAGE_BYTES;
@@ -25,11 +25,33 @@ pub(super) struct Create {
 #[derive(Debug, Serialize, Deserialize)]
 pub(super) enum ToHelper {
     Create(Box<Create>),
-    FormatValue { call: u64, id: ParamId, value: f64 },
-    SaveState { call: u64 },
-    OpenEditor { call: u64, title: String },
+    FormatValue {
+        call: u64,
+        id: ParamId,
+        value: f64,
+    },
+    SaveState {
+        call: u64,
+    },
+    OpenEditor {
+        call: u64,
+        title: String,
+    },
     CloseEditor,
-    ParamChanged { id: ParamId, value: f64 },
+    ParamChanged {
+        id: ParamId,
+        value: f64,
+    },
+    /// What the editor window follows in the app.
+    Desk(Desk),
+}
+
+/// The part of the app's window and settings an editor window follows.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub(super) struct Desk {
+    pub(super) main: MainWindow,
+    /// Characters that play notes, empty while typing to piano is off.
+    pub(super) piano_keys: String,
 }
 
 /// What the helper loaded.
@@ -68,10 +90,13 @@ pub(super) enum FromHelper {
     Params(Vec<ParamChange>),
     /// The plugin's state after changes, for a reload after a crash.
     State(Vec<u8>),
-    /// The editor window opened or closed.
+    /// The editor window opened, closed, or got or lost the keyboard.
     Editor {
         open: bool,
+        focused: bool,
     },
+    /// A piano key in the editor window.
+    Typed(TypedKey),
 }
 
 /// Writes one message.

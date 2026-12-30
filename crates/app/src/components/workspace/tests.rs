@@ -10,17 +10,17 @@ use gpui::{
     App, AppContext as _, Entity, Focusable as _, Modifiers, MouseButton, TestAppContext,
     VisualTestContext, point, px,
 };
-use studio_core::audio::LaunchTarget;
+use studio_core::audio::{LaunchTarget, RecordingPosition};
 use studio_core::{
     DEFAULT_PANELS, Edit, EngineCommand, EngineControl, EngineSendError, EngineState,
     LaunchContent, LaunchMode, LaunchQuantize, LaunchSlot, PanelGeometry, PanelKind, PlayMode,
-    Snap, ThemeChoice,
+    Snap, ThemeChoice, Tick,
 };
 use studio_project::AppSettings;
 use studio_state::{AppState, EditTool, SettingsTab};
 
 use super::config::{STAR_PROMPT_DELAY, STAR_PROMPT_RETRY};
-use super::types::{Launch, Workspace};
+use super::types::{Launch, PanelId, Workspace};
 use crate::audio::midi::{Event, Message};
 use crate::keymap;
 use crate::utils::LaunchOptions;
@@ -30,6 +30,7 @@ mod devices;
 mod frame_bench;
 mod mpe;
 mod panels;
+mod plugins;
 mod samples;
 mod scenario;
 mod to_midi;
@@ -51,6 +52,13 @@ impl EngineControl for Recorder {
         match &command {
             EngineCommand::Play => self.state.playing = true,
             EngineCommand::Stop | EngineCommand::Pause => self.state.playing = false,
+            EngineCommand::StartRecording { .. } => {
+                self.state.recording = Some(RecordingPosition {
+                    origin: Tick(0),
+                    elapsed: Tick(0),
+                    started_at: Some(Instant::now()),
+                });
+            }
             _ => {}
         }
         self.commands.borrow_mut().push(command);
@@ -96,8 +104,13 @@ impl Harness<'_> {
 
     fn focused(&mut self) -> Option<PanelKind> {
         let workspace = self.workspace.clone();
-        self.cx
-            .update(|window, cx| workspace.update(cx, |this, cx| this.focused_panel(window, cx)))
+        let id = self
+            .cx
+            .update(|window, cx| workspace.update(cx, |this, cx| this.focused_panel(window, cx)));
+        match id? {
+            PanelId::Fixed(kind) => Some(kind),
+            PanelId::Plugin(_) => None,
+        }
     }
 
     fn sent_note_ons(&self) -> usize {

@@ -12,7 +12,9 @@ mod graph_view;
 mod kits;
 mod layout_view;
 mod live;
+mod live_view;
 mod measure;
+mod pane;
 mod point_view;
 mod preset_browser;
 #[cfg(test)]
@@ -33,4 +35,5 @@ mod types;
 mod visual_view;
 mod weave;
 
+pub use pane::{EditorPane, EditorPaneEvent, EditorPanel};
 pub use types::*;

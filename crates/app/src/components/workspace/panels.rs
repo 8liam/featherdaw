@@ -10,7 +10,8 @@ use studio_state::AppState;
 use studio_ui::{FloatingPanel, FloatingPanelEvent};
 
 use super::config::*;
-use super::types::{Floating, Workspace};
+use super::plugin_panels::select_channel_of;
+use super::types::{Floating, PanelId, Workspace};
 
 /// The saved geometry of a panel, or the default.
 fn geometry(project: &Project, kind: PanelKind) -> Option<PanelGeometry> {
@@ -120,7 +121,11 @@ impl Workspace {
                         titled.update(cx, |frame, cx| frame.set_title(title, cx));
                     }));
             }
-            self.floating.push(Floating { kind, frame, focus });
+            self.floating.push(Floating {
+                id: kind.into(),
+                frame,
+                focus,
+            });
         }
     }
 
@@ -135,11 +140,7 @@ impl Workspace {
         match event {
             FloatingPanelEvent::Focused => {
                 self.raise(kind, cx);
-                if let Some(focus) = self.floating(kind).map(|panel| panel.focus.clone())
-                    && !focus.contains_focused(window, cx)
-                {
-                    window.focus(&focus, cx);
-                }
+                self.focus_within(kind.into(), window, cx);
             }
             FloatingPanelEvent::CloseRequested => self.set_panel(kind, false, window, cx),
             // The frame draws minimized and maximized itself; the workspace
@@ -148,6 +149,15 @@ impl Workspace {
             FloatingPanelEvent::Moved(_) | FloatingPanelEvent::Resized(_) => {
                 self.save_geometry(frame.read(cx).geometry(), cx);
             }
+        }
+    }
+
+    /// Gives a floating panel the keyboard unless something in it has it.
+    pub(super) fn focus_within(&self, id: PanelId, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(focus) = self.floating(id).map(|panel| panel.focus.clone())
+            && !focus.contains_focused(window, cx)
+        {
+            window.focus(&focus, cx);
         }
     }
 
@@ -186,8 +196,11 @@ impl Workspace {
     /// Moves the frames to the geometry in the project.
     pub(super) fn apply_layout(&mut self, cx: &mut Context<Self>) {
         for panel in &self.floating {
+            let PanelId::Fixed(kind) = panel.id else {
+                continue;
+            };
             let project = AppState::global(cx).project.read(cx).project();
-            if let Some(geometry) = geometry(project, panel.kind) {
+            if let Some(geometry) = geometry(project, kind) {
                 panel
                     .frame
                     .update(cx, |frame, cx| frame.set_geometry(geometry, cx));
@@ -196,40 +209,45 @@ impl Workspace {
         cx.notify();
     }
 
-    pub(super) fn floating(&self, kind: PanelKind) -> Option<&Floating> {
-        self.floating.iter().find(|panel| panel.kind == kind)
+    pub(super) fn floating(&self, id: impl Into<PanelId>) -> Option<&Floating> {
+        let id = id.into();
+        self.floating.iter().find(|panel| panel.id == id)
     }
 
-    fn focus_of(&self, kind: PanelKind, cx: &Context<Self>) -> Option<FocusHandle> {
-        match kind {
-            PanelKind::Playlist => Some(self.playlist.focus_handle(cx)),
-            PanelKind::Browser => Some(self.browser.focus_handle(cx)),
-            _ => self.floating(kind).map(|panel| panel.focus.clone()),
+    fn focus_of(&self, id: PanelId, cx: &Context<Self>) -> Option<FocusHandle> {
+        match id {
+            PanelId::Fixed(PanelKind::Playlist) => Some(self.playlist.focus_handle(cx)),
+            PanelId::Fixed(PanelKind::Browser) => Some(self.browser.focus_handle(cx)),
+            _ => self.floating(id).map(|panel| panel.focus.clone()),
         }
     }
 
     /// Everything a panel draws, its title bar included.
-    fn frame_of(&self, kind: PanelKind, cx: &Context<Self>) -> Option<FocusHandle> {
-        match kind {
-            PanelKind::Playlist => Some(self.playlist_frame.clone()),
-            PanelKind::Browser => Some(self.browser.focus_handle(cx)),
-            _ => self
-                .floating(kind)
-                .map(|panel| panel.frame.focus_handle(cx)),
+    fn frame_of(&self, id: PanelId, cx: &Context<Self>) -> Option<FocusHandle> {
+        match id {
+            PanelId::Fixed(PanelKind::Playlist) => Some(self.playlist_frame.clone()),
+            PanelId::Fixed(PanelKind::Browser) => Some(self.browser.focus_handle(cx)),
+            _ => self.floating(id).map(|panel| panel.frame.focus_handle(cx)),
         }
     }
 
     /// Gives a panel the keyboard, for its own keys.
-    pub(super) fn focus_panel(&self, kind: PanelKind, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(focus) = self.focus_of(kind, cx) {
+    pub(super) fn focus_panel(
+        &self,
+        id: impl Into<PanelId>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(focus) = self.focus_of(id.into(), cx) {
             window.focus(&focus, cx);
         }
     }
 
-    pub(super) fn raise(&mut self, kind: PanelKind, cx: &mut Context<Self>) {
-        if self.stack.last() != Some(&kind) && self.stack.contains(&kind) {
-            self.stack.retain(|other| *other != kind);
-            self.stack.push(kind);
+    pub(super) fn raise(&mut self, id: impl Into<PanelId>, cx: &mut Context<Self>) {
+        let id = id.into();
+        if self.stack.last() != Some(&id) && self.stack.contains(&id) {
+            self.stack.retain(|other| *other != id);
+            self.stack.push(id);
             cx.notify();
         }
     }
@@ -242,12 +260,29 @@ impl Workspace {
             .is_visible(kind)
     }
 
+    fn is_open(&self, id: PanelId, cx: &Context<Self>) -> bool {
+        match id {
+            PanelId::Fixed(kind) => Self::is_shown(kind, cx),
+            PanelId::Plugin(key) => self.plugin(key).is_some_and(|panel| panel.visible),
+        }
+    }
+
+    /// `fixed`, then the plugin panels in the order they were opened.
+    fn with_plugins<const N: usize>(&self, fixed: [PanelKind; N]) -> Vec<PanelId> {
+        let plugins = self.plugins.iter().map(|panel| panel.key.into());
+        fixed
+            .into_iter()
+            .map(PanelId::from)
+            .chain(plugins)
+            .collect()
+    }
+
     /// The panel that holds the focus.
-    pub(super) fn focused_panel(&self, window: &Window, cx: &Context<Self>) -> Option<PanelKind> {
-        PANELS.into_iter().find(|kind| {
-            Self::is_shown(*kind, cx)
+    pub(super) fn focused_panel(&self, window: &Window, cx: &Context<Self>) -> Option<PanelId> {
+        self.with_plugins(PANELS).into_iter().find(|id| {
+            self.is_open(*id, cx)
                 && self
-                    .frame_of(*kind, cx)
+                    .frame_of(*id, cx)
                     .is_some_and(|frame| frame.contains_focused(window, cx))
         })
     }
@@ -260,7 +295,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let had_focus = self.focused_panel(window, cx) == Some(kind);
+        let had_focus = self.focused_panel(window, cx) == Some(kind.into());
         let workspace = AppState::global(cx).workspace.clone();
         workspace.update(cx, |state, cx| state.set_panel_visible(kind, visible, cx));
         if visible {
@@ -273,16 +308,16 @@ impl Workspace {
     }
 
     /// Focuses the frontmost panel that is open.
-    fn focus_top(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn focus_top(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let top = self
             .stack
             .iter()
             .rev()
             .copied()
-            .chain([PanelKind::Playlist])
-            .find(|kind| Self::is_shown(*kind, cx));
+            .chain([PanelKind::Playlist.into()])
+            .find(|id| self.is_open(*id, cx));
         let focus = top
-            .and_then(|kind| self.focus_of(kind, cx))
+            .and_then(|id| self.focus_of(id, cx))
             .unwrap_or_else(|| self.focus_handle.clone());
         window.focus(&focus, cx);
     }
@@ -326,8 +361,9 @@ impl Workspace {
     ) {
         let shown = Self::is_shown(kind, cx);
         // The playlist sits behind the panels: F5 focuses it before hiding it.
-        let refocus =
-            kind == PanelKind::Playlist && shown && self.focused_panel(window, cx) != Some(kind);
+        let refocus = kind == PanelKind::Playlist
+            && shown
+            && self.focused_panel(window, cx) != Some(kind.into());
         self.set_panel(kind, refocus || !shown, window, cx);
     }
 
@@ -351,7 +387,11 @@ impl Workspace {
                 Some(current),
             ),
         };
+        let alone = restore.is_some();
         self.restore = restore;
+        for panel in &mut self.plugins {
+            panel.visible = !alone;
+        }
         workspace.update(cx, |state, cx| {
             for kind in CYCLE.into_iter().chain([PanelKind::Browser]) {
                 state.set_panel_visible(kind, panels.is_visible(kind), cx);
@@ -361,14 +401,17 @@ impl Workspace {
     }
 
     pub(super) fn close_focused(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(kind) = self.focused_panel(window, cx)
-            && self.floating(kind).is_some()
-        {
-            self.set_panel(kind, false, window, cx);
+        match self.focused_panel(window, cx) {
+            Some(PanelId::Plugin(key)) => self.close_plugin(key, window, cx),
+            Some(PanelId::Fixed(kind)) if self.floating(kind).is_some() => {
+                self.set_panel(kind, false, window, cx);
+            }
+            Some(PanelId::Fixed(_)) | None => {}
         }
     }
 
     pub(super) fn close_all(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.close_plugins(window, cx);
         for kind in FLOATING {
             self.set_panel(kind, false, window, cx);
         }
@@ -377,15 +420,22 @@ impl Workspace {
 
     /// Tab: focus the next open panel.
     pub(super) fn cycle_panels(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let cycle = self.with_plugins(CYCLE);
         let current = self
             .focused_panel(window, cx)
-            .and_then(|kind| CYCLE.iter().position(|other| *other == kind));
+            .and_then(|id| cycle.iter().position(|other| *other == id));
         let start = current.map_or(0, |index| index + 1);
-        let next = (0..CYCLE.len())
-            .map(|offset| CYCLE[(start + offset) % CYCLE.len()])
-            .find(|kind| Self::is_shown(*kind, cx));
-        if let Some(kind) = next {
-            self.set_panel(kind, true, window, cx);
+        let next = (0..cycle.len())
+            .map(|offset| cycle[(start + offset) % cycle.len()])
+            .find(|id| self.is_open(*id, cx));
+        match next {
+            Some(PanelId::Fixed(kind)) => self.set_panel(kind, true, window, cx),
+            Some(PanelId::Plugin(key)) => {
+                select_channel_of(key, cx);
+                self.raise(key, cx);
+                self.focus_panel(key, window, cx);
+            }
+            None => {}
         }
     }
 }

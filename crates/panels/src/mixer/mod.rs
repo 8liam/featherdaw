@@ -11,6 +11,7 @@ pub(crate) mod strip;
 mod types;
 
 pub use actions::key_bindings;
+pub use effects::effect_title;
 pub use header::MixerHeader;
 pub use types::*;
 

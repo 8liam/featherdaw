@@ -51,7 +51,7 @@ impl Controller for AuController {
         if self
             .editor
             .as_ref()
-            .is_some_and(|(_, window)| !window.is_visible())
+            .is_some_and(|(_, window)| window.is_closed())
         {
             self.close_editor();
         }
@@ -97,5 +97,11 @@ impl Controller for AuController {
 
     fn editor_open(&self) -> bool {
         self.editor.is_some()
+    }
+
+    fn editor_focused(&self) -> bool {
+        self.editor
+            .as_ref()
+            .is_some_and(|(_, window)| window.is_focused())
     }
 }

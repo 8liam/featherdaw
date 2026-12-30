@@ -125,8 +125,8 @@ impl ParamEditor {
                         .small()
                         .label(OPEN)
                         .tip(OPEN_TOOLTIP)
-                        .on_click(move |_, window, cx| {
-                            open_node(key, id, title.clone(), window, cx);
+                        .on_click(move |_, _, cx| {
+                            open_node(key, id, title.clone(), cx);
                         }),
                 )
                 .child(

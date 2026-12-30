@@ -1,6 +1,6 @@
 //! Launch hook: `FEATHERDAW_OPEN_PLUGIN=<processor id>` adds that plugin
 //! once it is registered and opens its editor: the plugin's own window, or
-//! the parameter editor dialog for a plugin without one. For demos and
+//! the parameter editor panel for a plugin without one. For demos and
 //! screenshots.
 
 use gpui::{App, Context};
@@ -86,7 +86,7 @@ impl PluginLibrary {
                 match opened {
                     None => Some(LaunchHook::Added(key, name)),
                     Some(Err(PluginError::NoEditor)) => {
-                        open_dialog(key, name, cx);
+                        ParamEditor::open(key, name, cx);
                         None
                     }
                     Some(result) => {
@@ -100,17 +100,5 @@ impl PluginLibrary {
             None => None,
         };
         self.hook = next;
-    }
-}
-
-/// Opens the parameter editor dialog of `key` in the first app window.
-fn open_dialog(key: ProcessorKey, name: String, cx: &mut App) {
-    let Some(window) = cx.windows().first().copied() else {
-        tracing::warn!("launch hook found no window for the editor");
-        return;
-    };
-    let opened = window.update(cx, |_, window, cx| ParamEditor::open(key, name, window, cx));
-    if let Err(error) = opened {
-        tracing::warn!(%error, "launch hook could not open the editor");
     }
 }

@@ -51,6 +51,10 @@ pub(super) const CYCLE: [PanelKind; 5] = [
     PanelKind::Performance,
 ];
 
+/// How far down and right the next plugin panel opens, in pixels.
+pub(super) const PLUGIN_CASCADE: f32 = 28.0;
+/// Border of a floating panel, on each side.
+pub(super) const PANEL_BORDER: f32 = 1.0;
 pub(super) const PERFORMANCE_TITLE: &str = "Performance";
 
 /// Project file extension.

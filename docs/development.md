@@ -118,7 +118,7 @@ Whole-window frame timing on the dense demo song, headless, so it runs with the 
 cargo test -p featherdaw --release frame_bench -- --ignored --nocapture
 ```
 
-`frame_ms` is root render to the end of paint, the span `--debug-overlay` reports. `tick_ms` is all UI thread work of one 16 ms tick. Nothing is presented to a GPU. Set `FRAME_BENCH_PHASE=play` to run one phase, for example under `/usr/bin/time -l` to count its instructions.
+`frame_ms` is root render to the end of paint, the span `--debug-overlay` reports. `tick_ms` is all UI thread work of one 16 ms tick. Nothing is presented to a GPU. Set `FRAME_BENCH_PHASE=play` to run one phase, for example under `/usr/bin/time -l` to count its instructions. Set `FRAME_BENCH_PLUGINS=1` to have three plugin panels open whose displays move.
 
 While you are still changing code, time tests and benchmarks with the `quick` profile. It is optimised like `release` but skips cross-crate optimisation and splits each crate into parts, so rebuilding after an edit takes about a third of the time:
 
@@ -146,6 +146,7 @@ WINDOW_SHOT=/tmp/window.png cargo test -p featherdaw window_shot -- --ignored --
 | `WINDOW_SHOT_LAYOUT` | `default` puts the panels where a new project has them |
 | `WINDOW_SHOT_PROJECT` | A project file to show, with its own panels, instead of the built-in demo. An absolute path |
 | `WINDOW_SHOT_PATTERN` | Name of the pattern to select. The last one by default |
+| `WINDOW_SHOT_PLUGINS` | Processor ids to add to the project and open, split by commas, as in `openstudio.synth,openstudio.eq` |
 | `WINDOW_SHOT_DRAG` | A drag to hold while the picture is taken: `640,155,300,400` presses at the first point and moves to the second |
 
 [design.md](design.md) has the measurements to hold a capture against. `plugin_gallery` does the same for the plugin editors: `cargo run -p studio-panels --example plugin_gallery -- <folder> [id words]`.

@@ -7,6 +7,8 @@ pub(super) const TITLE_GAP: f32 = 4.0;
 pub(super) const TITLE_TEXT_SIZE: f32 = 12.0;
 /// Empty drag area kept beside the window buttons when header controls fill the bar.
 pub(super) const TITLE_DRAG_MIN: f32 = 48.0;
+/// Most of the bar a title takes beside header controls.
+pub(super) const TITLE_MAX_SHARE: f32 = 0.4;
 pub(super) const BUTTON_SIZE: f32 = 16.0;
 pub(super) const BUTTON_CORNER: f32 = 1.5;
 pub(super) const GLYPH_SIZE: f32 = 12.0;

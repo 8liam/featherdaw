@@ -84,7 +84,11 @@ pub(crate) fn run(options: LaunchOptions, preload: Preload, started: Instant, cx
         autosave,
     };
     gpui::open_window(window_options(cx), cx, |window, cx| {
-        let workspace = cx.new(|cx| Workspace::new(launch, window, cx));
+        let workspace = cx.new(|cx| {
+            let mut workspace = Workspace::new(launch, window, cx);
+            workspace.hear_plugin_windows(cx);
+            workspace
+        });
         studio_ui::TooltipHost::mount(workspace, window, cx)
     })
     .detach_and_log_err(cx);

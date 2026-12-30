@@ -15,7 +15,7 @@ use studio_state::{AppState, EngineEvent, ProjectEvent, WorkspaceEvent};
 use studio_ui::theme;
 
 use super::config::*;
-use super::types::{Launch, Pending, Workspace};
+use super::types::{Launch, PanelId, Pending, Workspace};
 use crate::audio;
 use crate::components::debug_overlay::DebugOverlay;
 
@@ -59,7 +59,10 @@ impl Workspace {
             floating: Vec::new(),
             space: cx.new(|_| Default::default()),
             playlist_frame: cx.focus_handle(),
-            stack: FLOATING.to_vec(),
+            stack: FLOATING.map(PanelId::from).to_vec(),
+            plugins: Vec::new(),
+            plugin_places: Default::default(),
+            desk_size: Default::default(),
             restore: None,
             split: cx.new(|_| ResizableState::default()),
             browser_width: launch.settings.browser_width,
@@ -104,7 +107,9 @@ impl Workspace {
             }),
             cx.observe_in(&workspace, window, |this, state, window, cx| {
                 crate::menus::refresh_toggles(cx);
-                if !state.read(cx).typing_piano {
+                let typing = state.read(cx).typing_piano;
+                super::typing::share_piano_keys(typing);
+                if !typing {
                     this.release_notes(cx);
                 }
                 let state = state.read(cx);
@@ -127,6 +132,9 @@ impl Workspace {
                     WorkspaceEvent::RevealPianoRoll { .. } => {}
                     WorkspaceEvent::OpenChannelSettings(channel) => {
                         studio_panels::channel_rack::open_channel_settings(*channel, window, cx)
+                    }
+                    WorkspaceEvent::OpenPluginEditor(key, title) => {
+                        this.open_plugin(*key, title.clone(), window, cx);
                     }
                 },
             ),
@@ -172,6 +180,8 @@ impl Workspace {
                 self.send(studio_core::EngineCommand::Panic, cx);
                 self.send(studio_core::EngineCommand::Stop, cx);
                 self.restore = None;
+                self.close_plugins(window, cx);
+                self.plugin_places.clear();
                 self.apply_layout(cx);
                 self.focus_first(window, cx);
                 self.refresh_recent(cx);
@@ -185,6 +195,9 @@ impl Workspace {
             }
             ProjectEvent::Changed(_) => {}
             ProjectEvent::Saved => self.refresh_recent(cx),
+        }
+        if matches!(event, ProjectEvent::Changed(_)) {
+            self.follow_plugins(window, cx);
         }
         self.update_title(window, cx);
     }

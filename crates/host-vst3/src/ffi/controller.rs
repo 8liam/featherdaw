@@ -130,6 +130,11 @@ impl Controller for Vst3Controller {
             false
         }
     }
+
+    #[cfg(target_os = "macos")]
+    fn editor_focused(&self) -> bool {
+        self.editor.as_ref().is_some_and(editor::Editor::is_focused)
+    }
 }
 
 #[cfg(target_os = "macos")]
@@ -198,10 +203,14 @@ mod editor {
             self.window.focus();
         }
 
+        pub(super) fn is_focused(&self) -> bool {
+            self.window.is_focused()
+        }
+
         /// Follows resize requests and the window. False once the window
         /// was closed.
         pub(super) fn idle(&mut self, plugin: &Plugin) -> bool {
-            if !self.window.is_visible() {
+            if self.window.is_closed() {
                 return false;
             }
             if let Some(size) = plugin.frame.take_request() {

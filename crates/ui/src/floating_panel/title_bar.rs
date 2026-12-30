@@ -3,7 +3,7 @@
 use gpui::{
     AnyElement, AnyView, App, ClickEvent, Context, Div, ElementId, InteractiveElement as _,
     IntoElement, MouseButton, ParentElement as _, Role, StatefulInteractiveElement as _,
-    StyleRefinement, Styled as _, Window, div, px,
+    StyleRefinement, Styled as _, Window, div, px, relative,
 };
 
 use super::{
@@ -103,7 +103,10 @@ impl FloatingPanel {
         bar = match self.header.clone() {
             Some(header) => bar
                 // A header that draws its own title leaves the panel's empty.
-                .children((!self.title.is_empty()).then(|| title.flex_shrink_0()))
+                .children(
+                    (!self.title.is_empty())
+                        .then(|| title.flex_shrink_0().max_w(relative(TITLE_MAX_SHARE))),
+                )
                 .child(header_slot(header))
                 .child(self.drag_area(cx).flex_shrink_0().w(px(TITLE_DRAG_MIN))),
             None => bar.child(title.flex_1().min_w_0()),

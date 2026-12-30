@@ -36,6 +36,8 @@ pub(crate) struct PluginLibrary {
     pub(super) changes: Vec<(ProcessorKey, ParamChange)>,
     /// Whether an editor was open at the last idle pass.
     pub(super) editors_open: bool,
+    /// The processor whose own window had the keyboard at the last idle pass.
+    pub(super) focused: Option<ProcessorKey>,
     pub(super) hook: Option<LaunchHook>,
     pub(super) _scan: Option<Task<()>>,
     pub(super) _idle: Option<Task<()>>,

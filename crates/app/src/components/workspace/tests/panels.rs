@@ -12,7 +12,7 @@ const TITLE_Y: f32 = 12.0;
 const MINIMIZE_FROM_RIGHT: f32 = 55.0;
 /// Inside the strip that resizes, past the panel's border.
 const EDGE: f32 = 3.0;
-const PLAIN: Modifiers = Modifiers {
+pub(super) const PLAIN: Modifiers = Modifiers {
     control: false,
     alt: false,
     shift: false,
@@ -22,7 +22,7 @@ const PLAIN: Modifiers = Modifiers {
 const ALT: Modifiers = Modifiers { alt: true, ..PLAIN };
 
 impl Harness<'_> {
-    fn desk(&mut self) -> Bounds<Pixels> {
+    pub(super) fn desk(&mut self) -> Bounds<Pixels> {
         self.cx.debug_bounds("desk").unwrap()
     }
 
@@ -82,7 +82,7 @@ impl Harness<'_> {
         self.settle();
     }
 
-    fn drag_by(&mut self, from: Point<Pixels>, delta: (f32, f32), modifiers: Modifiers) {
+    pub(super) fn drag_by(&mut self, from: Point<Pixels>, delta: (f32, f32), modifiers: Modifiers) {
         let to = from + point(px(delta.0), px(delta.1));
         self.press_at(from);
         self.pull(

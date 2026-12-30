@@ -23,7 +23,7 @@ use super::config::*;
 use super::types::ParamEditor;
 
 impl ParamEditor {
-    /// The panel that shows `readout`. Schedules the next repaint.
+    /// The panel that shows `readout`. Repaints once it moves.
     pub(super) fn readout_row(
         &mut self,
         config: &ProcessorConfig,
@@ -33,11 +33,21 @@ impl ParamEditor {
     ) -> AnyElement {
         if self.refresh.is_none() {
             self.refresh = Some(cx.spawn(async |this, cx| {
-                cx.background_executor().timer(READOUT_REFRESH).await;
-                let _ = this.update(cx, |this, cx| {
-                    this.refresh = None;
-                    cx.notify();
-                });
+                loop {
+                    cx.background_executor().timer(READOUT_REFRESH).await;
+                    let moved = this.update(cx, |this, cx| {
+                        let moved = this.live_changed(cx);
+                        if moved {
+                            this.refresh = None;
+                            cx.notify();
+                        }
+                        moved
+                    });
+                    // The next drawing starts the wait again.
+                    if !matches!(moved, Ok(false)) {
+                        return;
+                    }
+                }
             }));
         }
         match readout {

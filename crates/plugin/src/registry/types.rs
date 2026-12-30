@@ -143,6 +143,11 @@ pub trait Controller {
         false
     }
 
+    /// Whether the plugin's editor window has the keyboard.
+    fn editor_focused(&self) -> bool {
+        false
+    }
+
     /// A live value the processor reports for its editor, such as the
     /// pitch a tuner hears. `None` for processors that report nothing.
     fn readout(&self) -> Option<Readout> {
