@@ -15,8 +15,6 @@ mod live;
 mod live_view;
 mod measure;
 mod pane;
-#[cfg(test)]
-mod pane_tests;
 mod point_view;
 mod preset_browser;
 #[cfg(test)]

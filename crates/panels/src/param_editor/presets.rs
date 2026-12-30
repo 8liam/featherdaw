@@ -158,7 +158,10 @@ impl ParamEditor {
         [
             browse.into_any_element(),
             previous.into_any_element(),
-            menu.into_any_element(),
+            div()
+                .debug_selector(|| PRESET_MENU.into())
+                .child(menu)
+                .into_any_element(),
             next.into_any_element(),
             self.compare_buttons(cx),
             self.random_menu(),
@@ -735,6 +738,7 @@ fn glyph_button(
     let colors = studio_ui::theme(cx).colors;
     div()
         .id(id)
+        .debug_selector(move || id.to_owned())
         .flex_shrink_0()
         .size(px(GLYPH_BUTTON))
         .rounded(px(GLYPH_CORNER))

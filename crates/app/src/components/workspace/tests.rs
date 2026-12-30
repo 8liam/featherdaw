@@ -10,11 +10,11 @@ use gpui::{
     App, AppContext as _, Entity, Focusable as _, Modifiers, MouseButton, TestAppContext,
     VisualTestContext, point, px,
 };
-use studio_core::audio::LaunchTarget;
+use studio_core::audio::{LaunchTarget, RecordingPosition};
 use studio_core::{
     DEFAULT_PANELS, Edit, EngineCommand, EngineControl, EngineSendError, EngineState,
     LaunchContent, LaunchMode, LaunchQuantize, LaunchSlot, PanelGeometry, PanelKind, PlayMode,
-    Snap, ThemeChoice,
+    Snap, ThemeChoice, Tick,
 };
 use studio_project::AppSettings;
 use studio_state::{AppState, EditTool, SettingsTab};
@@ -29,6 +29,7 @@ mod controls;
 mod devices;
 mod frame_bench;
 mod mpe;
+mod plugins;
 mod samples;
 mod scenario;
 mod to_midi;
@@ -50,6 +51,13 @@ impl EngineControl for Recorder {
         match &command {
             EngineCommand::Play => self.state.playing = true,
             EngineCommand::Stop | EngineCommand::Pause => self.state.playing = false,
+            EngineCommand::StartRecording { .. } => {
+                self.state.recording = Some(RecordingPosition {
+                    origin: Tick(0),
+                    elapsed: Tick(0),
+                    started_at: Some(Instant::now()),
+                });
+            }
             _ => {}
         }
         self.commands.borrow_mut().push(command);

@@ -338,6 +338,7 @@ pub(super) const BROWSE_ID: &str = "preset-browse";
 pub(super) const BROWSE_TOOLTIP: &str = "Browse presets";
 pub(super) const SAVE_FILE: &str = "Save to file...";
 pub(super) const FAVOURITE_MARK: &str = "* ";
+pub(super) const PRESET_SEARCH_ID: &str = "preset-search";
 pub(super) const PRESET_SEARCH: &str = "Search presets";
 pub(super) const PRESET_LIST_ID: &str = "preset-list";
 pub(super) const PRESET_ROW_ID: &str = "preset-row";

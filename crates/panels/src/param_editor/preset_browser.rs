@@ -318,9 +318,11 @@ impl ParamEditor {
                 .border_color(colors.border)
                 .bg(colors.panel)
                 .child(
-                    Input::new(&browser.search)
-                        .xsmall()
-                        .prefix(FlGlyph::new(FlIcon::Zoom).size(px(GLYPH_SIZE))),
+                    div().debug_selector(|| PRESET_SEARCH_ID.into()).child(
+                        Input::new(&browser.search)
+                            .xsmall()
+                            .prefix(FlGlyph::new(FlIcon::Zoom).size(px(GLYPH_SIZE))),
+                    ),
                 )
                 .child(self.chips(browser, cx))
                 .children(browser.save.as_ref().map(|form| save_row(form, cx)))
