@@ -62,6 +62,8 @@ const PLUGINS: [&str; 3] = ["openstudio.eq", "openstudio.compressor", "openstudi
 /// Frames of audio per tick, at 48 kHz, in blocks of `BLOCK_FRAMES`.
 const BLOCK_FRAMES: usize = 256;
 const BLOCKS_PER_TICK: usize = 3;
+/// Ticks the engine bridge needs to install a processor.
+const POLLS: usize = 4;
 /// Ticks before the wheel turns the other way, so the view stays in range.
 const WHEEL_SWING: usize = 30;
 /// Wheel step in pixels.
@@ -238,6 +240,10 @@ impl Bench<'_> {
     }
 
     fn open_plugins(&mut self) {
+        // The song's own processors come first, and stay out of this.
+        for _ in 0..POLLS {
+            self.tick();
+        }
         self.plugins.borrow_mut().keep = true;
         for id in PLUGINS {
             self.cx.update(|_, cx| {
@@ -245,7 +251,7 @@ impl Bench<'_> {
                 ParamEditor::open(key, name, cx);
             });
             // Its instance exists after a poll of the engine bridge.
-            for _ in 0..4 {
+            for _ in 0..POLLS {
                 self.tick();
             }
         }
