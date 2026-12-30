@@ -28,4 +28,5 @@ mod typing;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use plugin_panels::select_channel_of;
 pub(crate) use types::{Launch, Workspace};

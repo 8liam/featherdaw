@@ -19,6 +19,18 @@ fn channel_of(key: ProcessorKey) -> Option<studio_core::ChannelId> {
     }
 }
 
+/// Selects the channel an editor belongs to: typed keys play the instrument
+/// whose editor is in front. An effect leaves the selection alone.
+pub(crate) fn select_channel_of(key: ProcessorKey, cx: &mut App) {
+    let Some(channel) = channel_of(key) else {
+        return;
+    };
+    let workspace = AppState::global(cx).workspace.clone();
+    if workspace.read(cx).selected_channels.first() != Some(&channel) {
+        workspace.update(cx, |state, cx| state.select_channel(channel, cx));
+    }
+}
+
 /// The frame wants a kind. Nothing reads it: only fixed panels are saved.
 fn geometry(area: Area) -> PanelGeometry {
     PanelGeometry {
@@ -73,17 +85,6 @@ impl Workspace {
         Some(area(panel.frame.read(cx).geometry()))
     }
 
-    /// Typed keys play the instrument whose editor is in front.
-    pub(super) fn select_channel_of(key: ProcessorKey, cx: &mut Context<Self>) {
-        let Some(channel) = channel_of(key) else {
-            return;
-        };
-        let workspace = AppState::global(cx).workspace.clone();
-        if workspace.read(cx).selected_channels.first() != Some(&channel) {
-            workspace.update(cx, |state, cx| state.select_channel(channel, cx));
-        }
-    }
-
     /// Opens the editor of `key` as a panel, or brings it to the front.
     pub(super) fn open_plugin(
         &mut self,
@@ -101,7 +102,7 @@ impl Workspace {
         {
             return;
         }
-        Self::select_channel_of(key, cx);
+        select_channel_of(key, cx);
         if self.plugin(key).is_none() {
             self.add_plugin_panel(key, title.clone(), window, cx);
         }
@@ -192,7 +193,7 @@ impl Workspace {
     ) {
         match event {
             FloatingPanelEvent::Focused => {
-                Self::select_channel_of(key, cx);
+                select_channel_of(key, cx);
                 self.raise(key, cx);
                 self.focus_within(key.into(), window, cx);
             }

@@ -10,6 +10,7 @@ use studio_state::AppState;
 use studio_ui::{FloatingPanel, FloatingPanelEvent};
 
 use super::config::*;
+use super::plugin_panels::select_channel_of;
 use super::types::{Floating, PanelId, Workspace};
 
 /// The saved geometry of a panel, or the default.
@@ -429,7 +430,7 @@ impl Workspace {
         match next {
             Some(PanelId::Fixed(kind)) => self.set_panel(kind, true, window, cx),
             Some(PanelId::Plugin(key)) => {
-                Self::select_channel_of(key, cx);
+                select_channel_of(key, cx);
                 self.raise(key, cx);
                 self.focus_panel(key, window, cx);
             }

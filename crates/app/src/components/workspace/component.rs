@@ -78,6 +78,7 @@ impl Workspace {
         this.build_floating(window, cx);
         this.follow(window, cx);
         if audio::initialized(cx) {
+            this.hear_plugin_windows(cx);
             this.start_midi(
                 launch.midi.clone(),
                 launch.settings.audio.midi_inputs.clone(),
@@ -106,7 +107,9 @@ impl Workspace {
             }),
             cx.observe_in(&workspace, window, |this, state, window, cx| {
                 crate::menus::refresh_toggles(cx);
-                if !state.read(cx).typing_piano {
+                let typing = state.read(cx).typing_piano;
+                super::typing::share_piano_keys(typing);
+                if !typing {
                     this.release_notes(cx);
                 }
                 let state = state.read(cx);

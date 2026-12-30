@@ -67,6 +67,8 @@ pub(super) struct LiveInput {
     _receive: Option<Task<()>>,
     _discover: Option<Task<()>>,
     _feedback: Option<Task<()>>,
+    /// Hears the typing keyboard in third-party plugin windows.
+    pub(super) _typed: Option<Task<()>>,
 }
 
 #[cfg(test)]

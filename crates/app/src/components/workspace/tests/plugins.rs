@@ -3,6 +3,7 @@
 
 use gpui::{KeyUpEvent, Keystroke, ModifiersChangedEvent};
 use studio_core::{ChannelId, ProcessorKey};
+use studio_host_common::TypedKey;
 use studio_panels::ParamEditor;
 use studio_ui::PanelWindowState;
 
@@ -412,6 +413,31 @@ fn no_typed_note_hangs(cx: &mut TestAppContext) {
     });
     app.settle();
     assert_eq!(app.take_notes(), held, "Command went down");
+}
+
+/// Keys arrive like this from the windows of third-party plugins.
+#[gpui::test]
+fn keys_of_a_plugin_window_play(cx: &mut TestAppContext) {
+    let mut app = launch(cx);
+    let synth = app.open_new(SYNTH);
+    let index = app.channel_index(channel(synth));
+    let typed = |app: &mut Harness, key| {
+        let workspace = app.workspace.clone();
+        app.cx
+            .update(|_, cx| workspace.update(cx, |this, cx| this.typed(key, cx)));
+        app.take_notes()
+    };
+    app.take_notes();
+    assert_eq!(typed(&mut app, TypedKey::Down('z')).0, [], "typing is off");
+    app.set_typing(true);
+    assert_eq!(typed(&mut app, TypedKey::Down('p')).0, []);
+    assert_eq!(typed(&mut app, TypedKey::Down('z')).0, [(index, 60)]);
+    assert_eq!(typed(&mut app, TypedKey::Up('z')).1, [(index, 60)]);
+    typed(&mut app, TypedKey::Down('2'));
+    assert_eq!(typed(&mut app, TypedKey::ReleaseAll).1, [(index, 73)]);
+    typed(&mut app, TypedKey::Down('x'));
+    app.set_typing(false);
+    assert_eq!(app.take_notes().1, [(index, 62)], "typing went off");
 }
 
 #[gpui::test]
