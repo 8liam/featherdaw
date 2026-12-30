@@ -150,12 +150,10 @@ mod macos {
             .args(["--helper", &main.windowNumber().to_string()])
             .spawn()
             .unwrap();
-        let mut status = None;
-        while status.is_none() {
+        while helper.try_wait().unwrap().is_none() {
             pump_events(Duration::from_millis(10));
-            status = helper.try_wait().unwrap();
         }
-        assert!(status.is_some_and(|status| status.success()));
+        assert!(helper.wait().unwrap().success());
     }
 
     pub(super) fn helper(main: isize) {

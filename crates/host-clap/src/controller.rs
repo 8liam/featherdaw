@@ -457,12 +457,9 @@ impl Controller for ClapController {
         self.editor.is_some()
     }
 
+    #[cfg(target_os = "macos")]
     fn editor_focused(&self) -> bool {
-        match &self.editor {
-            #[cfg(target_os = "macos")]
-            Some(Editor::Embedded { window, .. }) => window.is_focused(),
-            Some(Editor::Floating) | None => false,
-        }
+        matches!(&self.editor, Some(Editor::Embedded { window, .. }) if window.is_focused())
     }
 }
 
