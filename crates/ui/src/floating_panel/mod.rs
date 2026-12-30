@@ -2,7 +2,10 @@
 
 mod component;
 mod config;
+mod drag;
 mod paint;
+mod resize;
+mod space;
 mod title_bar;
 mod types;
 

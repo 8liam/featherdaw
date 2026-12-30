@@ -112,7 +112,7 @@ cargo bench -p studio-engine --bench render
 cargo bench -p studio-media --bench media
 ```
 
-Whole-window frame timing on the dense demo song, headless, so it runs with the screen locked. It fakes 20 s of playback with the playlist, channel rack, piano roll and mixer open, then wheel scrolling and zooming over the playlist, then stops the engine and times ticks where nothing changes (`idle`) and where only the layer above the workspace does (`overlay`). It prints p50, p95, p99 and max per phase:
+Whole-window frame timing on the dense demo song, headless, so it runs with the screen locked. It fakes 20 s of playback with the playlist, channel rack, piano roll and mixer open, then wheel scrolling and zooming over the playlist, then stops the engine, drags the piano roll around by its title bar (`drag`) and times ticks where nothing changes (`idle`) and where only the layer above the workspace does (`overlay`). It prints p50, p95, p99 and max per phase:
 
 ```sh
 cargo test -p featherdaw --release frame_bench -- --ignored --nocapture
@@ -146,6 +146,7 @@ WINDOW_SHOT=/tmp/window.png cargo test -p featherdaw window_shot -- --ignored --
 | `WINDOW_SHOT_LAYOUT` | `default` puts the panels where a new project has them |
 | `WINDOW_SHOT_PROJECT` | A project file to show, with its own panels, instead of the built-in demo. An absolute path |
 | `WINDOW_SHOT_PATTERN` | Name of the pattern to select. The last one by default |
+| `WINDOW_SHOT_DRAG` | A drag to hold while the picture is taken: `640,155,300,400` presses at the first point and moves to the second |
 
 [design.md](design.md) has the measurements to hold a capture against. `plugin_gallery` does the same for the plugin editors: `cargo run -p studio-panels --example plugin_gallery -- <folder> [id words]`.
 

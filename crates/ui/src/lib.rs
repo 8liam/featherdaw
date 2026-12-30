@@ -14,6 +14,7 @@ pub mod knob;
 pub mod lcd;
 pub mod level_bar;
 pub mod meter;
+pub mod panel_snap;
 pub mod sample_view;
 pub mod step_button;
 pub mod step_strip;

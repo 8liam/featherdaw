@@ -3,16 +3,15 @@
 use std::rc::Rc;
 
 use gpui::{
-    AnyView, App, ClickEvent, Context, DispatchPhase, EventEmitter, FocusHandle, Focusable,
-    InteractiveElement as _, IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent,
+    AnyView, App, ClickEvent, Context, DispatchPhase, Entity, EventEmitter, FocusHandle, Focusable,
+    InteractiveElement as _, IntoElement, ModifiersChangedEvent, MouseButton, MouseMoveEvent,
     MouseUpEvent, ParentElement as _, Render, SharedString, Styled as _, Window, canvas, div, px,
 };
 use studio_core::PanelGeometry;
 
 use super::{
     config::*,
-    paint::grip,
-    types::{FloatingPanel, FloatingPanelEvent, Gesture, PanelWindowState},
+    types::{FloatingPanel, FloatingPanelEvent, PanelSpace, PanelWindowState},
 };
 use crate::theme::theme;
 
@@ -36,7 +35,16 @@ impl FloatingPanel {
             on_menu: None,
             state: PanelWindowState::Normal,
             gesture: None,
+            space: None,
+            placed: None,
         }
+    }
+
+    /// Lets the panel stick to the edges of `space` and of the panels in it,
+    /// and keeps its title bar inside.
+    pub fn set_space(&mut self, space: Entity<PanelSpace>, cx: &mut Context<Self>) {
+        self.space = Some(space);
+        cx.notify();
     }
 
     /// Replaces the title text.
@@ -95,26 +103,9 @@ impl FloatingPanel {
     pub fn set_geometry(&mut self, geometry: PanelGeometry, cx: &mut Context<Self>) {
         if self.geometry != geometry && self.gesture.is_none() {
             self.geometry = geometry;
+            self.placed = None;
             cx.notify();
         }
-    }
-
-    pub(super) fn begin(&mut self, event: &MouseDownEvent, resize: bool, cx: &mut Context<Self>) {
-        let allowed = match self.state {
-            PanelWindowState::Normal => true,
-            PanelWindowState::Minimized => !resize,
-            PanelWindowState::Maximized => false,
-        };
-        if !allowed {
-            return;
-        }
-        self.gesture = Some(Gesture {
-            at: event.position,
-            geometry: self.geometry,
-            resize,
-        });
-        cx.stop_propagation();
-        cx.notify();
     }
 }
 
@@ -131,47 +122,19 @@ impl Render for FloatingPanel {
         let move_entity = cx.entity().downgrade();
         let up_entity = move_entity.clone();
         let title = self.title_bar(cx);
-        let resize = div()
-            .absolute()
-            .right_0()
-            .bottom_0()
-            .size(px(RESIZE_SIZE))
-            .cursor_nwse_resize()
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|this, event, _, cx| this.begin(event, true, cx)),
-            )
-            .child(
-                canvas(
-                    |_, _, _| (),
-                    move |bounds, (), window, _| grip(bounds, colors.text_muted, window),
-                )
-                .size_full(),
-            );
         let capture = canvas(
             |_, _, _| (),
             move |_, (), window, _| {
                 window.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
-                    if phase != DispatchPhase::Capture
-                        || event.pressed_button != Some(MouseButton::Left)
-                    {
+                    if phase != DispatchPhase::Capture {
                         return;
                     }
                     let _ = move_entity.update(cx, |panel, cx| {
-                        let Some(gesture) = panel.gesture else { return };
-                        let delta = event.position - gesture.at;
-                        let mut geometry = gesture.geometry;
-                        if gesture.resize {
-                            geometry.width = (geometry.width + f32::from(delta.x)).max(MIN_WIDTH);
-                            geometry.height =
-                                (geometry.height + f32::from(delta.y)).max(MIN_HEIGHT);
+                        if event.pressed_button == Some(MouseButton::Left) {
+                            panel.drag_to(event.position, event.modifiers, cx);
                         } else {
-                            geometry.x = (geometry.x + f32::from(delta.x)).max(0.0);
-                            geometry.y = (geometry.y + f32::from(delta.y)).max(0.0);
-                        }
-                        if geometry != panel.geometry {
-                            panel.geometry = geometry;
-                            cx.notify();
+                            // The button came up where the panel could not see it.
+                            panel.finish(cx);
                         }
                     });
                 });
@@ -180,32 +143,25 @@ impl Render for FloatingPanel {
                         return;
                     }
                     let _ = up_entity.update(cx, |panel, cx| {
-                        if let Some(gesture) = panel.gesture.take() {
-                            if panel.geometry != gesture.geometry {
-                                cx.emit(if gesture.resize {
-                                    FloatingPanelEvent::Resized(panel.geometry)
-                                } else {
-                                    FloatingPanelEvent::Moved(panel.geometry)
-                                });
-                            }
-                            cx.notify();
-                        }
+                        panel.drag_to(event.position, event.modifiers, cx);
+                        panel.finish(cx);
                     });
                 });
             },
         )
         .absolute()
         .size_full();
+        let geometry = self.shown_geometry(cx);
         let mut frame = div().absolute();
         frame = match self.state {
             PanelWindowState::Maximized => frame.inset_0(),
             PanelWindowState::Normal | PanelWindowState::Minimized => frame
-                .left(px(self.geometry.x))
-                .top(px(self.geometry.y))
-                .w(px(self.geometry.width.max(MIN_WIDTH))),
+                .left(px(geometry.x))
+                .top(px(geometry.y))
+                .w(px(geometry.width)),
         };
         frame = match self.state {
-            PanelWindowState::Normal => frame.h(px(self.geometry.height.max(MIN_HEIGHT))),
+            PanelWindowState::Normal => frame.h(px(geometry.height)),
             PanelWindowState::Minimized | PanelWindowState::Maximized => frame,
         };
         let frame = frame
@@ -219,6 +175,9 @@ impl Render for FloatingPanel {
             // The workspace moves the focus into the content.
             .on_any_mouse_down(|_, window, _| window.prevent_default())
             .capture_any_mouse_down(cx.listener(|_, _, _, cx| cx.emit(FloatingPanelEvent::Focused)))
+            .on_modifiers_changed(cx.listener(|this, event: &ModifiersChangedEvent, _, cx| {
+                this.drag_modifiers(event.modifiers, cx);
+            }))
             .border_1()
             .border_color(colors.border)
             .rounded(px(CORNER))
@@ -238,7 +197,7 @@ impl Render for FloatingPanel {
                 .child(self.content.clone()),
         );
         if self.state == PanelWindowState::Normal {
-            frame.child(resize).child(capture)
+            frame.children(self.resize_handles(cx)).child(capture)
         } else {
             frame.child(capture)
         }

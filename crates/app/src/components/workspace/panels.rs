@@ -96,6 +96,7 @@ impl Workspace {
                 let mut frame = FloatingPanel::new(title, content, geometry, cx);
                 frame.set_header_controls(header, cx);
                 frame.set_tab_order(tab_order(kind), cx);
+                frame.set_space(self.space.clone(), cx);
                 frame
             });
             let subscription =

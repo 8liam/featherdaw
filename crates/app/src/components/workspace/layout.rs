@@ -67,13 +67,15 @@ impl Workspace {
 
     /// The playlist with the floating panels over it.
     fn desk(&self, panels: PanelVisibility, cx: &mut Context<Self>) -> AnyElement {
-        let floating = self.stack.iter().filter_map(|kind| {
-            panels
-                .is_visible(*kind)
-                .then(|| self.floating(*kind))
-                .flatten()
-                .map(|floating| floating.frame.clone())
-        });
+        let floating: Vec<_> = self
+            .stack
+            .iter()
+            .filter(|kind| panels.is_visible(**kind))
+            .filter_map(|kind| self.floating(*kind))
+            .map(|floating| floating.frame.clone())
+            .collect();
+        self.space
+            .update(cx, |space, _| space.set_shown(floating.iter()));
         div()
             .id("desk")
             .debug_selector(|| "desk".into())
@@ -96,6 +98,7 @@ impl Workspace {
                     .child(div().flex_1().min_h_0().child(self.playlist.clone()))
             }))
             .children(floating)
+            .child(self.space.clone())
             .into_any_element()
     }
 }

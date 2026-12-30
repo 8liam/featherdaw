@@ -57,6 +57,7 @@ impl Workspace {
             performance: cx.new(|cx| Performance::new(window, cx)),
             pitch_editor: cx.new(PitchEditor::new),
             floating: Vec::new(),
+            space: cx.new(|_| Default::default()),
             playlist_frame: cx.focus_handle(),
             stack: FLOATING.to_vec(),
             restore: None,
