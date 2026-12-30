@@ -120,6 +120,21 @@ impl ProcessorHost {
             .any(|live| live.controller.as_deref().is_some_and(open))
     }
 
+    /// The processor whose own editor window has the keyboard.
+    pub fn focused_editor(&self) -> Option<ProcessorKey> {
+        let focused = |controller: &dyn Controller| {
+            controller.editor_focused()
+                || controller.chain().is_some_and(|chain| {
+                    let mut nodes = chain.node_ids().into_iter();
+                    nodes.any(|node| chain.node(node).is_some_and(|c| c.editor_focused()))
+                })
+        };
+        self.live
+            .iter()
+            .find(|(_, live)| live.controller.as_deref().is_some_and(focused))
+            .map(|(key, _)| *key)
+    }
+
     /// Swaps in a registry with more kinds, such as hosted plugins after a
     /// scan. Instances that failed to be created are tried again on the next
     /// `sync`; working instances are kept.

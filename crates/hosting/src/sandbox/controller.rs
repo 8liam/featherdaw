@@ -11,6 +11,7 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
+use studio_host_common::TypedKey;
 use studio_plugin::{
     Controller, ParamChange, ParamDescriptor, ParamId, PluginError, SandboxStatus, StateBlob,
 };
@@ -20,7 +21,7 @@ use super::config::{
     TEXT_TIMEOUT,
 };
 use super::shared::Shared;
-use super::wire::{FromHelper, Reply, ToHelper, receive, send};
+use super::wire::{Desk, FromHelper, Reply, ToHelper, receive, send};
 
 /// Whether the helper lives, shared with the audio thread and the thread that
 /// reads from the helper.
@@ -62,6 +63,9 @@ pub(super) struct Link {
     calls: u64,
     changes: Vec<ParamChange>,
     editor_open: bool,
+    editor_focused: bool,
+    /// What the helper last heard of the app's window and settings.
+    desk: Desk,
     /// The last state the helper sent, for a reload after a crash.
     state: Option<Vec<u8>>,
 }
@@ -88,6 +92,8 @@ impl Link {
             calls: 0,
             changes: Vec::new(),
             editor_open: false,
+            editor_focused: false,
+            desk: Desk::default(),
             state: None,
         })
     }
@@ -114,9 +120,25 @@ impl Link {
         match message {
             FromHelper::Params(changes) => self.changes.extend(changes),
             FromHelper::State(state) => self.state = Some(state),
-            FromHelper::Editor { open } => self.editor_open = open,
-            // A late answer to a call given up on.
-            FromHelper::Reply { .. } | FromHelper::Created(_) => {}
+            FromHelper::Editor { open, focused } => {
+                self.editor_open = open;
+                self.editor_focused = focused;
+            }
+            // A late answer to a call given up on. The reading thread takes
+            // typed keys out.
+            FromHelper::Reply { .. } | FromHelper::Created(_) | FromHelper::Typed(_) => {}
+        }
+    }
+
+    /// Tells the helper about changes its editor window follows.
+    fn send_desk(&mut self) {
+        let desk = Desk {
+            main: studio_host_common::main_window(),
+            piano_keys: studio_host_common::piano_keys(),
+        };
+        if desk != self.desk {
+            self.send(&ToHelper::Desk(desk.clone()));
+            self.desk = desk;
         }
     }
 
@@ -144,10 +166,18 @@ impl Link {
 }
 
 fn read(mut stream: UnixStream, mut child: Child, inbox: &Sender<FromHelper>, health: &Health) {
+    let mut typing = false;
     while let Ok(message) = receive(&mut stream) {
-        if inbox.send(message).is_err() {
+        // Notes do not wait for the UI thread to look into the inbox.
+        if let FromHelper::Typed(key) = message {
+            typing = key != TypedKey::ReleaseAll;
+            studio_host_common::report_typed(key);
+        } else if inbox.send(message).is_err() {
             break;
         }
+    }
+    if typing {
+        studio_host_common::report_typed(TypedKey::ReleaseAll);
     }
     health.fail(None);
     let ended = Instant::now();
@@ -276,8 +306,14 @@ impl Controller for SandboxController {
     fn idle(&mut self) {
         self.link.get_mut().pump();
         if self.health.is_dead() {
-            self.link.get_mut().editor_open = false;
+            let link = self.link.get_mut();
+            link.editor_open = false;
+            link.editor_focused = false;
         } else {
+            let link = self.link.get_mut();
+            if link.editor_open {
+                link.send_desk();
+            }
             self.check_progress();
         }
     }
@@ -304,6 +340,7 @@ impl Controller for SandboxController {
             return Err(PluginError::Editor(self.health.reason()));
         }
         let link = self.link.get_mut();
+        link.send_desk();
         let reply = link.call(CALL_TIMEOUT, |call| ToHelper::OpenEditor {
             call,
             title: title.to_owned(),
@@ -322,10 +359,15 @@ impl Controller for SandboxController {
         let link = self.link.get_mut();
         link.send(&ToHelper::CloseEditor);
         link.editor_open = false;
+        link.editor_focused = false;
     }
 
     fn editor_open(&self) -> bool {
         self.link.try_borrow().is_ok_and(|link| link.editor_open)
+    }
+
+    fn editor_focused(&self) -> bool {
+        self.link.try_borrow().is_ok_and(|link| link.editor_focused)
     }
 
     fn sandbox(&self) -> SandboxStatus {

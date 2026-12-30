@@ -19,6 +19,9 @@ pub const GAIN: ParamId = ParamId(0);
 pub const COMMAND: ParamId = ParamId(1);
 /// Its value becomes the plugin's only state byte.
 pub const STATE: ParamId = ParamId(2);
+/// Presses the key with this character in the open editor. 0 lets go of
+/// every key, a negative value of the one with its character.
+pub const KEY: ParamId = ParamId(3);
 /// Abort in the next block.
 pub const COMMAND_CRASH: f64 = 1.0;
 /// Never finish the next block.
@@ -68,6 +71,7 @@ struct TestController {
     params: Vec<ParamDescriptor>,
     state: Vec<u8>,
     changes: Vec<ParamChange>,
+    editor_open: bool,
 }
 
 fn param(id: ParamId, name: &'static str, max: f64, default: f64) -> ParamDescriptor {
@@ -102,9 +106,14 @@ impl ProcessorFactory for TestFactory {
                     param(GAIN, "Gain", 2.0, 1.0),
                     param(COMMAND, "Command", 9.0, 0.0),
                     param(STATE, "State", 255.0, 0.0),
+                    ParamDescriptor {
+                        min: -127.0,
+                        ..param(KEY, "Key", 127.0, 0.0)
+                    },
                 ],
                 state: state.blob.0.clone(),
                 changes: Vec::new(),
+                editor_open: false,
             }),
         })
     }
@@ -173,6 +182,16 @@ impl Controller for TestController {
     }
 
     fn host_param_changed(&mut self, id: ParamId, value: f64) {
+        if id == KEY && self.editor_open {
+            let code = value.abs() as u8;
+            if value > 0.0 {
+                studio_host_common::press_key(code.into(), code.into(), false);
+            } else if value < 0.0 {
+                studio_host_common::lift_key(code.into());
+            } else {
+                studio_host_common::release_keys();
+            }
+        }
         if id == STATE {
             self.state = vec![value as u8];
             // Moves its own gain too, as a plugin's editor would.
@@ -186,5 +205,27 @@ impl Controller for TestController {
 
     fn drain_param_changes(&mut self, out: &mut Vec<ParamChange>) {
         out.append(&mut self.changes);
+    }
+
+    fn has_editor(&self) -> bool {
+        true
+    }
+
+    fn open_editor(&mut self, _: &str) -> Result<(), PluginError> {
+        self.editor_open = true;
+        Ok(())
+    }
+
+    fn close_editor(&mut self) {
+        self.editor_open = false;
+        studio_host_common::release_keys();
+    }
+
+    fn editor_open(&self) -> bool {
+        self.editor_open
+    }
+
+    fn editor_focused(&self) -> bool {
+        self.editor_open
     }
 }

@@ -12,7 +12,7 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use studio_host_common::PluginDescriptor;
+use studio_host_common::{PluginDescriptor, TypedKey};
 use studio_plugin::{
     Controller, PluginError, ProcessSetup, Processor, ProcessorFactory, ProcessorInstance,
     ProcessorState, StateBlob,
@@ -100,10 +100,16 @@ fn run(resolve: ResolvePlugin) -> std::io::Result<()> {
             drop(sender);
             exit_soon();
         })?;
+    let (typed, keys) = channel();
+    studio_host_common::listen_to_typing(move |key| {
+        let _ = typed.send(key);
+    });
     let mut host = MainThread {
         controller,
         control,
+        keys,
         editor_open: false,
+        editor_focused: false,
         changed: false,
         state_sent: Instant::now(),
         state: Vec::new(),
@@ -188,7 +194,10 @@ fn request_realtime(period: Duration) {
 struct MainThread {
     controller: Box<dyn Controller>,
     control: UnixStream,
+    /// Piano keys from the editor window.
+    keys: Receiver<TypedKey>,
     editor_open: bool,
+    editor_focused: bool,
     /// The plugin may have changed since `state` was sent.
     changed: bool,
     state_sent: Instant,
@@ -260,6 +269,11 @@ impl MainThread {
                 self.changed = true;
                 return;
             }
+            ToHelper::Desk(desk) => {
+                studio_host_common::set_piano_keys(&desk.piano_keys);
+                studio_host_common::follow_main_window(desk.main);
+                return;
+            }
             ToHelper::Create(_) => return,
         };
         self.send(&FromHelper::Reply { call, reply });
@@ -273,12 +287,17 @@ impl MainThread {
             self.changed = true;
             self.send(&FromHelper::Params(changes));
         }
+        while let Ok(key) = self.keys.try_recv() {
+            self.send(&FromHelper::Typed(key));
+        }
         let open = self.controller.editor_open();
+        let focused = open && self.controller.editor_focused();
         // An editor can change state no parameter shows.
         self.changed |= open || self.editor_open;
-        if open != self.editor_open {
+        if (open, focused) != (self.editor_open, self.editor_focused) {
             self.editor_open = open;
-            self.send(&FromHelper::Editor { open });
+            self.editor_focused = focused;
+            self.send(&FromHelper::Editor { open, focused });
         }
         if self.changed && self.state_sent.elapsed() >= STATE_INTERVAL {
             self.changed = false;

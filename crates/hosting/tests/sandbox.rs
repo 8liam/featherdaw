@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 
 use assert_no_alloc::{AllocDisabler, assert_no_alloc};
 use studio_core::{EffectSlot, EngineCommand, ProcessorKey, Project};
-use studio_host_common::PluginFormat;
+use studio_host_common::{PluginFormat, TypedKey, listen_to_typing, set_piano_keys};
 use studio_hosting::{CatalogEntry, PluginCatalog, Sandbox, registry_with_plugins};
 use studio_plugin::{
     Event, EventKind, NoteEvent, NoteGlide, ParamId, PluginError, ProcessBlock, ProcessSetup,
@@ -148,7 +148,7 @@ fn state_texts_and_own_changes_cross_the_socket() {
     config.state.blob = StateBlob(vec![3; 100_000]);
     let mut instance = create(&config);
     let controller = instance.controller.as_mut();
-    assert_eq!(controller.params().len(), 3);
+    assert_eq!(controller.params().len(), 4);
     assert_eq!(controller.save_blob(), Some(config.state.blob.clone()));
     assert_eq!(controller.format_value(GAIN, 1.5), "about 1.5");
     controller.host_param_changed(STATE, 42.0);
@@ -160,10 +160,51 @@ fn state_texts_and_own_changes_cross_the_socket() {
         !changes.is_empty()
     });
     assert_eq!((changes[0].id, changes[0].value), (GAIN, 0.5));
-    assert!(matches!(
-        controller.open_editor("Test"),
-        Err(PluginError::NoEditor)
-    ));
+}
+
+/// The only test that sets the piano keys and the listener, which the whole
+/// process shares.
+#[test]
+fn piano_keys_typed_in_an_editor_cross_the_socket() {
+    let (typed, keys) = std::sync::mpsc::channel();
+    listen_to_typing(move |key| typed.send(key).unwrap());
+    let next = || keys.recv_timeout(SOON).expect("a key in time");
+    set_piano_keys("zx");
+    let mut instance = create(&config());
+    let controller = instance.controller.as_mut();
+    let key = |character: char| f64::from(character as u32);
+    controller.open_editor("Test").unwrap();
+    until("focus", || {
+        controller.idle();
+        controller.editor_focused()
+    });
+    // The plugin keeps the first one: P plays nothing.
+    controller.host_param_changed(KEY, key('p'));
+    controller.host_param_changed(KEY, key('z'));
+    assert_eq!(next(), TypedKey::Down('z'));
+    controller.host_param_changed(KEY, -key('z'));
+    assert_eq!(next(), TypedKey::Up('z'));
+    controller.host_param_changed(KEY, key('x'));
+    assert_eq!(next(), TypedKey::Down('x'));
+    controller.host_param_changed(KEY, 0.0);
+    assert_eq!(next(), TypedKey::ReleaseAll, "the window lost the keyboard");
+    // Typing off ends held notes and leaves the plugin all keys.
+    controller.host_param_changed(KEY, key('x'));
+    assert_eq!(next(), TypedKey::Down('x'));
+    set_piano_keys("");
+    controller.idle();
+    assert_eq!(next(), TypedKey::ReleaseAll);
+    controller.host_param_changed(KEY, key('z'));
+    set_piano_keys("zx");
+    controller.idle();
+    controller.host_param_changed(KEY, key('x'));
+    assert_eq!(next(), TypedKey::Down('x'), "no Z in between");
+    // A crash with a key held ends its note.
+    play(instance.processor.as_mut(), &[set(COMMAND, COMMAND_CRASH)]);
+    assert_eq!(next(), TypedKey::ReleaseAll);
+    instance.controller.idle();
+    assert!(!instance.controller.editor_focused());
+    set_piano_keys("");
 }
 
 #[test]

@@ -315,7 +315,7 @@ impl ClapController {
             None | Some(Editor::Floating) => {}
             #[cfg(target_os = "macos")]
             Some(Editor::Embedded { window, size }) => {
-                if !window.is_visible() {
+                if window.is_closed() {
                     self.close_editor();
                     return;
                 }
@@ -455,6 +455,14 @@ impl Controller for ClapController {
 
     fn editor_open(&self) -> bool {
         self.editor.is_some()
+    }
+
+    fn editor_focused(&self) -> bool {
+        match &self.editor {
+            #[cfg(target_os = "macos")]
+            Some(Editor::Embedded { window, .. }) => window.is_focused(),
+            Some(Editor::Floating) | None => false,
+        }
     }
 }
 
