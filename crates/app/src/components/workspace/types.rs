@@ -14,7 +14,7 @@ use studio_engine::EngineError;
 use studio_panels::{Browser, ChannelRack, Mixer, Performance, Toolbar};
 use studio_project::{AppSettings, BuiltinTemplate};
 use studio_state::PanelVisibility;
-use studio_ui::FloatingPanel;
+use studio_ui::{FloatingPanel, PanelSpace};
 
 use crate::components::debug_overlay::DebugOverlay;
 use crate::utils::LaunchOptions;
@@ -79,6 +79,8 @@ pub(crate) struct Workspace {
     pub(super) performance: Entity<Performance>,
     pub(super) pitch_editor: Entity<PitchEditor>,
     pub(super) floating: Vec<Floating>,
+    /// The area the floating panels stick to.
+    pub(super) space: Entity<PanelSpace>,
     /// Holds the playlist and its title bar.
     pub(super) playlist_frame: FocusHandle,
     /// Floating panels, back to front.

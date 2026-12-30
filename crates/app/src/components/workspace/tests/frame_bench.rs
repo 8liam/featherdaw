@@ -42,6 +42,8 @@ const DRAG_TICKS: usize = 600;
 const DRAG_ROUND: usize = 120;
 /// How far the panel goes to each side of where it was, in pixels.
 const DRAG_RADIUS: f32 = 60.0;
+/// Corner of the area panels float in. A release build does not record it.
+const DESK_CORNER: (f32, f32) = (218.0, 84.0);
 const DRAG_PHASE: &str = "drag";
 const IDLE_PHASE: &str = "idle";
 const OVERLAY_PHASE: &str = "overlay";
@@ -249,16 +251,14 @@ impl Bench<'_> {
     /// Drags the piano roll in circles. The frame is drawn within the move.
     fn drag(&mut self) -> Phase {
         let workspace = self.workspace.clone();
-        let desk = self.cx.debug_bounds("desk").unwrap();
         let panel = self.cx.update(|_, cx| {
             let roll = workspace.read(cx).floating(PanelKind::PianoRoll).unwrap();
             roll.frame.read(cx).geometry()
         });
-        let grab = desk.origin
-            + point(
-                px(panel.x + panel.width - TITLE_GRAB_FROM_RIGHT),
-                px(panel.y + 12.0),
-            );
+        let grab = point(
+            px(DESK_CORNER.0 + panel.x + panel.width - TITLE_GRAB_FROM_RIGHT),
+            px(DESK_CORNER.1 + panel.y + 12.0),
+        );
         let modifiers = Modifiers::default();
         self.cx
             .simulate_mouse_down(grab, MouseButton::Left, modifiers);

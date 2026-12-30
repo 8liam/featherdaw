@@ -14,6 +14,7 @@
 //! | `WINDOW_SHOT_LAYOUT` | `default` for the panel positions of a new project |
 //! | `WINDOW_SHOT_PROJECT` | A project file to show, panels included, instead of the demo |
 //! | `WINDOW_SHOT_PATTERN` | Name of the pattern to select. The last one by default |
+//! | `WINDOW_SHOT_DRAG` | A drag to hold while the picture is taken: `640,155,300,400` presses at the first point and moves to the second |
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -34,6 +35,7 @@ const SCALE: &str = "WINDOW_SHOT_SCALE";
 const LAYOUT: &str = "WINDOW_SHOT_LAYOUT";
 const PROJECT: &str = "WINDOW_SHOT_PROJECT";
 const PATTERN: &str = "WINDOW_SHOT_PATTERN";
+const DRAG: &str = "WINDOW_SHOT_DRAG";
 const DEFAULT_LAYOUT: &str = "default";
 const DEFAULT_SIZE: (f32, f32) = (2000.0, 1125.0);
 /// Lets the engine bridge poll and the window settle.
@@ -168,6 +170,34 @@ fn window_shot() {
         });
     });
     settle(&mut cx);
+    if let Some(drag) = option(DRAG) {
+        let at: Vec<f32> = drag.split(',').map(|part| part.parse().unwrap()).collect();
+        let [from_x, from_y, to_x, to_y] = at[..] else {
+            panic!("a drag like 640,155,300,400");
+        };
+        cx.update_window(window.into(), |_, window, cx| {
+            let left = MouseButton::Left;
+            window.dispatch_event(
+                gpui::PlatformInput::MouseDown(gpui::MouseDownEvent {
+                    position: point(px(from_x), px(from_y)),
+                    button: left,
+                    click_count: 1,
+                    ..Default::default()
+                }),
+                cx,
+            );
+            window.dispatch_event(
+                gpui::PlatformInput::MouseMove(gpui::MouseMoveEvent {
+                    position: point(px(to_x), px(to_y)),
+                    pressed_button: Some(left),
+                    ..Default::default()
+                }),
+                cx,
+            );
+        })
+        .unwrap();
+        settle(&mut cx);
+    }
     cx.capture_screenshot(window.into())
         .unwrap()
         .save(&out)
