@@ -1,5 +1,9 @@
 //! The window of third-party plugin editors, with real key events and a real
 //! main window. Windows show for a moment.
+//!
+//! `cargo test -p studio-host-common --test editor_window -- --across-apps`
+//! also checks the window of a helper process against the windows of other
+//! apps. It brings the Finder to the front, so it does not run by default.
 
 #[cfg(not(target_os = "macos"))]
 fn main() {}
@@ -7,23 +11,32 @@ fn main() {}
 #[cfg(target_os = "macos")]
 #[allow(unsafe_code, clippy::unwrap_used, reason = "test")]
 fn main() {
-    macos::run();
+    let args: Vec<_> = std::env::args().skip(1).collect();
+    match args.first().map(String::as_str) {
+        Some("--helper") => macos::helper(args[1].parse().unwrap()),
+        Some("--across-apps") => macos::across_apps(),
+        _ => macos::run(),
+    }
 }
 
 #[cfg(target_os = "macos")]
 #[allow(unsafe_code, clippy::unwrap_used, reason = "test")]
 mod macos {
+    use std::process::Command;
     use std::sync::mpsc::{Receiver, channel};
+    use std::time::{Duration, Instant};
 
     use objc2::rc::Retained;
     use objc2::{MainThreadMarker, MainThreadOnly as _};
     use objc2_app_kit::{
         NSApplication, NSApplicationActivationPolicy, NSBackingStoreType, NSEvent,
-        NSEventModifierFlags, NSEventType, NSTextField, NSView, NSWindow, NSWindowStyleMask,
+        NSEventModifierFlags, NSEventType, NSFloatingWindowLevel, NSNormalWindowLevel, NSTextField,
+        NSView, NSWindow, NSWindowNumberListOptions, NSWindowStyleMask,
     };
     use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
     use studio_host_common::{
-        EditorWindow, TypedKey, listen_to_typing, main_window, set_piano_keys,
+        EditorWindow, MainWindow, TypedKey, become_accessory_app, follow_main_window,
+        listen_to_typing, main_window, pump_events, set_piano_keys,
     };
 
     const Z: (u16, &str) = (6, "z");
@@ -110,6 +123,68 @@ mod macos {
         assert!(window.makeFirstResponder(None));
         send(&window, down, Z, PLAIN);
         assert_eq!(heard(), [TypedKey::Down('z')]);
+    }
+
+    /// Places of windows from the front, among those of every app.
+    fn depth(number: isize, mtm: MainThreadMarker) -> Option<usize> {
+        let options = NSWindowNumberListOptions::AllApplications;
+        NSWindow::windowNumbersWithOptions(options, mtm)?
+            .iter()
+            .position(|other| other.integerValue() == number)
+    }
+
+    fn until(what: &str, mut done: impl FnMut() -> bool) {
+        let started = Instant::now();
+        while !done() {
+            assert!(started.elapsed() < Duration::from_secs(5), "no {what}");
+            pump_events(Duration::from_millis(10));
+        }
+    }
+
+    /// The main window of one process, and a second one as the helper.
+    pub(super) fn across_apps() {
+        let mtm = MainThreadMarker::new().unwrap();
+        become_accessory_app();
+        let main = main_window_of(mtm);
+        let mut helper = Command::new(std::env::current_exe().unwrap())
+            .args(["--helper", &main.windowNumber().to_string()])
+            .spawn()
+            .unwrap();
+        let mut status = None;
+        while status.is_none() {
+            pump_events(Duration::from_millis(10));
+            status = helper.try_wait().unwrap();
+        }
+        assert!(status.is_some_and(|status| status.success()));
+    }
+
+    pub(super) fn helper(main: isize) {
+        let mtm = MainThreadMarker::new().unwrap();
+        become_accessory_app();
+        let app = |hidden| MainWindow {
+            number: main as i64,
+            hidden,
+        };
+        follow_main_window(app(false));
+        let editor = EditorWindow::open("Helper", 160, 90).unwrap();
+        let window = window_of(&editor);
+        until("keyboard", || editor.is_focused());
+        assert_eq!(window.level(), NSFloatingWindowLevel);
+        Command::new("open")
+            .args(["-a", "Finder"])
+            .status()
+            .unwrap();
+        until("normal level", || window.level() == NSNormalWindowLevel);
+        until("place above the main window", || {
+            let (own, main) = (depth(window.windowNumber(), mtm), depth(main, mtm));
+            own.zip(main).is_some_and(|(own, main)| own + 1 == main)
+        });
+        follow_main_window(app(true));
+        until("hiding", || !window.isVisible());
+        assert!(!editor.is_closed());
+        follow_main_window(app(false));
+        until("coming back", || window.isVisible());
+        println!("across apps: ok");
     }
 
     pub(super) fn run() {
