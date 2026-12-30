@@ -15,6 +15,13 @@ fn main() {
     match args.first().map(String::as_str) {
         Some("--helper") => macos::helper(args[1].parse().unwrap()),
         Some("--across-apps") => macos::across_apps(),
+        // cargo nextest asks for the tests by name, and again for the ignored
+        // ones, before it runs any.
+        Some("--list") => {
+            if !args.iter().any(|arg| arg == "--ignored") {
+                println!("editor_window: test");
+            }
+        }
         _ => macos::run(),
     }
 }
