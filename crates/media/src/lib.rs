@@ -14,7 +14,7 @@ mod resample;
 mod stretch;
 mod types;
 
-pub use decode::{decode_file, decode_files};
+pub use decode::{decode_file, decode_file_with_head, decode_files};
 pub use encode::{EncodeFormat, FlacBits, encode_file};
 pub use error::MediaError;
 pub use loudness::integrated_loudness_channels;

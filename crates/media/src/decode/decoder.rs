@@ -11,12 +11,85 @@ use symphonia::core::formats::{FormatOptions, FormatReader, TrackType};
 use symphonia::core::io::MediaSourceStream;
 use symphonia::core::meta::MetadataOptions;
 
-use crate::config::{DOWNMIX_EXTRA_GAIN, MAX_OUTPUT_CHANNELS, MAX_RESERVED_FRAMES_PER_BYTE};
+use crate::config::{
+    DOWNMIX_EXTRA_GAIN, HEAD_MARGIN_FRAMES, MAX_OUTPUT_CHANNELS, MAX_RESERVED_FRAMES_PER_BYTE,
+};
 use crate::error::MediaError;
 use crate::resample::resampler::resample;
 
 /// Decodes a file to planar audio at `target_sample_rate`.
 pub fn decode_file(path: &Path, target_sample_rate: u32) -> Result<SampleBuffer, MediaError> {
+    decode(path, target_sample_rate, None)
+}
+
+/// `decode_file` that hands the first `seconds` to `on_head` as soon as they
+/// are decoded, so a long file can start to play before it is read to its
+/// end. The head holds the same samples the whole file starts with. It is
+/// left out when the file ends within it.
+pub fn decode_file_with_head(
+    path: &Path,
+    target_sample_rate: u32,
+    seconds: u32,
+    mut on_head: impl FnMut(SampleBuffer),
+) -> Result<SampleBuffer, MediaError> {
+    let head = Head {
+        seconds,
+        on_head: &mut on_head,
+    };
+    decode(path, target_sample_rate, Some(head))
+}
+
+/// The start of a file, for a listener that cannot wait for the rest.
+struct Head<'a> {
+    seconds: u32,
+    on_head: &'a mut dyn FnMut(SampleBuffer),
+}
+
+impl Head<'_> {
+    /// Hands over the head once `planes` hold it. Returns whether they did.
+    fn take(
+        &mut self,
+        planes: &[Vec<f32>],
+        rate: u32,
+        target_rate: u32,
+    ) -> Result<bool, MediaError> {
+        let frames = self.seconds as usize * rate as usize;
+        // The resampler pads what it is given with silence, which its last
+        // frames would hear.
+        let needed = frames + HEAD_MARGIN_FRAMES;
+        if planes.first().is_none_or(|plane| plane.len() < needed) {
+            return Ok(false);
+        }
+        let start = planes
+            .iter()
+            .map(|plane| plane[..needed].to_vec())
+            .collect();
+        let (mut start, rate) = at_rate(start, rate, target_rate)?;
+        for plane in &mut start {
+            plane.truncate(self.seconds as usize * rate as usize);
+        }
+        (self.on_head)(into_buffer(start, rate));
+        Ok(true)
+    }
+}
+
+/// Converts `planes` to `target_rate`, unless it is 0 or their own rate.
+fn at_rate(
+    planes: Vec<Vec<f32>>,
+    rate: u32,
+    target_rate: u32,
+) -> Result<(Vec<Vec<f32>>, u32), MediaError> {
+    if target_rate == 0 || target_rate == rate {
+        return Ok((planes, rate));
+    }
+    Ok((resample(&planes, rate, target_rate)?, target_rate))
+}
+
+fn decode(
+    path: &Path,
+    target_sample_rate: u32,
+    mut head: Option<Head<'_>>,
+) -> Result<SampleBuffer, MediaError> {
     let mut format = open_format(path)?;
     let (track_id, params) = audio_track(format.as_ref())?;
     let expected = expected_frames(format.as_ref(), path);
@@ -46,16 +119,18 @@ pub fn decode_file(path: &Path, target_sample_rate: u32) -> Result<SampleBuffer,
         source_rate = decoded.spec().rate();
         decoded.copy_to_vec_interleaved(&mut scratch);
         append_downmixed(&mut planes, &scratch, channels, expected);
+        if let Some(waiting) = &mut head
+            && waiting.take(&planes, source_rate, target_sample_rate)?
+        {
+            head = None;
+        }
     }
 
     if source_rate == 0 || planes.first().is_none_or(Vec::is_empty) {
         return Err(MediaError::NoAudio);
     }
-    if target_sample_rate != 0 && target_sample_rate != source_rate {
-        planes = resample(&planes, source_rate, target_sample_rate)?;
-        source_rate = target_sample_rate;
-    }
-    Ok(into_buffer(planes, source_rate))
+    let (planes, rate) = at_rate(planes, source_rate, target_sample_rate)?;
+    Ok(into_buffer(planes, rate))
 }
 
 /// Opens a file and probes its container.

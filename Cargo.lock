@@ -7968,6 +7968,7 @@ dependencies = [
 name = "studio-state"
 version = "0.1.0-alpha.10"
 dependencies = [
+ "async-channel",
  "gpui-kit",
  "hound",
  "rtrb",

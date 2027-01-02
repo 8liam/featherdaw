@@ -8,9 +8,9 @@ use gpui::{App, AsyncApp, Context, Entity, SharedString, Task};
 use studio_core::{
     EngineCommand, PreviewRequest, SampleBuffer, SampleId, SamplePool, SampleRef, WaveformPeaks,
 };
-use studio_media::{MediaError, PeakCache, compute_peaks, decode_file};
+use studio_media::{MediaError, PeakCache, compute_peaks, decode_file, decode_file_with_head};
 
-use super::config::{PREVIEW_CACHE_SIZE, PREVIEW_SECONDS};
+use super::config::{PREVIEW_CACHE_SIZE, PREVIEW_HEAD_SECONDS, PREVIEW_SECONDS};
 use super::types::{Decoded, SampleStore};
 use crate::engine_bridge::EngineBridge;
 use crate::error::StateError;
@@ -124,13 +124,31 @@ impl SampleStore {
         let request = self.preview_request;
         let rate = self.engine.read(cx).sample_rate();
         let file = path.clone();
+        let (head, heads) = async_channel::bounded(1);
         let task = cx.background_executor().spawn(async move {
-            decode_file(&file, rate).map(|buffer| Decoded {
+            let buffer = if full {
+                decode_file(&file, rate)
+            } else {
+                decode_file_with_head(&file, rate, PREVIEW_HEAD_SECONDS, |start| {
+                    let _ = head.try_send(Arc::new(start));
+                })
+            };
+            buffer.map(|buffer| Decoded {
                 peaks: Arc::new(compute_peaks(&buffer)),
                 buffer: Arc::new(buffer),
             })
         });
         cx.spawn(async move |this, cx| {
+            // A long file plays from its start while the rest decodes. The
+            // channel closes without a head for a short or unreadable one.
+            let started = heads.recv().await.is_ok_and(|start| {
+                let played = this.update(cx, |store, cx| {
+                    if store.preview_request == request {
+                        store.play_preview(start, full, cx);
+                    }
+                });
+                played.is_ok()
+            });
             let result = task.await;
             let _ = this.update(cx, |store, cx| {
                 let latest = store.preview_request == request;
@@ -138,7 +156,7 @@ impl SampleStore {
                     Ok(decoded) => {
                         let buffer = decoded.buffer.clone();
                         store.remember_preview(path, decoded);
-                        if latest {
+                        if latest && !started {
                             store.play_preview(buffer, full, cx);
                         }
                     }

@@ -23,6 +23,9 @@ pub const DOWNMIX_EXTRA_GAIN: f32 = 0.5;
 pub const MAX_RESERVED_FRAMES_PER_BYTE: u64 = 4;
 /// Input frames per resampler chunk.
 pub const RESAMPLE_CHUNK_FRAMES: usize = 1024;
+/// Input frames decoded past the head of a file before it is converted, so
+/// the end of the input does not reach into it: many resampler chunks.
+pub const HEAD_MARGIN_FRAMES: usize = 16 * RESAMPLE_CHUNK_FRAMES;
 
 /// Sample rates MPEG-1, 2 and 2.5 Layer III can store.
 pub const MP3_SAMPLE_RATES: [u32; 9] = [

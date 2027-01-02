@@ -6,7 +6,7 @@ use studio_core::{Edit, EngineCommand, SampleId, SampleRef};
 use super::SampleStore;
 use crate::app_state::AppState;
 use crate::engine_bridge::bridge::tests::setup;
-use crate::sample_store::config::{PREVIEW_CACHE_SIZE, PREVIEW_SECONDS};
+use crate::sample_store::config::{PREVIEW_CACHE_SIZE, PREVIEW_HEAD_SECONDS, PREVIEW_SECONDS};
 use crate::types::ProjectEvent;
 
 const RATE: u32 = 48_000;
@@ -90,6 +90,45 @@ fn previews_are_sent_and_cached(cx: &mut TestAppContext) {
     assert_eq!(
         lengths,
         [None, Some(RATE as usize * PREVIEW_SECONDS as usize)]
+    );
+}
+
+/// Frames of the buffer and most frames to play of each preview sent.
+fn previews_sent(
+    log: &std::cell::RefCell<crate::engine_bridge::bridge::tests::Log>,
+) -> Vec<(usize, Option<usize>)> {
+    log.borrow()
+        .commands
+        .iter()
+        .filter_map(|command| match command {
+            EngineCommand::Preview(request) => Some((request.buffer.frames, request.max_frames)),
+            _ => None,
+        })
+        .collect()
+}
+
+#[gpui::test]
+fn a_long_file_plays_from_its_head_once(cx: &mut TestAppContext) {
+    let log = setup(cx);
+    let dir = tempfile::tempdir().unwrap();
+    let path = write_wav(&dir.path().join("long.wav"), 10 * RATE);
+    let store = store(cx);
+    let short = Some((RATE * PREVIEW_SECONDS) as usize);
+    let whole = 10 * RATE as usize;
+    store.update(cx, |store, cx| store.preview(path.clone(), false, cx));
+    cx.run_until_parked();
+    let head = (RATE * PREVIEW_HEAD_SECONDS) as usize;
+    assert_eq!(previews_sent(&log), [(head, short)]);
+
+    // The whole file is kept for its waveform and the next audition.
+    store.read_with(cx, |store, _| {
+        assert_eq!(store.preview_peaks(&path).unwrap().frames, whole);
+    });
+    store.update(cx, |store, cx| store.preview(path.clone(), true, cx));
+    store.update(cx, |store, cx| store.preview(path, false, cx));
+    assert_eq!(
+        previews_sent(&log),
+        [(head, short), (whole, None), (whole, short)]
     );
 }
 
