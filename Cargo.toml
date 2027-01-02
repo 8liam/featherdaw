@@ -64,7 +64,7 @@ triple_buffer = "=9.0.1"
 vst3 = "=0.3.0"
 libc = "=0.2.191"
 libloading = "=0.8.9"
-walkdir = "=2.5.1"
+walkdir = "=3.1.1"
 schemars = "=1.2.3"
 studio-control = { path = "crates/control" }
 png = "=0.18.1"
