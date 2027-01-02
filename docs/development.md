@@ -60,11 +60,7 @@ cargo clippy --locked --workspace --all-targets -- -D warnings
 cargo test --locked --workspace
 ```
 
-CI compiles the crates that render audio with optimisation, because their tests are several times slower without it. To test the way CI does, add its Cargo settings:
-
-```sh
-cargo test --locked --workspace --config .github/cargo/ci-tests.toml
-```
+Tests compile the crates that render audio with optimisation, because they are several times slower without it. The list is under `[profile.test.package]` in `Cargo.toml`.
 
 CI runs the tests with [cargo-nextest](https://nexte.st), which runs every crate's tests side by side. If you have it installed, replace `cargo test` with `cargo nextest run`. It does not run doctests.
 

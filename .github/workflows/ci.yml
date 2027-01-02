@@ -152,12 +152,12 @@ jobs:
           export FEATHERDAW_CONFIG_DIR="$RUNNER_TEMP/featherdaw-config"
           export FEATHERDAW_CACHE_DIR="$RUNNER_TEMP/featherdaw-cache"
           cargo nextest run --locked ${{ matrix.packages }} --tests --no-fail-fast \
-            --config .github/cargo/ci-tests.toml --status-level slow \
+            --status-level slow \
             --filterset 'not test(search_100k_under_20_ms)'
       # nextest does not run doctests. They are the same on every platform.
       - name: Doctests
         if: matrix.name == 'Linux'
-        run: cargo test --locked --workspace --doc --config .github/cargo/ci-tests.toml
+        run: cargo test --locked --workspace --doc
 
   # GitHub keeps 10 GB of caches and drops the least recently used. Every
   # dependency change on main adds 2.5 GB, which pushed out the release
