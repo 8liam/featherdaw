@@ -11,6 +11,8 @@ use crate::param::{ParamDescriptor, ParamId};
 use crate::processor::{ProcessSetup, Processor};
 use crate::state::{ProcessorId, ProcessorState, StateBlob};
 
+use super::lists::ParamLists;
+
 /// Whether a processor makes sound from notes or changes audio.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ProcessorKind {
@@ -371,4 +373,5 @@ pub trait ProcessorFactory: Send + Sync {
 pub struct Registry {
     pub(super) factories: Vec<Arc<dyn ProcessorFactory>>,
     pub(super) sandbox_default: bool,
+    pub(super) lists: ParamLists,
 }

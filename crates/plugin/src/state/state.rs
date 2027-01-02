@@ -1,6 +1,7 @@
 //! Parameter lookups on saved state.
 
 use crate::builtin::chain_of;
+use crate::config::BUILTIN_PREFIX;
 use crate::param::ParamId;
 
 use super::types::{ParamValue, ProcessorConfig, ProcessorId, ProcessorState, StateBlob};
@@ -52,6 +53,11 @@ impl ProcessorState {
 }
 
 impl ProcessorConfig {
+    /// Whether the processor comes with the app, not from a plugin.
+    pub fn is_builtin(&self) -> bool {
+        self.processor.as_str().starts_with(BUILTIN_PREFIX)
+    }
+
     /// A processor with no saved state, so every parameter starts at its
     /// default. A chain processor gets the chain it starts with, to edit.
     pub fn new(processor: ProcessorId) -> Self {

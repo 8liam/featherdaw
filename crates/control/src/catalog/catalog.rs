@@ -1,9 +1,11 @@
 //! Processor catalog reads and command checks against the registry.
 
+use std::sync::Arc;
+
 use studio_core::{AutomationTarget, EditError, ProcessorKey, Project};
 use studio_plugin::builtin::resynthesis_file;
 use studio_plugin::{
-    ParamId, ParamKind, ParamUnit, ProcessSetup, ProcessorConfig, ProcessorId, ProcessorInstance,
+    ParamDescriptor, ParamId, ParamKind, ParamUnit, ProcessSetup, ProcessorConfig, ProcessorId,
     Registry, StateBlob,
 };
 
@@ -24,7 +26,8 @@ const SETUP: ProcessSetup = ProcessSetup {
     max_block_frames: CATALOG_BLOCK_FRAMES,
 };
 
-/// Answers one catalog query. Parameter lists come from a temporary instance.
+/// Answers one catalog query. Parameter lists come from `Registry::params`, or
+/// from a temporary instance of a hosted plugin.
 pub fn query_catalog(
     registry: &Registry,
     project: &Project,
@@ -66,10 +69,11 @@ fn read(
     }
 }
 
-pub(super) fn instantiate(
+/// The parameters of `config`, in display order.
+pub(super) fn descriptors(
     registry: &Registry,
     config: &ProcessorConfig,
-) -> Result<ProcessorInstance, ControlError> {
+) -> Result<Arc<[ParamDescriptor]>, ControlError> {
     // The parameters do not depend on the file, which takes long to analyze.
     let bare = resynthesis_file(config).map(|_| {
         let mut bare = config.clone();
@@ -77,13 +81,34 @@ pub(super) fn instantiate(
         bare
     });
     registry
-        .instantiate(bare.as_ref().unwrap_or(config), &SETUP)
-        .map_err(|_| ControlError::UnknownProcessor(config.processor.0.clone()))
+        .params(bare.as_ref().unwrap_or(config), &SETUP)
+        .map_err(|_| unknown(config))
+}
+
+fn unknown(config: &ProcessorConfig) -> ControlError {
+    ControlError::UnknownProcessor(config.processor.0.clone())
 }
 
 fn params(registry: &Registry, config: &ProcessorConfig) -> Result<Response, ControlError> {
-    let instance = instantiate(registry, config)?;
+    if config.is_builtin() {
+        let params = descriptors(registry, config)?;
+        return Ok(param_views(config, &params, ParamDescriptor::format));
+    }
+    // Only a running plugin can put its values into words.
+    let instance = registry
+        .instantiate(config, &SETUP)
+        .map_err(|_| unknown(config))?;
     let controller = instance.controller;
+    Ok(param_views(config, controller.params(), |param, value| {
+        controller.format_value(param.id, value)
+    }))
+}
+
+fn param_views(
+    config: &ProcessorConfig,
+    params: &[ParamDescriptor],
+    display: impl Fn(&ParamDescriptor, f64) -> String,
+) -> Response {
     let saved = |id: ParamId| {
         config
             .state
@@ -92,8 +117,7 @@ fn params(registry: &Registry, config: &ProcessorConfig) -> Result<Response, Con
             .find(|param| param.id == id)
             .map(|param| param.value)
     };
-    let params = controller
-        .params()
+    let params = params
         .iter()
         .map(|param| {
             let value = saved(param.id).unwrap_or(param.default);
@@ -104,13 +128,13 @@ fn params(registry: &Registry, config: &ProcessorConfig) -> Result<Response, Con
                 max: param.max,
                 default: param.default,
                 value,
-                display: controller.format_value(param.id, value),
+                display: display(param, value),
                 unit: unit(param.unit()),
                 choices: choices(&param.kind),
             }
         })
         .collect();
-    Ok(Response::Params { params })
+    Response::Params { params }
 }
 
 /// The wire form of a display unit; `None` for a bare number.
@@ -152,16 +176,11 @@ pub fn fill_current_points(registry: &Registry, project: &Project, command: &mut
     let Some(config) = owner_config(project, owner) else {
         return;
     };
-    let Ok(instance) = instantiate(registry, &config) else {
+    let Ok(descriptors) = descriptors(registry, &config) else {
         return;
     };
-    let descriptor = instance
-        .controller
-        .params()
-        .iter()
-        .find(|descriptor| descriptor.id == param)
-        .cloned();
-    if let Some(current) = current_points(project, target, descriptor.as_ref()) {
+    let descriptor = descriptors.iter().find(|descriptor| descriptor.id == param);
+    if let Some(current) = current_points(project, target, descriptor) {
         *points = current;
     }
 }
@@ -239,8 +258,7 @@ pub(super) fn check_param(
     param: u32,
     value: f64,
 ) -> Result<(), ControlError> {
-    let instance = instantiate(registry, config)?;
-    let descriptors = instance.controller.params();
+    let descriptors = descriptors(registry, config)?;
     let (min, max) = descriptors
         .iter()
         .find(|descriptor| descriptor.id == ParamId(param))

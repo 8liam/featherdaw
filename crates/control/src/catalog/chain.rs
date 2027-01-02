@@ -1,12 +1,14 @@
 //! Reading a chain and checking edits of one against the registry.
 
+use std::sync::Arc;
+
 use studio_core::{ProcessorKey, Project};
 use studio_plugin::chain::{Chain, ChainNode, NodeId, NodeKind, Port};
 use studio_plugin::{
     ParamDescriptor, ParamId, ProcessorConfig, ProcessorId, ProcessorKind, Registry,
 };
 
-use super::catalog::{check_param, instantiate};
+use super::catalog::{check_param, descriptors};
 use crate::apply::{chain, chain_step};
 use crate::command::ChainOp;
 use crate::error::{ControlError, Invalid};
@@ -97,7 +99,7 @@ fn node_view(registry: &Registry, chain: &Chain, node: &ChainNode) -> ChainNodeV
                 mix: *mix,
                 params: list
                     .iter()
-                    .flatten()
+                    .flat_map(|list| list.iter())
                     .filter_map(|param| {
                         let saved = config.state.param(param.id);
                         (saved.is_some() || held(param.id)).then(|| ChainParamView {
@@ -118,9 +120,8 @@ fn node_view(registry: &Registry, chain: &Chain, node: &ChainNode) -> ChainNodeV
 }
 
 /// The parameters of a node, `None` when its plugin cannot be created.
-fn params(registry: &Registry, config: &ProcessorConfig) -> Option<Vec<ParamDescriptor>> {
-    let instance = instantiate(registry, config).ok()?;
-    Some(instance.controller.params().to_vec())
+fn params(registry: &Registry, config: &ProcessorConfig) -> Option<Arc<[ParamDescriptor]>> {
+    descriptors(registry, config).ok()
 }
 
 /// Checks what `apply` cannot see: that every plugin added exists, that
@@ -156,7 +157,7 @@ pub(super) fn check(
                     let list = params(registry, config);
                     let own = list
                         .iter()
-                        .flatten()
+                        .flat_map(|list| list.iter())
                         .find(|descriptor| descriptor.id == ParamId(*param));
                     let value = own.map_or(f64::NAN, |descriptor| descriptor.default);
                     check_param(registry, config, *param, value)?;
