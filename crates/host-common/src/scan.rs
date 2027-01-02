@@ -82,12 +82,13 @@ fn walk(dir: &Path, extension: &str, depth: usize, found: &mut Vec<PathBuf>) {
 /// folder, in seconds since 1970. Changes when the plugin is updated.
 pub fn modified_secs(path: &Path) -> u64 {
     fn newest(path: &Path, depth: usize) -> u64 {
-        let own = std::fs::metadata(path)
-            .and_then(|meta| meta.modified())
-            .ok()
+        let about = std::fs::metadata(path).ok();
+        let own = about
+            .as_ref()
+            .and_then(|about| about.modified().ok())
             .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
             .map_or(0, |since| since.as_secs());
-        if depth > MAX_SCAN_DEPTH || !path.is_dir() {
+        if depth > MAX_SCAN_DEPTH || !about.is_some_and(|about| about.is_dir()) {
             return own;
         }
         std::fs::read_dir(path)
