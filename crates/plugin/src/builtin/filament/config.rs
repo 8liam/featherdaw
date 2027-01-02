@@ -175,5 +175,6 @@ pub(super) const PICTURE_SECONDS: f64 = 4.0;
 pub(super) const SPECTRA_DONE: f32 = 0.63;
 pub(super) const MELODY_DONE: f32 = 0.95;
 
-/// Analyzed files kept, so a rebuild of the processor is instant.
-pub(super) const CACHED_FILES: usize = 8;
+/// Memory for analyzed files nothing plays, so a rebuild of the processor is
+/// instant. Room for about eight of the largest, or hundreds of short ones.
+pub(super) const CACHED_BYTES: usize = 128 * 1024 * 1024;

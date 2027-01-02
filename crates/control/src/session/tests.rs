@@ -803,3 +803,60 @@ fn bad_pitch_requests_name_the_edit_and_change_nothing() {
     assert_eq!(session.project(), &before);
     assert!(!dir.path().join("out").exists());
 }
+
+#[test]
+fn a_batch_of_param_changes_is_checked_like_single_ones() {
+    let dir = tempfile::tempdir().unwrap();
+    let kick = write_wav(dir.path(), "kick.wav", 480);
+    let mut session = session();
+    let added = session
+        .handle(RequestPayload::Command(Command::AddSamplerChannel {
+            name: None,
+            sample: kick.clone(),
+            mixer_track: None,
+            root_key: None,
+        }))
+        .unwrap();
+    let Response::ChannelAdded { channel, .. } = added else {
+        panic!("unexpected {added:?}");
+    };
+    let owner = ProcessorOwner::Channel { channel };
+    let set = |param, value| Command::SetProcessorParam {
+        owner,
+        param,
+        value: Some(value),
+    };
+    let batch = |commands| RequestPayload::Batch {
+        label: None,
+        commands,
+    };
+    // Without the file there is nothing to set, and nothing is remembered.
+    let away = dir.path().join("away.wav");
+    std::fs::rename(&kick, &away).unwrap();
+    assert!(matches!(
+        session.handle(RequestPayload::Command(set(10, 1.0))),
+        Err(ControlError::UnknownProcessor(_))
+    ));
+    std::fs::rename(&away, &kick).unwrap();
+    session
+        .handle(batch(vec![set(10, 1.0), set(9, 1.0), set(10, 0.0)]))
+        .unwrap();
+    let state = |session: &Session| {
+        let config = session.project().processor(owner.into()).unwrap();
+        config.state.clone()
+    };
+    let before = state(&session);
+    assert_eq!(before.param(studio_plugin::ParamId(9)), Some(1.0));
+    assert_eq!(before.param(studio_plugin::ParamId(10)), Some(0.0));
+    for _ in 0..2 {
+        assert!(matches!(
+            session.handle(batch(vec![set(9, 0.0), set(10, 2.0)])),
+            Err(ControlError::Invalid(Invalid::ParamValue { param: 10, .. }))
+        ));
+        assert!(matches!(
+            session.handle(batch(vec![set(9, 0.0), set(999, 0.0)])),
+            Err(ControlError::UnknownParam { param: 999, .. })
+        ));
+    }
+    assert_eq!(state(&session), before);
+}

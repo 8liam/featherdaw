@@ -35,6 +35,11 @@ pub const MIDI_DATA_MASK: u16 = 0x7F;
 /// Prefix of the ids of built-in processors. Saved in every project and preset,
 /// so it keeps the app's first name.
 pub const BUILTIN_PREFIX: &str = "openstudio.";
+/// Parameter lists a registry remembers.
+pub const PARAM_LISTS_KEPT: usize = 256;
+/// Most saved state the remembered lists hold on to, since a hosted plugin's
+/// state can take megabytes.
+pub const PARAM_LIST_STATE_BYTES: usize = 32 * 1024 * 1024;
 /// Prefix reserved for CLAP plugins, followed by the CLAP plugin id.
 pub const CLAP_PREFIX: &str = "clap:";
 /// Prefix reserved for VST3 plugins, followed by the class id in hex.

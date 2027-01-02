@@ -5,6 +5,7 @@ use std::process::Command;
 use std::time::Instant;
 
 use studio_host_common::{PluginDescriptor, PluginFormat, modified_secs};
+use studio_utils::parallel;
 
 use crate::cache;
 use crate::catalog::{CatalogEntry, PluginCatalog};
@@ -97,10 +98,15 @@ fn scan_with(
     files: Vec<(PluginFormat, PathBuf)>,
     cached: &PluginCatalog,
 ) -> PluginCatalog {
+    // Reads the dates of every file in every bundle, which adds up before
+    // the first window opens.
+    let dates = parallel::map(&files, parallel::all_cores(), |(_, path)| {
+        modified_secs(path)
+    });
     let mut entries: Vec<CatalogEntry> = files
         .into_iter()
-        .filter_map(|(format, path)| {
-            let modified = modified_secs(&path);
+        .zip(dates)
+        .filter_map(|((format, path), modified)| {
             let hit = cached.entries.iter().find(|entry| {
                 entry.format == format && entry.path == path && entry.modified == modified
             });

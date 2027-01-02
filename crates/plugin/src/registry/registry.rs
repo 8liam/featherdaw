@@ -3,6 +3,7 @@
 use std::sync::Arc;
 
 use crate::error::PluginError;
+use crate::param::ParamDescriptor;
 use crate::processor::ProcessSetup;
 use crate::state::{ProcessorConfig, ProcessorId};
 
@@ -67,6 +68,20 @@ impl Registry {
         } else {
             factory.create_in(self, &config.state, setup)
         }
+    }
+
+    /// The parameters of `config`, as an instance made for `setup` lists them.
+    /// Creates one only for a state it has not seen lately. Call on the UI
+    /// thread.
+    pub fn params(
+        &self,
+        config: &ProcessorConfig,
+        setup: &ProcessSetup,
+    ) -> Result<Arc<[ParamDescriptor]>, PluginError> {
+        self.lists.get_or_read(config, setup, || {
+            let instance = self.instantiate(config, setup)?;
+            Ok(Arc::from(instance.controller.params()))
+        })
     }
 
     /// Sets whether plugins without a sandbox setting of their own run in a

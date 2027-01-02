@@ -106,6 +106,15 @@ impl PartialMap {
         map
     }
 
+    /// Memory the rows take.
+    pub(super) fn bytes(&self) -> usize {
+        size_of_val(self.pitch.as_slice())
+            + size_of_val(self.amp.as_slice())
+            + size_of_val(self.drift.as_slice())
+            + size_of_val(self.envelope.as_slice())
+            + size_of_val(self.noise.as_slice())
+    }
+
     /// Reads the map at `position`, 0 to 1 across it, writing each slot's
     /// pitch and level.
     pub(super) fn read(&self, position: f32, pitch: &mut [f32], amp: &mut [f32]) -> Reading {

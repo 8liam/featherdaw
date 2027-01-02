@@ -2,7 +2,8 @@ use std::path::PathBuf;
 
 use hound::{SampleFormat, WavSpec, WavWriter};
 
-use super::decode_file;
+use super::{decode_file, decode_file_with_head};
+use crate::encode::{EncodeFormat, FlacBits, encode_file};
 use crate::probe::probe_info;
 
 const SOURCE_RATE: u32 = 44_100;
@@ -95,4 +96,55 @@ fn missing_and_garbage_files_are_errors() {
     std::fs::write(&junk, b"not audio at all").unwrap();
     assert!(decode_file(&junk, TARGET_RATE).is_err());
     assert!(probe_info(&junk).is_err());
+}
+
+#[test]
+fn the_head_of_a_file_is_what_the_whole_starts_with() {
+    let dir = tempfile::tempdir().unwrap();
+    let wav = write_wav(&dir, 2, 3 * SOURCE_RATE as usize);
+    let audio = decode_file(&wav, 0).unwrap();
+    let interleaved: Vec<f32> = (0..audio.frames)
+        .flat_map(|frame| [audio.data[frame], audio.data[audio.frames + frame]])
+        .collect();
+    let mut paths = vec![wav];
+    for (name, format) in [
+        (
+            "tone.flac",
+            EncodeFormat::Flac {
+                bits: FlacBits::Sixteen,
+            },
+        ),
+        ("tone.mp3", EncodeFormat::Mp3 { kbps: 320 }),
+    ] {
+        let path = dir.path().join(name);
+        encode_file(&path, &interleaved, 2, SOURCE_RATE, format).unwrap();
+        paths.push(path);
+    }
+    for path in paths {
+        for rate in [0, SOURCE_RATE, TARGET_RATE, 96_000] {
+            let mut heads = Vec::new();
+            let whole = decode_file_with_head(&path, rate, 1, |head| heads.push(head)).unwrap();
+            assert_eq!(whole, decode_file(&path, rate).unwrap());
+            assert_eq!(heads.len(), 1, "{}", path.display());
+            let head = &heads[0];
+            assert_eq!(head.sample_rate, whole.sample_rate);
+            assert_eq!(head.frames, whole.sample_rate as usize);
+            for channel in 0..2 {
+                let of = |buffer: &studio_core::SampleBuffer| {
+                    buffer.data[channel * buffer.frames..][..head.frames].to_vec()
+                };
+                assert!(of(head) == of(&whole), "{} at {rate}", path.display());
+            }
+        }
+    }
+}
+
+#[test]
+fn a_file_that_ends_within_the_head_has_none() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = write_wav(&dir, 1, FRAMES);
+    let mut heads = 0;
+    let whole = decode_file_with_head(&path, TARGET_RATE, 1, |_| heads += 1).unwrap();
+    assert_eq!(heads, 0);
+    assert_eq!(whole, decode_file(&path, TARGET_RATE).unwrap());
 }

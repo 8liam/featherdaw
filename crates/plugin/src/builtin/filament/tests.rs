@@ -665,6 +665,19 @@ fn a_read_file_is_not_pending_and_progress_only_rises() {
     assert!(check_resynthesis(&path).is_err());
 }
 
+#[test]
+fn a_song_full_of_files_reads_each_once() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let paths: Vec<_> = (0..24)
+        .map(|index| dir.path().join(format!("{index}.wav")))
+        .collect();
+    for path in &paths {
+        crate::builtin::param_edge_tests::write_wav(path, &[8_000; 4_800]);
+        check_resynthesis(path).expect("reads");
+    }
+    assert!(!paths.iter().any(|path| resynthesis_pending(path)));
+}
+
 /// Writes an 8-bit grey PNG.
 fn write_png(path: &std::path::Path, width: u32, height: u32, pixels: &[u8]) {
     let file = std::fs::File::create(path).expect("creates");
