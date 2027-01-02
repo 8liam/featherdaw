@@ -32,23 +32,41 @@ struct Known {
     map: Result<Weak<PartialMap>, PluginError>,
 }
 
-/// The files read so far, and the maps made last, newest at the end.
+/// The files read so far, and the maps used last, newest at the end.
 struct Cache {
     known: Vec<Known>,
     recent: VecDeque<Arc<PartialMap>>,
+    /// Most bytes `recent` takes.
+    room: usize,
 }
 
 static CACHE: Mutex<Cache> = Mutex::new(Cache {
     known: Vec::new(),
     recent: VecDeque::new(),
+    room: CACHED_BYTES,
 });
 
 impl Cache {
-    fn get(&self, stamp: &Stamp) -> Option<Result<Arc<PartialMap>, PluginError>> {
+    fn get(&mut self, stamp: &Stamp) -> Option<Result<Arc<PartialMap>, PluginError>> {
         let known = self.known.iter().find(|known| known.stamp == *stamp)?;
         match &known.map {
-            Ok(map) => map.upgrade().map(Ok),
+            Ok(map) => {
+                let map = map.upgrade()?;
+                self.keep(&map);
+                Some(Ok(map))
+            }
             Err(error) => Some(Err(error.clone())),
+        }
+    }
+
+    /// Makes `map` the newest, and lets the oldest go while there is no room.
+    fn keep(&mut self, map: &Arc<PartialMap>) {
+        self.recent.retain(|recent| !Arc::ptr_eq(recent, map));
+        self.recent.push_back(Arc::clone(map));
+        let mut bytes: usize = self.recent.iter().map(|map| map.bytes()).sum();
+        while bytes > self.room && self.recent.len() > 1 {
+            let oldest = self.recent.pop_front();
+            bytes -= oldest.map_or(0, |map| map.bytes());
         }
     }
 
@@ -58,10 +76,7 @@ impl Cache {
             known.stamp.path != stamp.path && !lost
         });
         if let Ok(map) = map {
-            if self.recent.len() >= CACHED_FILES {
-                self.recent.pop_front();
-            }
-            self.recent.push_back(Arc::clone(map));
+            self.keep(map);
         }
         self.known.push(Known {
             stamp,
@@ -167,4 +182,55 @@ fn make(path: &Path, progress: &dyn Fn(f32)) -> Result<PartialMap, PluginError> 
         .map(|[left, right]| 0.5 * (f64::from(*left) + f64::from(*right)))
         .collect();
     Ok(analysis::analyze(rate, &mono, progress))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::map::{GRID, Moment};
+    use super::*;
+
+    fn stamp(name: &str) -> Stamp {
+        Stamp {
+            path: name.into(),
+            modified: None,
+            length: 0,
+        }
+    }
+
+    fn map() -> Result<Arc<PartialMap>, PluginError> {
+        let moment = Moment {
+            pitch: vec![0.0],
+            amp: vec![1.0],
+            drift: 0.0,
+            noise: [0.0; GRID],
+        };
+        Ok(Arc::new(PartialMap::new(440.0, 1.0, &[moment])))
+    }
+
+    #[test]
+    fn the_map_used_longest_ago_makes_room() {
+        let mut cache = Cache {
+            known: Vec::new(),
+            recent: VecDeque::new(),
+            room: 2 * map().map_or(0, |map| map.bytes()),
+        };
+        cache.put(stamp("a"), &map());
+        cache.put(stamp("b"), &map());
+        assert!(cache.get(&stamp("a")).is_some());
+        cache.put(stamp("c"), &map());
+        assert!(cache.get(&stamp("a")).is_some());
+        assert!(cache.get(&stamp("b")).is_none());
+        assert!(cache.get(&stamp("c")).is_some());
+    }
+
+    #[test]
+    fn a_map_over_the_limit_is_still_kept() {
+        let mut cache = Cache {
+            known: Vec::new(),
+            recent: VecDeque::new(),
+            room: 0,
+        };
+        cache.put(stamp("a"), &map());
+        assert!(cache.get(&stamp("a")).is_some());
+    }
 }
